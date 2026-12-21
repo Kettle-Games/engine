@@ -2046,6 +2046,43 @@ Fixed on the way:
   get latest, switching branch, merging and restoring, and when the editor closes. Each commit is named
   "auto (why): what changed". A plain git checkout is never committed to unasked. `changes auto on|off|now` turns it
   on or off, or makes one now. Named checkpoints are unchanged.
+- **The kill test** (`kill-editor`, `kill-session`, slow). A real headless editor runs 240 random edits (create,
+  move, rename, reparent, delete, groups, undo, redo, terrain strokes, paint layers, the odd save) and is killed at a
+  random line six times. Each reopening holds every edit it had answered, with the same undo history (labels, groups,
+  redo), and the next editor carries on. 30 seeds pass. In a session, the joined editor and then `kettle serve` itself
+  are killed at random, twice each: the reopened server holds every edit it had confirmed, and the editor rejoins and
+  goes on.
+  - What it found and fixed: a recovery came back from `session.log` as plain "recovered:" edits, so undo after a
+    crash undid the wrong thing and terrain strokes lost their undo. Recovery now replays the history's own unsaved
+    lines, so entries come back as they were. File edits (terrain, assets) are written ahead: the files they change
+    are copied first, and an edit the kill cut short (one inside an unfinished group, too) is put back on the next
+    open. A save is "saving" (flushed), then the scenes, then "saved", so a save cut short is not applied twice
+    (`save-cut-short`). Terrain, asset-field and new files are written atomically. A rejoining editor's first edits
+    were dropped as "resends" of the killed one; a new client program now numbers afresh. `terrain paint-layer` inside
+    `begin`/`end` threw.
+- **Power cuts** (`fsync-cost`). Each log and history line reaches the disk itself once edits pause for a quarter
+  second, and within 5 s during a burst that never pauses. The flushes are batched on a background thread, so the
+  edit never waits, and a burst of edits isn't slowed (`KETTLE_FSYNC=batched`, the default). On Windows a flush holds
+  up appends to the same file until the disk answers: flushing on a 100 ms timer took `agent-latency`'s 95th
+  percentile there from about 3 ms to 8–21 ms. A save flushes its scenes
+  before renaming them in, and its history line before writing them. Flushing every line (`KETTLE_FSYNC=every`) costs
+  about 0.3 ms an edit on the Linux runner, against 0.05 ms batched.
+- **Assets edited outside Kettle** (`outside-assets`). A texture, sound or data file saved in another program is one
+  undoable step, "textures/grass.png changed outside Kettle", and the game loads the new one. It's picked up while the
+  editor runs (a file watcher, quiet for 0.25 s first, so a save by rename or in several writes counts once), when
+  the project opens (changed while closed), and by the `outside` command. Undo puts back the version before: the last
+  checkpoint's the first time, then copies Kettle keeps by content (`.kettle/history/files/`, pruned past 2 GB).
+  Changes are told by the whole content, so a repaint of the middle of a picture is caught. Kettle's own file edits
+  (terrain, `file set`, undo and redo) don't count. With no checkpoint and no kept copy the feed says so and the
+  next change is undoable.
+  - Not yet: in a shared session (outside changes there are the server's to take); the renderer and audio dropping
+    a reloaded texture or clip need their lanes to listen to `Runtime.FileChanged`.
+- **Rewind to a time** (`rewind`). `rewind to 10 minutes ago` puts the world (the open scenes) back as it was then,
+  and later edits to anything else stay: data files, terrain, other assets. `rewind World/Oak to 14:32` does the same
+  for one object and its children only. An edit that moved the Oak and the Rock together has just the Oak's part
+  taken back. `rewind data/tune.json to an hour ago` does it for one file. "When" can also be `#12` or a checkpoint's
+  name. Each rewind is one undoable step by whoever made it, and it works across reopening (the history keeps each
+  entry's reverse).
 
 ## Voice and AI tools on Windows (net lane, 2026-12-21)
 
@@ -2078,6 +2115,22 @@ Fixed on the way:
   that changed. Any other file (a sound, a script, a texture) comes back whole with its file ID; one deleted since comes
   back with the ID and labels it had, so references to it hold. Git LFS files are smudged, so a restored sound is the
   sound, not its pointer.
+- **Pictures of what changed** (`changes-pictures`, slow). `changes pictures [since | incoming | conflicts]` draws a
+  before and an after from one camera framing what changed, and the two side by side with each changed object
+  outlined (amber before, green after). They go to `build/changes/KIND/SCENE/` as `before.png`, `after.png` and
+  `compare.png`, and the answer has the changes in words too. There are three kinds:
+  - `since`: the open scenes since the last checkpoint, unsaved edits included.
+  - `incoming`: what getting the latest would bring. It fetches and compares with the shared branch, before you take
+    anything in.
+  - `conflicts`: MINE against THEIRS, with theirs taken for each conflict, framing the objects in conflict.
+
+  The kernel says what to draw (`ChangePictures`, `ChangeView`), and the editor draws it the way `kettle pictures`
+  does for pull requests (`IViews.ChangePictures`).
+
+  ![a conflict, mine and theirs](docs/status/changes-conflict.png)
+  ![incoming: the Oak moved and repainted](docs/status/changes-incoming.png)
+
+  - Not yet: the Changes panel showing them. That's the editor lane's drawing; the data and the command are ready.
 
 ## Robustness from the Godot study, part A (engine lane, 2026-12-22)
 

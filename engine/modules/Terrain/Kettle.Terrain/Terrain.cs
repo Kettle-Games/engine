@@ -286,12 +286,15 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
                 if (all[i].Rebuild && l < all[i].LevelCount) work[jobs++] = i * Levels + l;
         for (int i = 0; i < all.Length; i++) all[i].Left = all[i].Rebuild ? all[i].LevelCount : 0;
         pendingAt = 0; pendingCount = jobs; meshEdit = d.EditCount;
-        // a first build (or a new shape) all at once; a stroke's end a core's worth of chunk levels a frame (Continue),
-        // its chunks drawn at every sample, as during the stroke, till theirs are done: no hitch as a stroke ends
-        if (every) Continue(int.MaxValue);
+        // the heights as they are before any chunk is built: a stroke drawn while this builds (on a worker, from
+        // Awake) is then a change the next Mesh sees and rebuilds; taken after, it would count as built when the
+        // chunks built before it never had it
         if (builtHeights == null || builtHeights.Length != h.Length) builtHeights = new float[h.Length];
         Array.Copy(h, builtHeights, h.Length);
         builtAngle = steepAngle; builtFresh = false;
+        // a first build (or a new shape) all at once; a stroke's end a core's worth of chunk levels a frame (Continue),
+        // its chunks drawn at every sample, as during the stroke, till theirs are done: no hitch as a stroke ends
+        if (every) Continue(int.MaxValue);
     }
 
     /// <summary>Builds up to <paramref name="most"/> of the chunk levels left to build, side by side; a chunk whose

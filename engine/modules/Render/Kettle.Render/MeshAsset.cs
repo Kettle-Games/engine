@@ -29,4 +29,12 @@ static class MeshAsset
         if (model.Meshes.Count == 0) throw new FormatException("a model with no mesh");
         return Mesh.Loaded(model.Meshes[0], Path.GetFileNameWithoutExtension(path));   // the file's data kept as what's drawn
     }
+
+    /// <summary>A mesh asset's file changed on disk: read again into the Mesh made of it (Runtime.AssetReloaders).</summary>
+    internal static bool Reload(Runtime r, string path, object asset)
+    {
+        if (asset is not Mesh m || Load(r, path, typeof(Mesh)) is not Mesh fresh) return false;
+        m.Take(fresh);
+        return true;
+    }
 }

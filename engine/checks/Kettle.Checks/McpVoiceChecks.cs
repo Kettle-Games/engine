@@ -41,7 +41,10 @@ static partial class McpChecks
             for (int i = 0; i < 600 && !File.Exists(attach); i++) Thread.Sleep(100);
             Expect.That(File.Exists(attach), "the share says where tools attach:\n" + Said());
             using var tool = new Server(dll, "--project", dir, "--attach", "--name", "voice", "--no-render");
-            // the tool's six, one call each, as a voice tool speaks them: the person's land in between
+            bool Has(string path) => !Refused(tool.Tool("query", new JsonObject { ["query"] = $"get \"{path}\"" }));
+            bool firstLine = true;
+            // the tool's six, one call each, as a voice tool speaks them: the person's land in between (after its first,
+            // the tool waits to see the person's first: a slow machine can't run its six before the person begins)
             foreach (var line in new[]
             {
                 "create \"Lamp 1\" in World with Transform localPosition=(1, 0, -5)",
@@ -54,12 +57,17 @@ static partial class McpChecks
             {
                 var r = tool.Tool("run", new JsonObject { ["lines"] = line });
                 Expect.That(!Refused(r), $"the tool's `{line}`: {TextOf(r)}");
+                if (firstLine)
+                {
+                    firstLine = false;
+                    for (int i = 0; i < 600 && !Has("World/Stone 1"); i++) { tool.Tool("run", new JsonObject { ["lines"] = "sync" }); Thread.Sleep(50); }
+                    Expect.That(Has("World/Stone 1"), "the person's first edit reaches the tool:\n" + Said());
+                }
                 Thread.Sleep(40);
             }
             var undo = tool.Tool("run", new JsonObject { ["lines"] = "undo\nsync" });
             Expect.That(!Refused(undo), "the tool undoes its own last: " + TextOf(undo));
             // wait for the person's undo to arrive (their Stone 4 gone), then look at what the tool's copy has
-            bool Has(string path) => !Refused(tool.Tool("query", new JsonObject { ["query"] = $"get \"{path}\"" }));
             for (int i = 0; i < 300 && !(Has("World/Stone 3") && !Has("World/Stone 4")); i++) { tool.Tool("run", new JsonObject { ["lines"] = "sync" }); Thread.Sleep(100); }
             foreach (var n in new[] { "Stone 1", "Stone 2", "Stone 3", "Lamp 1", "Lamp 2", "Lamp 3" })
                 Expect.That(Has("World/" + n), $"{n} is there, in the tool's copy");

@@ -70,13 +70,13 @@ static partial class EditorChecks
         string file = Path.Combine(Paths.Scratch("ui-scale-settings"), "editor.json");
         var settings = EditorSettings.Load(file);
         settings.UiScale = 1.25f;
-        settings.Save();
+        SettingsFile.Save(settings);
         Expect.Equal<float?>(1.25f, EditorSettings.Load(file).UiScale, "a saved scale reads back");
         settings.SolidPanels = true;
-        settings.Save();
+        SettingsFile.Save(settings);
         Expect.Equal<bool?>(true, EditorSettings.Load(file).SolidPanels, "solid panels read back");
         settings.Highlight = "#0B7F6F";
-        settings.Save();
+        SettingsFile.Save(settings);
         Expect.Equal("#0B7F6F", EditorSettings.Load(file).Highlight, "the highlight reads back");
         Note.Add($"both shells in Frost and Dark at 1x, 1.5x and 2x: {levelLabels.Length + studioLabels.Length} widgets in the same place in points, nothing clipped");
     }
@@ -975,8 +975,24 @@ static partial class EditorChecks
         studio.Dispose();
 
         numbers.AddRange(ShellBudget(k, c, prop, 8));
+
+        // Studio made while the prop is selected starts its camera on it: a dense spot (hundreds of props in view)
+        k.Run($"select {Lines.Ref(k.Scene, prop)}", Who.Script);
+        using (var near = new StudioShell(k) { Panels = PanelMode.Focus })
+        {
+            var input = new ShellInput { Pointer = near.ViewRect.Center + new Vector2(30, 20), Dt = 1 / 60f };
+            ShellInput At(int i) => input with { Pointer = input.Pointer + new Vector2(i % 12 * 3, i % 5 * 4) };
+            for (int i = 0; i < 120; i++) near.Frame(At(i), c, null);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            sw.Restart();
+            for (int i = 0; i < 60; i++) near.Frame(At(i), c, null);
+            double ms = sw.Elapsed.TotalMilliseconds / 60;
+            long bytes = (GC.GetAllocatedBytesForCurrentThread() - before) / 60;
+            numbers.Add($"studio focus on a dense spot {ms:0.00} ms {bytes} B");
+            Expect.That(ms < 8, $"studio focus on a dense spot: {ms:0.00} ms a frame (budget 8)");
+        }
         Console.WriteLine("      " + string.Join("; ", numbers));
-        Note.Add($"{k.Scene.Count} objects: " + string.Join("; ", numbers.Take(8)));
+        Note.Add($"{k.Scene.Count} objects: " + string.Join("; ", numbers.Take(8)) + "; " + numbers[^1]);
     }
 
     // ---- what a click in the view selects (both shells, Unity's rule) ----
@@ -1366,5 +1382,15 @@ static partial class EditorChecks
         Expect.That(scripts.Any(f => File.ReadAllText(f).Contains("// ported by hand")), "the hand-written Spinner stands in for the game's");
         Expect.That(scripts.Any(f => File.ReadAllText(f).Contains("Answer = 42")), "a replacement that matches no script is added");
         Note.Add("--port: 1 replaced, 1 added");
+    }
+}
+
+/// <summary>What the editor host does with its preferences (hosts/Editor/EditorSettingsFile.cs), for checks that save them.</summary>
+static class SettingsFile
+{
+    public static void Save(Kettle.Shells.EditorSettings s)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(s.Path))!);
+        File.WriteAllText(s.Path, s.ToJson(File.Exists(s.Path) ? File.ReadAllText(s.Path) : null));
     }
 }

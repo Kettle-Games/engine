@@ -5,12 +5,15 @@ namespace Kettle.Kernel;
 
 /// <summary>
 /// The first terrain generator, a road: <c>terrain road &lt;terrain&gt; along (x, z) (x, z) … [width m] [shoulder m]
-/// [grade m] [color #rrggbb | layer "Paint layer"] [in "Edit layer"]</c>. A smooth curve (Catmull-Rom) through the
+/// [grade m] [color #rrggbb | layer "Paint layer"] [mask "picture" [inside m] [span m]] [in "Edit layer"]</c>. A smooth curve (Catmull-Rom) through the
 /// points; the ground along it read from the running terrain and evened out over <c>grade</c> metres; then, into an edit
 /// layer of its own ("Road", "Road 2", …), set strokes a few metres long, each a plane level across the road and
 /// sloping along it, blending into the ground over the shoulder, and a paint stroke down the middle. One History entry
 /// (undo takes the road away), and the road is an ordinary layer after: hide it, fade it, move it, delete it, or edit
-/// its strokes.
+/// its strokes. With a <c>mask</c>, the road is drawn into a game's road mask too (a road stroke: the picture its terrain
+/// shader draws road surfaces from, red the distance to a road's edge, <c>inside</c> metres in at 0 and <c>span</c>
+/// metres over 0..1), so up close it looks like the game's own roads. A terrain with grass (detail maps) has it mown
+/// off the road.
 /// </summary>
 public sealed partial class CommandText
 {
@@ -19,7 +22,8 @@ public sealed partial class CommandText
         var on = k.Terrain.Find(s.Text());
         var points = new List<(float x, float z)>();
         float width = 4, shoulder = -1, grade = 24;
-        string color = null, paint = null, into = null;
+        string color = null, paint = null, into = null, mask = null;
+        float inside = 4, span = 12;
         while (!s.AtEnd)
         {
             string o = s.Word().ToLowerInvariant();
@@ -34,7 +38,10 @@ public sealed partial class CommandText
                 case "color" or "colour": color = s.Value(k).AsString; break;
                 case "layer": paint = s.Text(); break;
                 case "in": into = s.Text(); break;
-                default: throw new CommandError($"\"{o}\" isn't a road option (along, width, shoulder, grade, color, layer, in)");
+                case "mask": mask = s.Text(); break;
+                case "inside": inside = Math.Max(0, Num(s)); break;
+                case "span": span = Math.Max(0.5f, Num(s)); break;
+                default: throw new CommandError($"\"{o}\" isn't a road option (along, width, shoulder, grade, color, layer, mask, inside, span, in)");
             }
         }
         if (points.Count < 2) throw new CommandError("a road goes along two or more (x, z) points");
@@ -79,6 +86,19 @@ public sealed partial class CommandText
         var surface = new TerrainStroke { Tool = TerrainTool.Paint, Radius = width / 2 + width * 0.15f, Strength = 0.9f, Hardness = 0.7f, Paint = paint, Color = paint == null ? color ?? "#8C6A48" : null };
         foreach (var p in path) surface.Dabs.Add(new TerrainDab { X = p.x, Z = p.z, P = 1 });
         strokes.Add(surface);
+        // the terrain's grass (its detail maps) mown off the road
+        foreach (var m in f.Detail)
+        {
+            var mow = new TerrainStroke { Tool = TerrainTool.Detail, Radius = width / 2 + 0.5f, Strength = 1, Hardness = 0.8f, Target = 0, Kind = m.Name };
+            foreach (var p in path) mow.Dabs.Add(new TerrainDab { X = p.x, Z = p.z, P = 1 });
+            strokes.Add(mow);
+        }
+        if (mask != null)
+        {
+            var road = new TerrainStroke { Tool = TerrainTool.Road, Radius = width / 2, Strength = 1, Hardness = 1, Target = inside, Step = span, Kind = mask };
+            foreach (var p in path) road.Dabs.Add(new TerrainDab { X = p.x, Z = p.z, P = 1 });
+            strokes.Add(road);
+        }
 
         var commands = new List<Command> { new TerrainLayerEdit(on.Path, into, "layer", Value.ParseJson("{\"name\": \"\", \"opacity\": 1, \"strokes\": []}")) };
         foreach (var st in strokes) commands.Add(new TerrainStrokeEdit(on.Path, into, -1, TerrainFile.StrokeToJson(st)));
@@ -86,7 +106,7 @@ public sealed partial class CommandText
         for (int i = 1; i < path.Count; i++) length += MathF.Sqrt((path[i].x - path[i - 1].x) * (path[i].x - path[i - 1].x) + (path[i].z - path[i - 1].z) * (path[i].z - path[i - 1].z));
         string label = $"Road {length:F0} m on {on.Name}";
         var e = k.Do(new Group(label, commands), who, label);
-        return Answer.Yes($"#{e.Seq} road on {on.Name}: {length:F0} m, {width:0.#} m wide, in layer \"{into}\" ({strokes.Count - 1} set strokes, a paint stroke)");
+        return Answer.Yes($"#{e.Seq} road on {on.Name}: {length:F0} m, {width:0.#} m wide, in layer \"{into}\" ({strokes.Count(x => x.Tool == TerrainTool.Set)} set strokes, a paint stroke{(f.Detail.Count > 0 ? ", its grass mown" : "")}{(mask != null ? ", its mask" : "")})");
     }
 
     /// <summary>A Catmull-Rom curve through the points (the ends repeated), a sample every <paramref name="step"/> metres

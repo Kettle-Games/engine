@@ -132,7 +132,7 @@ public sealed partial class StudioShell
             }
         }
         catch (Exception e) when (e is TargetInvocationException or InvalidOperationException or NotSupportedException) { result = null; }
-        if (result != null || k.Live?.Active == null) looks[comp] = result;   // not running yet: asked again later
+        if (result != null || k.Live?.RunKey == null) looks[comp] = result;   // not running yet: asked again later
         return result;
     }
 

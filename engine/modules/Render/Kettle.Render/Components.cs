@@ -13,7 +13,7 @@ public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
 /// <see cref="MeshRenderer"/>. Its materials and property block are live only (made by scripts, never saved). A
 /// renderer draws with its first material's values, then its property block's, over its own colour.
 /// </summary>
-public abstract class Renderer : Behaviour
+public abstract class Renderer : Behaviour, ILocalBounds
 {
     /// <summary>Its materials (Unity's saved name): saved as asset paths, e.g. a converted LineRenderer's.</summary>
     [SerializeField] internal Material[] m_Materials = [];   // internal, not private: reflection on a derived type finds it
@@ -110,6 +110,14 @@ public abstract class Renderer : Behaviour
     /// <summary>Lets the bounds follow what's drawn again after <see cref="localBounds"/> was set.</summary>
     public void ResetLocalBounds() => localBoundsSet = false;
 
+    /// <summary>Core's <see cref="ILocalBounds"/> (the kernel and editor box an object by it): <see cref="localBounds"/>,
+    /// false while there is nothing to draw (no mesh, sprite or line yet; bounds set by a script count).</summary>
+    public bool TryLocalBounds(out Bounds local)
+    {
+        local = localBounds;
+        return localBoundsSet || local.center != Vector3.Zero || local.size != Vector3.Zero;
+    }
+
     /// <summary>The box around what it draws, from its mesh or shape.</summary>
     private protected virtual Bounds OwnBounds => default;
 
@@ -205,6 +213,7 @@ public sealed class Model : Renderer
     internal override bool CastsShadows { get => castShadows; set => castShadows = value; }
     internal string resolved;
     internal object loaded, resolvedBy;
+    internal int resolvedAt;   // the renderer's modelsForgotten when it resolved: a changed file's model is looked up again
     internal Bounds box;   // all its parts, in its own space: set by the renderer that loaded it
     /// <summary>The model's box once a renderer has drawn it, else none.</summary>
     private protected override Bounds OwnBounds => box;
@@ -462,6 +471,12 @@ public static class RenderModule
             if (!Runtime.AssetLoaders.Contains(MeshAsset.Load)) Runtime.AssetLoaders.Add(MeshAsset.Load);
             if (!Runtime.AssetLoaders.Contains(LoadShader)) Runtime.AssetLoaders.Add(LoadShader);
         }
+        lock (Runtime.AssetReloaders)
+        {
+            // a material or mesh asset changed outside Kettle: read again into the same object
+            if (!Runtime.AssetReloaders.Contains(MaterialFile.Reload)) Runtime.AssetReloaders.Add(MaterialFile.Reload);
+            if (!Runtime.AssetReloaders.Contains(MeshAsset.Reload)) Runtime.AssetReloaders.Add(MeshAsset.Reload);
+        }
         lock (Runtime.AssetPreparers)
         {
             if (!Runtime.AssetPreparers.Contains(MeshAsset.Prepare)) Runtime.AssetPreparers.Add(MeshAsset.Prepare);
@@ -477,6 +492,7 @@ public static class RenderModule
         types.Register<Shape>();
         types.Register<MeshFilter>();
         types.Register<MeshRenderer>();
+        types.Register<River>();
         types.Register<LineRenderer>();
         types.Register<TrailRenderer>();
         types.Register<ParticleSystem>();

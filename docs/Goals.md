@@ -43,15 +43,15 @@ reloads live, code hot-reloads under the running game, and the shipped player is
     runs in about 0.5 s (was 8–12 s), Meadow 0.45 s.
   - Compiled scripts are cached between opens, and the compiler is warmed in the background: Meadow opens in 1.2–1.4 s
     (was 4.8), Bards in 6–8 s (was 18).
-  - New scripts, types and methods are added in place too: a new Bards script in 0.95 s (was 9 s), a method in
-    0.34–0.44 s.
+  - New scripts, types, methods and fields are added in place too: a new Bards script in 0.95 s (was 9 s), a method in
+    0.34–0.44 s, a field in 0.34 s (was about 5 s; live objects get its initial value).
   - A full reload keeps everything: every field (the game's own objects rebuilt, shared references kept), statics,
     event handlers rebound, OnDisable/OnEnable in Unity's order, one line saying what was carried. Bards: 426 behaviours
     swapped, 210,885 fields, 262 statics, 102 handlers carried, nothing dropped (`reload-state`).
 - **Gap:**
   - Bards opens in 6–8 s on a second open (the cache took off 12 s; the rest is its 21k-object scene, the renderer and
     the first draw); Bards' Play (1.1–1.4 s, about 1 s of it Bards' own OnEnable: hair cloth, voxel AO; Kettle's part 0.26 s).
-  - New or changed fields still take a full reload (3.8–9.4 s on Bards); running coroutines end on one.
+  - Removing or retyping a field still takes a full reload (5.2 s on Bards); running coroutines end on one.
   - Hot reload of a whole Bards-sized project: compile only the changed files' assembly, keep a warm compiler.
   - The real numbers on the user's PC (the PC test).
 
@@ -79,7 +79,7 @@ glass, fonts, layout) as data.
   - Two shells over one kernel, Level (top-down, simple) and Studio (Unity-familiar), with a check that both edit
     the same game and that switching changes nothing.
   - The shell contract (`docs/Shells.md`) and a check that fails if a shell reaches past the kernel
-    (`shell-contract`); today's exceptions are listed with reasons and the list can only shrink.
+    (`shell-contract`); every shell now keeps it with no exceptions (Studio's last 34 removed, 21 Dec).
   - A template shell (`shells/Template`, about 150 lines, 0 B a frame) an agent copies to start a new one.
   - Skins: themes are files by name, editable live by a user or an agent, in every host (`editor-skins`).
   - The proof: a fresh agent, using only `docs/Shells.md` and the template, built `shells/Director` (a phone shell:
@@ -88,8 +88,8 @@ glass, fonts, layout) as data.
 - **Gap:**
   - What the proof found is fixed: a shell is one folder (found automatically), declares its form (desktop or touch,
     and its size), gets multi-touch (pinch, two-finger pan), can record clips and take shots, and its feed names
-    people. Left: finger events from the platform layer in a real window (engine).
-  - Studio's remaining exceptions to the contract (34), removed as the kernel gains what they need.
+    people. Finger events come from the platform layer (engine's Touch).
+  - Nothing known left; the next test is a second shell built by an agent for a new job.
 
 ## 4. Easy video and audio capture for social media
 
@@ -159,12 +159,14 @@ kept per object ("Save play mode edits"); a script moving something is never mis
     (`history-no-seam`).
   - Checkpoints made automatically: a minute after the last edit, before get latest, switch, merge and restore, and on
     close, so nobody thinks about commits; named checkpoints stay (`changes-auto`).
+  - Killing the editor or the session server at random points loses no confirmed edit and keeps the undo history
+    (`kill-editor`, `kill-session`); the log is flushed to disk in the background for power cuts (`fsync-cost`).
+  - Assets edited in another program (a texture saved in an image editor) become one undoable step, with the old
+    version kept (`outside-assets`).
+  - Rewind to a time ("ten minutes ago", "14:32", a checkpoint): the open scenes, one object and its children, or one
+    file, keeping later unrelated edits, as one undoable step (`rewind`).
 - **Gap:**
-  - Rewind the world to a time ("ten minutes ago") while keeping later, unrelated edits.
-  - Checks: kill the editor at random points
-    in a long scripted session (sculpting, moving, renaming, joining a session) and lose nothing, on Windows too;
-    the log flushed safely to disk for power loss.
-  - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
+  - The renderer and audio reloading a texture or sound live when it changes outside Kettle.
 
 ## 7. Outside AI tools drive the game live, voice included
 
@@ -214,7 +216,9 @@ and then it comes back as data with both values to pick from.
   - `share` and `get latest` checked against a real remote with two clones, during a live session too
     (`changes-remote`).
   - Restore for files that aren't open, one undoable step, IDs kept, Git LFS files whole (`changes-restore-closed`).
-- **Gap:** pictures of what changed in the Changes panel.
+  - Pictures of what changed: before and after, incoming changes, and conflicts side by side (mine | theirs) with the
+    changed objects outlined (`changes pictures`, `changes-pictures`).
+- **Gap:** those pictures shown in the Changes panel (editor).
 
 ## 10. Lean, fast, and yours
 
@@ -241,9 +245,10 @@ How: the systems that are clunky in other engines are rebuilt as data and comman
   stroke's end rebuilds only the chunks it moved (62 ms, was 327) (`terrain-scale`, `bards-terrain-scale`).
   Strokes live in layers you can add, hide, re-weight, reorder, rename and delete, and each stroke can be changed or
   deleted later, all undoable commands (`terrain-layers`). The first generator lays a road along points: a smooth
-  curve, graded level across with banks, painted, in its own layer, one undo (`terrain-road`, `bards-terrain-road`).
-- **Terrain gap:** more generators a game teaches its own vocabulary (rivers, woods); roads with the game's own road
-  material rather than one paint colour.
+  curve, graded level across with banks, painted, in its own layer, one undo (`terrain-road`, `bards-terrain-road`); it can draw into the game's own road
+  mask, so Bards' roads come out with their ruts and pebbles, and it mows the grass. A river generator cuts a bed
+  and banks and lays water (`terrain-river`).
+- **Terrain gap:** rivers drawn smoothly in the game's own water look; woods and other generators a game teaches.
 - **UI have:** flexbox layout, styles as data, SDF shapes, glass with a real blurred backdrop, gamepad focus, world
   and VR panels; the editor itself is built with it.
 - **UI gap:** one UI system for the editor and games (today two modules: the editor's `UI` and the games' `GameUI`),

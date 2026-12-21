@@ -27,6 +27,7 @@ public sealed partial class CommandText
             case "branches": { s.End(); var g = ch.Git; return Answer.Yes(string.Join("\n", g.Branches().Select(b => (b == g.Branch ? "* " : "  ") + b))); }
             case "switch": { string n = s.Word(); s.End(); int e = ch.SwitchTo(n, who); return Answer.Yes($"on {n}" + (e > 0 ? $"; {Changes.Plural(e, "object")} changed" : "")); }
             case "merge": { string n = s.Word(); s.End(); var (edits, conflicts) = ch.MergeFrom(n, who); return Merged("merged " + n, edits, conflicts); }
+            case "pictures": return ChangesPictures(s);
             case "conflicts":
             {
                 s.End();
@@ -115,4 +116,29 @@ public sealed partial class CommandText
         var (o, c, f) = Address(s);
         return (o.Id, c?.Id ?? ObjectId.None, f);
     }
+
+    /// <summary><c>changes pictures [since|incoming|conflicts]</c>: before-and-after pictures of what changed (goal 9),
+    /// drawn by the host into build/changes/KIND/SCENE/ (before.png, after.png, compare.png); the words alone when no
+    /// host draws.</summary>
+    Answer ChangesPictures(Scanner s)
+    {
+        string kind = s.AtEnd ? "since" : s.Word();
+        s.End();
+        var views = kind switch
+        {
+            "since" => ChangePictures.Since(k),
+            "incoming" => ChangePictures.Incoming(k),
+            "conflicts" or "conflict" => ChangePictures.Conflicts(k),
+            _ => throw new CommandError("changes pictures [since | incoming | conflicts]"),
+        };
+        var made = new List<(ChangeView, string)>();
+        foreach (var v in views)
+        {
+            string name = Path.GetFileName(v.Scene).Replace(".scene.json", "", StringComparison.Ordinal);
+            string dir = BuildPath(Path.Combine("changes", v.Kind), name);
+            made.Add((v, k.Views?.ChangePictures(v, dir)));
+        }
+        return Answer.Yes(ChangePictures.Describe(made, kind == "conflict" ? "conflicts" : kind));
+    }
 }
+

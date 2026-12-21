@@ -346,9 +346,10 @@ static class SessionLinkChecks
             Serve();                                 // the same port: the links in the clients' hands find it again
             Until(() => ada.Restarts == 1 && bo.Restarts == 1 && ada.Welcomed && bo.Welcomed, "both back in the restarted session");
             Settle("after the crash");
-            // the scene edits nobody saved (the oak's colour, the lamp, the well) come back from the command log; the file
-            // edits (the terrain, its raise) were on disk already and aren't in it
-            Expect.That(Recovered != null && Recovered.Contains("recovered 3 unsaved change"), "the restarted host got its unsaved scene edits back from the command log: " + Recovered);
+            // everything since the last save comes back from the history: the scene edits nobody saved (the oak's colour,
+            // the lamp, the well) applied again, the file edits (the terrain, its raise) were on disk already and come back
+            // as history entries only (still undoable)
+            Expect.That(Recovered != null && Recovered.Contains("recovered 5 unsaved change"), "the restarted host got its unsaved edits back from its history: " + Recovered);
             Expect.Equal(2L, ada.Seq, "the restarted run has the two edits made while it was down");
             Expect.Equal(0, bo.PendingCount, "nothing of bo's left waiting");
             Expect.Equal(Scene(ada), Scene(bo), "ada and bo have the same scene");
@@ -367,7 +368,7 @@ static class SessionLinkChecks
             Expect.Equal(hostTerrain, File.ReadAllText(Path.Combine(bo.Kernel.Workspace.Root, Terrain)), "bo's terrain file is the host's");
             string restarted = said["bo"].LastOrDefault(m => m.StartsWith(SessionClient.HostRestarted, StringComparison.Ordinal));
             Expect.That(restarted != null, "bo was told the host restarted the session");
-            Note.Add($"host killed (no save, no goodbye) just after taking an edit bo hadn't heard back about, then started on the same port: its edits back from the command log, bo's raise and well once each, the edits made while down once each; \"{restarted}\"");
+            Note.Add($"host killed (no save, no goodbye) just after taking an edit bo hadn't heard back about, then started on the same port: its edits back from its history, bo's raise and well once each, the edits made while down once each; \"{restarted}\"");
         }
         finally
         {

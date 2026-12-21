@@ -273,7 +273,7 @@ public sealed class TerrainBrush
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or InvalidOperationException) { throw new CommandError($"{path}: {ex.Message}"); }
     }
 
-    internal static void Write(Workspace w, string path, TerrainFile f) => File.WriteAllText(w.Abs(path), f.ToJson(), new UTF8Encoding(false));
+    internal static void Write(Workspace w, string path, TerrainFile f) => AtomicFile.Write(w.Abs(path), f.ToJson());   // never half a terrain file
 
     internal static string ToolOf(string strokeJson)
     {
@@ -355,6 +355,7 @@ public sealed partial class CommandText
             case "layer": return EditLayer(s, who);
             case "stroke": return EditStroke(s, who);
             case "road": return Road(s, who);
+            case "river": return River(s, who);
             case "paint-layer": return PaintLayer(s, who);
             case "detail-map": return DetailMap(s, who);
         }
@@ -451,7 +452,7 @@ public sealed partial class CommandText
             }
         }
         var e = k.Do(new TerrainEntryEdit(on.Path, "paint", -1, Value.Object(m.ToArray())), who, $"Paint layer {name}");
-        return Answer.Yes($"#{e.Seq} paint layer \"{name}\" on {on.Name}");
+        return Answer.Yes($"{(e != null ? $"#{e.Seq} " : "")}paint layer \"{name}\" on {on.Name}");
     }
 
     Answer DetailMap(Scanner s, Who who)
@@ -467,7 +468,7 @@ public sealed partial class CommandText
         s.End();
         var entry = Value.Object(("name", Value.Of(name)), ("map", Value.Of(map)), ("channel", Value.Of(channel)));
         var e = k.Do(new TerrainEntryEdit(on.Path, "detail", -1, entry), who, $"Detail map {name}");
-        return Answer.Yes($"#{e.Seq} detail map \"{name}\" on {on.Name}");
+        return Answer.Yes($"{(e != null ? $"#{e.Seq} " : "")}detail map \"{name}\" on {on.Name}");
     }
 
     /// <summary><c>terrain layer &lt;terrain&gt; "Name" add | hide | show | opacity n | rename "New" | move n | delete</c>:

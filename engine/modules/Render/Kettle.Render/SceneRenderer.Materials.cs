@@ -71,9 +71,9 @@ public sealed partial class SceneRenderer
 
     void AddModel(Model c, in Matrix4x4 world)
     {
-        if (!ReferenceEquals(c.resolved, c.model) || !ReferenceEquals(c.resolvedBy, this))
+        if (!ReferenceEquals(c.resolved, c.model) || !ReferenceEquals(c.resolvedBy, this) || c.resolvedAt != modelsForgotten)
         {
-            c.resolvedBy = this;   // what was loaded belongs to one renderer (its mesh indices are that renderer's)
+            c.resolvedBy = this; c.resolvedAt = modelsForgotten;   // what was loaded belongs to one renderer (its mesh indices are that renderer's)
             c.loaded = c.model == null ? null : Load(c.model);
             c.resolved = c.model;
         }
@@ -232,10 +232,40 @@ public sealed partial class SceneRenderer
     /// <summary>Lets go of a loaded model so the next draw loads it again (its file changed).</summary>
     public void ForgetModel(string path)
     {
-        if (!models.Remove(path, out var lm) || lm == null) return;
+        if (!models.Remove(path, out var lm)) return;
+        modelsForgotten++;   // what drew it looks it up again
+        if (lm == null) return;
         Device.WaitIdle();
         foreach (var t in lm.Textures) t.Dispose();
         foreach (int mi in lm.Meshes) { var m = meshes[mi]; m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose(); m.Vertices = m.Indices = m.Skin = m.Extras = null; m.IndexCount = 0; }
+    }
+
+    /// <summary>Goes up each time a model is let go (<see cref="ForgetModel"/>): a Model or SkinnedMeshRenderer that
+    /// resolved its model before then resolves it again.</summary>
+    internal int modelsForgotten;
+
+    // files changed outside Kettle (Runtime.FileChanged), told on the runtime's thread and let go of at the next frame:
+    // the models read from them. (Pictures, materials and mesh assets are read again in place by the runtime: their
+    // versions move, and what's on the GPU goes up again.)
+    Runtime watched;
+    Action<string> fileChanged;
+    readonly List<string> changedFiles = new();
+
+    void WatchFiles(Runtime r)
+    {
+        if (!ReferenceEquals(r, watched))
+        {
+            fileChanged ??= path => { lock (changedFiles) changedFiles.Add(path); };
+            if (watched != null) watched.FileChanged -= fileChanged;
+            watched = r;
+            if (r != null) r.FileChanged += fileChanged;
+        }
+        if (changedFiles.Count == 0) return;
+        lock (changedFiles)
+        {
+            foreach (var path in changedFiles) ForgetModel(path);
+            changedFiles.Clear();
+        }
     }
 
     /// <summary>See-through draws, far to near from the eye (sorting two arrays of numbers allocates nothing).</summary>

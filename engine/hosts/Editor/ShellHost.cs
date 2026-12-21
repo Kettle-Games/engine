@@ -82,7 +82,7 @@ sealed class ShellHost : IDisposable
             if (Settings != null)
             {
                 Settings.Theme = name;
-                if (Settings.Path != null) Settings.Save();
+                EditorSettingsFile.Save(Settings);
             }
             studio.Toasts.Offer($"Made {name}: edit its file and the editor changes as you save", "Open file", () => OpenFile(file), Kettle.Kernel.Who.Kernel, Icon.Theme, bold: name, hold: 6);
             Log.Info("new theme: " + file);
@@ -171,14 +171,14 @@ sealed class ShellHost : IDisposable
                 if (Settings == null) return;
                 Settings.Highlight = hex;
                 if (Settings.Path == null) return;
-                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                try { EditorSettingsFile.Save(Settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
             shown.PanelsChosen += solid =>
             {
                 if (Settings == null) return;
                 Settings.SolidPanels = solid;
                 if (Settings.Path == null) return;
-                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                try { EditorSettingsFile.Save(Settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
             if (Settings?.SaveEdits is { } saveEdits) shown.SaveEditsByDefault = saveEdits;
             shown.SaveEditsChosen += on =>
@@ -186,7 +186,7 @@ sealed class ShellHost : IDisposable
                 if (Settings == null) return;
                 Settings.SaveEdits = on;
                 if (Settings.Path == null) return;
-                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                try { EditorSettingsFile.Save(Settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
             shown.NewThemeAsked += () => NewTheme(shown);
             shown.ThemeChosen += name =>
@@ -195,7 +195,7 @@ sealed class ShellHost : IDisposable
                 if (Settings == null) return;
                 Settings.Theme = name;
                 if (Settings.Path == null) return;
-                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                try { EditorSettingsFile.Save(Settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
         }
         if (Current is StudioShell studio && Settings != null)
@@ -206,7 +206,7 @@ sealed class ShellHost : IDisposable
             {
                 Settings.Pills[Workspace] = studio.Tools.Save();
                 if (Settings.Path == null) return;
-                try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                try { EditorSettingsFile.Save(Settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
         }
         if (s.Renderer != null)

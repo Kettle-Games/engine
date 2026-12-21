@@ -173,6 +173,9 @@ public sealed class SourceControl
     public void Stage(string projectPath) => Must("add", "--", RepoPath(projectPath));
 
     public Output Pull() => Git("pull", "--no-rebase", "--no-edit", "-q");
+    public Output Fetch() => Git("fetch", "-q");
+    /// <summary>The branch this one shares with ("origin/main"), or null when it shares nowhere.</summary>
+    public string Upstream => Git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}") is { Code: 0 } r && r.Out.Trim().Length > 0 ? r.Out.Trim() : null;
     public Output Push() => Git("push", "-q", "-u", "origin", "HEAD");
     public Output MergeBranch(string name) => Git("merge", "--no-edit", "-q", name);
     public void NewBranch(string name) => Must("switch", "-q", "-c", name);

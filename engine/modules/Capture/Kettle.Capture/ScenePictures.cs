@@ -43,7 +43,7 @@ public static class ScenePictures
     /// without its overlay, and is given back as it was, drawing from the scene camera.
     /// </summary>
     public static PicturesReport Make(SceneRenderer renderer, Func<SceneData, LiveScene> load, SceneData before, SceneData after,
-        IReadOnlyCollection<ObjectId> changed, string outDir, int width, int height)
+        IReadOnlyCollection<ObjectId> changed, string outDir, int width, int height, string beforeLabel = "BEFORE", string afterLabel = "AFTER")
     {
         ArgumentNullException.ThrowIfNull(renderer);
         ArgumentNullException.ThrowIfNull(load);
@@ -95,7 +95,7 @@ public static class ScenePictures
         if (afterPx != null) GpuDevice.WritePng(report.After = Path.Combine(outDir, "after.png"), afterPx, width, height);
         if (beforePx != null && afterPx != null)
         {
-            var (px, cw, ch) = Compose(beforePx, afterPx, width, height, before, after, changed, viewProjection);
+            var (px, cw, ch) = Compose(beforePx, afterPx, width, height, before, after, changed, viewProjection, beforeLabel, afterLabel);
             GpuDevice.WritePng(report.Compare = Path.Combine(outDir, "compare.png"), px, cw, ch);
         }
         return report;
@@ -270,7 +270,7 @@ public static class ScenePictures
     // ---- the side-by-side picture ----
 
     static (byte[] px, int width, int height) Compose(byte[] beforePx, byte[] afterPx, int w, int h, SceneData before, SceneData after,
-        IReadOnlyCollection<ObjectId> changed, in Matrix4x4 viewProjection)
+        IReadOnlyCollection<ObjectId> changed, in Matrix4x4 viewProjection, string beforeLabel, string afterLabel)
     {
         int s = Math.Max(2, h / 180);           // label pixel size
         int bar = 11 * s, divider = Math.Max(2, w / 240);
@@ -284,8 +284,8 @@ public static class ScenePictures
         int accent = Math.Max(2, s);
         c.Fill(0, bar - accent, w, accent, Amber);
         c.Fill(w + divider, bar - accent, w, accent, Green);
-        Text(c, "BEFORE", 3 * s, 2 * s, s, Paper);
-        Text(c, "AFTER", w + divider + 3 * s, 2 * s, s, Paper);
+        Text(c, beforeLabel, 3 * s, 2 * s, s, Paper);
+        Text(c, afterLabel, w + divider + 3 * s, 2 * s, s, Paper);
 
         // outlines: amber in before for objects removed or changed, green in after for objects added or changed
         int thick = Math.Max(2, h / 240);
@@ -341,7 +341,7 @@ public static class ScenePictures
         c.Fill(x + w - thick, y, thick, h, color, clip);
     }
 
-    // ---- a few letters (5×7), enough for the labels ----
+    // ---- a few letters (5×7), enough for the labels (BEFORE, AFTER, MINE, THEIRS) ----
 
     static readonly Dictionary<char, byte[]> Glyphs = new()
     {
@@ -349,8 +349,13 @@ public static class ScenePictures
         ['B'] = new byte[] { 0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110 },
         ['E'] = new byte[] { 0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111 },
         ['F'] = new byte[] { 0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000 },
+        ['H'] = new byte[] { 0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001 },
+        ['I'] = new byte[] { 0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110 },
+        ['M'] = new byte[] { 0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001 },
+        ['N'] = new byte[] { 0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001 },
         ['O'] = new byte[] { 0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110 },
         ['R'] = new byte[] { 0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001 },
+        ['S'] = new byte[] { 0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110 },
         ['T'] = new byte[] { 0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100 },
     };
 

@@ -107,10 +107,20 @@ static partial class McpChecks
         {
             for (int i = 0; i < 600 && !File.Exists(file) && !p.HasExited; i++) Thread.Sleep(100);
             Expect.That(File.Exists(file), "the server wrote its address:\n" + err);
-            var info = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+            System.Text.Json.Nodes.JsonNode info = null;
+            for (int i = 0; i < 50 && info?["token"] == null; i++)   // written a moment ago: read it once it's whole
+            {
+                try { info = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)); }
+                catch (Exception e) when (e is System.Text.Json.JsonException or IOException) { Thread.Sleep(100); }
+            }
+            Expect.That(info?["token"] != null, "the address file is readable: " + File.ReadAllText(file));
             string url = info["url"]!.GetValue<string>(), token = info["token"]!.GetValue<string>();
             Expect.That(url.StartsWith("http://127.0.0.1:") && url.EndsWith("/mcp") && token.Length >= 32, $"a loopback URL and a long token: {url}");
-            lock (err) Expect.That(err.ToString().Contains("claude mcp add --transport http kettle " + url), "it prints the line that registers it:\n" + err);
+            // the address file can land before the printed line is read back here (a slow runner): wait for it
+            string register = "claude mcp add --transport http kettle " + url;
+            bool Printed() { lock (err) return err.ToString().Contains(register); }
+            for (int i = 0; i < 300 && !Printed() && !p.HasExited; i++) Thread.Sleep(100);
+            lock (err) Expect.That(err.ToString().Contains(register), "it prints the line that registers it:\n" + err);
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
             int id = 0;
             System.Text.Json.Nodes.JsonObject Send(string method, System.Text.Json.Nodes.JsonObject args = null)

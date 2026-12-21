@@ -697,6 +697,7 @@ static class Cli
             int waiting = 0;
             // scripts saved from the IDE reload under the running game (a moment after the last change)
             long changedAt = 0;
+            session.Kernel.Workspace.Versions?.Watch();   // project files saved by other programs (KernelOutside.cs)
             using var watcher = session.Project.Scripts == null ? null : new FileSystemWatcher(session.Project.PathOf(session.Project.Scripts), "*.cs")
             {
                 IncludeSubdirectories = true, EnableRaisingEvents = true,
@@ -722,7 +723,7 @@ static class Cli
                 {
                     uiScale = zoom == 2 ? null : Math.Clamp(MathF.Round(shells.Scale * 4 + zoom) / 4, 0.5f, 4);
                     settings.UiScale = uiScale;
-                    try { settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                    try { EditorSettingsFile.Save(settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
                 }
                 shells.SetScale(uiScale ?? device.DisplayScale);   // a no-op unless it changed
                 if (++themeTick % 30 == 0) shells.WatchTheme();      // a theme file edited live
@@ -753,7 +754,11 @@ static class Cli
                 if (at != 0 && Environment.TickCount64 - at > 250 && Interlocked.CompareExchange(ref changedAt, 0, at) == at)
                     session.ReloadScripts();
                 session.PumpSession();
-                if (session.Kernel.Session == null) session.Kernel.Changes.Idle(DateTime.UtcNow);   // a checkpoint by itself once idle (goal 6)
+                if (session.Kernel.Session == null)
+                {
+                    session.Kernel.Changes.Idle(DateTime.UtcNow);   // a checkpoint by itself once idle (goal 6)
+                    session.Kernel.CheckOutside();   // a texture saved in another program: a step on the history (goal 6)
+                }
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
                 if (runner == null || runner.Done) InputDevices.Read();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;

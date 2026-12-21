@@ -1,3 +1,4 @@
+using System.Text;
 namespace Kettle.Kernel;
 
 /// <summary>
@@ -87,42 +88,57 @@ public static class SceneDiff
     /// order, as one undoable group. Returns null when nothing differs.</summary>
     public static Entry Apply(Kernel k, string scene, SceneData to, Who who, string label)
     {
-        var from = k.Workspace.Scene(scene).Data;
-        var cmds = Commands(scene, from, to);
         k.BeginGroup(label, who);
         try
         {
-            foreach (var c in cmds) k.Do(c, who);
-            // order of siblings (and of roots)
-            var now = k.Workspace.Scene(scene).Data;
-            foreach (var parent in new[] { ObjectId.None }.Concat(to.DepthFirst().Select(o => o.Id)))
-            {
-                var want = parent.IsNone ? to.Roots : to.Get(parent).Children;
-                for (int i = 0; i < want.Count; i++)
-                {
-                    var have = now.SiblingsOf(parent);
-                    if (i < have.Count && have[i] == want[i]) continue;
-                    k.Do(new ReparentObject(scene, want[i], parent, i), who);
-                }
-            }
-            // order of components
-            foreach (var t in to.Objects)
-            {
-                var o = now.Get(t.Id);
-                for (int i = 0; i < t.Components.Count; i++)
-                {
-                    if (o.Components[i].Id == t.Components[i].Id) continue;
-                    var c = o.GetComponent(t.Components[i].Id);
-                    k.Do(new RemoveComponent(scene, t.Id, c.Id), who);
-                    k.Do(new AddComponent(scene, t.Id, c, i), who);
-                }
-            }
+            DoInto(k, scene, to, who);
             return k.EndGroup();
         }
         catch
         {
             if (k.InGroup) k.CancelGroup();
             throw;
+        }
+    }
+
+    /// <summary>Makes the open scene's objects equal to <paramref name="to"/>'s, one command at a time (inside the
+    /// caller's group). With <paramref name="only"/>, just those objects (a rewind of some objects): the others, and
+    /// sibling orders among them, stay as they are.</summary>
+    public static void DoInto(Kernel k, string scene, SceneData to, Who who, IReadOnlySet<ObjectId> only = null)
+    {
+        var from = k.Workspace.Scene(scene).Data;
+        foreach (var c in Commands(scene, from, to))
+            if (only == null || (c.ToValue().Get("object")?.AsString is { } id && ObjectId.TryParse(id, out var oid) && only.Contains(oid)))
+                k.Do(c, who);
+        // order of siblings (and of roots)
+        var now = k.Workspace.Scene(scene).Data;
+        foreach (var parent in new[] { ObjectId.None }.Concat(to.DepthFirst().Select(o => o.Id)))
+        {
+            if (!parent.IsNone && now.Get(parent) == null) continue;
+            var want = parent.IsNone ? to.Roots : to.Get(parent).Children;
+            for (int i = 0; i < want.Count; i++)
+            {
+                if (only != null && !only.Contains(want[i])) continue;
+                var have = now.SiblingsOf(parent);
+                if (i < have.Count && have[i] == want[i]) continue;
+                if (only != null && (now.Get(want[i]) == null || i > have.Count)) continue;
+                k.Do(new ReparentObject(scene, want[i], parent, i), who);
+            }
+        }
+        // order of components
+        foreach (var t in to.Objects)
+        {
+            if (only != null && !only.Contains(t.Id)) continue;
+            var o = now.Get(t.Id);
+            if (o == null) continue;
+            for (int i = 0; i < t.Components.Count && i < o.Components.Count; i++)
+            {
+                if (o.Components[i].Id == t.Components[i].Id) continue;
+                var c = o.GetComponent(t.Components[i].Id);
+                if (c == null) continue;
+                k.Do(new RemoveComponent(scene, t.Id, c.Id), who);
+                k.Do(new AddComponent(scene, t.Id, c, i), who);
+            }
         }
     }
 
@@ -159,5 +175,31 @@ public static class SceneDiff
         foreach (var f in from.DepthFirst())
             if (!to.Contains(f.Id) && (f.Parent.IsNone || to.Contains(f.Parent))) lines.Add("removed " + from.PathOf(f.Id));
         return lines;
+    }
+
+    /// <summary>Objects added, removed, or changed in any way (name, parent, order of children, components, fields).</summary>
+    public static List<ObjectId> ChangedObjects(SceneData a, SceneData b)
+    {
+        string Sig(SceneData s, ObjectData o)
+        {
+            var sb = new StringBuilder(o.Name).Append('|').Append(o.Parent).Append('|');
+            foreach (var c in o.Components)
+            {
+                sb.Append(c.Type).Append(':').Append(c.Name).Append('{');
+                foreach (var (k, v) in c.Fields) sb.Append(k).Append('=').Append(v.ToJson()).Append(';');
+                sb.Append('}');
+            }
+            return sb.ToString();
+        }
+        var ids = new HashSet<ObjectId>(a.Objects.Select(o => o.Id));
+        ids.UnionWith(b.Objects.Select(o => o.Id));
+        var changed = ids.Where(id => a.Get(id) is not { } x || b.Get(id) is not { } y || Sig(a, x) != Sig(b, y)).ToHashSet();
+        // a part of something that changed as a whole (a placed prefab's pieces) is outlined with it, not on its own
+        bool UnderChanged(ObjectId id, SceneData s)
+        {
+            for (var o = s.Get(id); o != null && !o.Parent.IsNone; o = s.Get(o.Parent)) if (changed.Contains(o.Parent)) return true;
+            return false;
+        }
+        return changed.Where(id => !UnderChanged(id, b) && !UnderChanged(id, a)).ToList();
     }
 }

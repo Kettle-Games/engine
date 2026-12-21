@@ -1024,3 +1024,116 @@ by id; 0 B a frame).
   - `terrain-road-meadow` (slow): 9.7 % of the view; hidden 0.15 %.
   - `bards-terrain-road` (slow, Overworld): 5.0 %; hidden 0.3 %.
   - Pictures: docs/status/render/terrain-road-meadow-*.png, docs/status/bards/terrain-road-*.png.
+
+### Roads in the game's own look (21 Dec, goal 11 continued)
+- New terrain tool `Road`: a road drawn into a game's road mask, the picture its terrain shader draws road surfaces
+  from.
+  - Bards' "Road Mask" is a distance field: red is the distance to a road's edge, green and blue its stone and
+    cobbles.
+  - The stroke's dabs are the centre line; its radius is half the width.
+  - `Target` is the metres inside the edge that red 0 means, `Step` the metres red 0..1 spans, and `Kind` the mask's
+    path.
+  - Red takes the nearer of the mask's distance and the road's. Where this road is the nearest, its style is plain
+    (green and blue 0).
+  - Texel k sits at k / (side − 1) across the terrain, rows up, as the shader reads it.
+  - The mask as loaded is kept, so hiding, undoing or deleting a road redraws every road from it. A layer below half
+    opacity draws no road. Code: `modules/Terrain/TerrainRoadMask.cs`.
+- `terrain road … mask "picture" [inside m] [span m]` adds that stroke (defaults 4 and 12).
+- The road also mows a terrain's grass: a detail stroke at density 0 for each of its detail maps.
+- On the Overworld, `mask "Assets/World/Generated/Road Mask.png"` plus the terrain's Grass map gives a road the game
+  draws like its own: rutted dirt, pebbles, a wandering edge, no grass on it. Picture:
+  docs/status/bards/terrain-road-close.png.
+- Checks:
+  - `terrain-road-mask`: red 42 at the middle, 85 at the edge, 170 4 m out; a crossing keeps the nearer; hidden and
+    undone, the mask is as loaded.
+  - `bards-terrain-road` now names the mask and the grass map.
+- `terrain-road-meadow`'s hills are now in the test terrain's file. When the script made them with editor commands,
+  Studio drew a dark ellipse over the dip in the "before" shot. It wasn't in the heights, and reloading the layer
+  didn't clear it; it went once the road was added. The cause isn't known yet; I told the editor lane.
+- `Renderer` implements Core's `ILocalBounds` (`TryLocalBounds`: its `localBounds`, false while there is nothing to
+  draw).
+
+### A river generator (21 Dec, goal 11 continued)
+- `terrain river <terrain> along (x, z) … [width 6] [depth 1.5] [bank m] [water "material"] [color #] [in "Layer"]`,
+  the points from the source downstream (kernel `TerrainRivers.cs`).
+- The surface:
+  - It sits at the lowest ground under the river and either side (half-way up the bank and at its top), a little
+    evened out, a lip under that, and never rising downstream.
+  - Each stretch is a plane through its ends, lowered till it is nowhere above that, starting where the last one
+    ended.
+- The channel, in its own layer "River" (or "River N"):
+  - Set strokes level across: first every bank (to the surface plus half the lip over the water's width, blending
+    out over the bank), then every bed (to the depth, a rounded profile).
+  - The bank strokes all come first because a later bank would fill an earlier bed. The bank sits a little over the
+    water because, where two stretches' planes overlap at a change of slope, the later plane runs just under the
+    earlier water.
+  - A paint stroke darkens the wet ground, and grass maps are mown.
+- The water is a new Render component, `River`:
+  - A ribbon along `points` (world space here, each at the surface) with `widths`, drawn with `water` (a material
+    path; on "Kettle/Water" it draws in the water pass, waves running downstream through uv1 as Bards' river meshes
+    carry them) or a plain colour.
+  - It is made again only when its arrays change, and casts no shadow.
+  - The generator creates it (an object "River") in the same History entry as the strokes, so undo removes both.
+- Checks:
+  - `terrain-river`: the surface never rises; the bed is within 0.17 m of its depth; the banks hold at their middle
+    and top; it cuts through a hump; undone, the file is as before and the water gone.
+  - `terrain-river-meadow` (slow): 18.5 % of the view.
+  - `bards-terrain-river` (slow, Overworld, Bards' "Water River.mat"): 9.2 % of the view.
+  - Pictures: docs/status/render/terrain-river-meadow-*.png, docs/status/bards/terrain-river-*.png.
+- Not yet:
+  - Soft water edges where the ribbon meets coarse terrain samples (the Overworld's edges zigzag).
+  - Bards' bends (a deep outside, a gravel bar inside).
+- Still to look into: a dark, shadow-coloured patch on the Meadow test terrain in some editor shots (it has the
+  colour of the ground with the sun off, its edge in shadow-map steps). It came and went with the editing history,
+  not the heights. Making a coarse chunk look up shadows at max(fine height, chord) didn't clear it, so that change
+  isn't in.
+
+## A terrain's build racing strokes (terrain-road-meadow intermittent on next)
+
+A Terrain starts building its meshes on a worker in Awake. An editor script that makes a terrain and shapes it at once
+(`create Hills …` then `terrain raise …`) changes the heights while that build runs. Mesh() took the copy of "the heights
+the chunks were built from" after building, so a chunk built before a stroke and copied after it counted as built with
+it: never rebuilt, drawn at the old heights (the dark ellipse in the old terrain-road-meadow's "before", gone when hiding
+a layer rebuilt the ground: 7.5 % off, sometimes). The copy is now taken before any chunk is built; a stroke during the
+build is then a change the next Mesh rebuilds. Check: `terrain-build-race` (hills put in over a 1025² terrain's build:
+11 of 64 chunks 40 m off before, none after).
+
+The darker patch in some river shots (terrain-river-meadow close) is not this: it stays with the fix, moves with the
+sun, and is a sun shadow (likely the shadow map's resolution at a low sun); still open.
+
+## Live reload of files changed outside Kettle (goal 6)
+
+Runtime.ChangedOnDisk (engine's) used to let every asset from the changed file go, but what held the old objects (a
+material's picture, a renderer's materials, a MeshFilter's mesh) kept drawing them. Now:
+- Core (hook, small): `Runtime.AssetReloaders`, tried for each cached asset of the file before it's let go. Core's own
+  one reads a picture again into the same Texture2D (`Texture2D.Take`: new size and pixels, a whole Apply), so every
+  GPU cache keyed by the texture and its version (ResolveTexture, LinearTexture, grass, terrain layers) uploads it again.
+  A file that won't read is warned about and the object kept as it was.
+- Render: MaterialFile.Reload (`Material.Take`: shader, queue, values, keywords, tags in place) and MeshAsset.Reload
+  (`Mesh.Take`: the arrays and the MeshData's lists, a new version).
+- SceneRenderer watches the drawn scene's runtime (FileChanged), and at the next frame lets go of a model read from the
+  file (ForgetModel) and bumps `modelsForgotten`, so Model and SkinnedMeshRenderer resolve it again. No allocation
+  while nothing changes.
+Check: render-outside-reload (ground picture red to blue at twice the size, a box's material green to magenta, a glb
+model yellow to cyan, a mesh asset cube to sphere; the same objects; 0 B a frame). Pictures:
+docs/status/render/outside-reload-{before,after}.png.
+
+Found on the way: SceneRenderer.GroundTexture had a lambda capturing its locals, so its closure was allocated on every
+call: 64 B a frame for any terrain with coarser chunks (terrain-scale measured its frames at every sample only). The
+lambda is in a method of its own now.
+
+## River edges: smooth, a steady width (Coordinator's look at bards/terrain-river-after)
+
+The ribbon was wider than the channel's core (width + half a bank) so its edges went under the banks, and the edge
+seen was where the water plane cut the ground's triangles: on Bards' 2.3 m cells a staircase, traced white by the shore
+foam. Now:
+- The bed is carved flat to a cell and a half past the water's edge (the terrain file's own cell size), then rises
+  to the bank: every triangle under the ribbon is under the water.
+- The ribbon is exactly `width` wide, and marks its vertices in uv2 (across 0..1, the width, 1, 1); Kettle/Water fades
+  a marked ribbon's edges into the shallows over max(0.6 m, 15 % of the width). A Unity mesh's 2-number UV2 never
+  carries the mark, so Bards' own water meshes are untouched.
+- The bank stands a full lip over the water (was half): at bends the next stretch's bank overlaps the last one's water.
+- The wet paint and the mown grass reach just past the bed's flat (they spread over the whole channel before: a wide
+  grey ditch).
+terrain-river now samples the banks at 9 and 12 m, and checks the ground under the ribbon's edges is 0.3 m or more under
+the water. Pictures: docs/status/bards/terrain-river-*.png, docs/status/render/terrain-river-meadow-*.png.

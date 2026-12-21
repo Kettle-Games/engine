@@ -116,9 +116,9 @@ public sealed partial class SceneRenderer
     void AddSkinned(SkinnedMeshRenderer r, in Matrix4x4 world)
     {
         if (r.sharedMesh != null) { AddSkinnedMesh(r, world); return; }
-        if (!ReferenceEquals(r.resolvedModel, r.model) || !ReferenceEquals(r.resolvedBy, this) || r.resolvedMesh != r.mesh)
+        if (!ReferenceEquals(r.resolvedModel, r.model) || !ReferenceEquals(r.resolvedBy, this) || r.resolvedMesh != r.mesh || r.resolvedAt != modelsForgotten)
         {
-            r.resolvedBy = this;
+            r.resolvedBy = this; r.resolvedAt = modelsForgotten;
             r.loaded = r.model == null ? null : Load(r.model);
             r.resolvedModel = r.model; r.resolvedMesh = r.mesh;
             r.part = -1; r.resolvedBonesChanged = -1;
