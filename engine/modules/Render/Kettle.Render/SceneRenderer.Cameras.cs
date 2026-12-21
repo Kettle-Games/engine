@@ -130,7 +130,7 @@ public sealed partial class SceneRenderer
         for (int i = firstFacing; i < facing.Count; i++) facing[i].what.Draw(this, facing[i].world, world.Translation);
         for (int i = 0; i < gathered.Count; i++) if (gathered[i].first >= first) gathered[i].renderer.visibleFrame = Time.frameCount;
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(Quaternion.CreateFromRotationMatrix(Normalized(world))) * Matrix4x4.CreateTranslation(world.Translation), out var view);
-        var proj = overlay.Projection((float)Width / Height);
+        var proj = overlay.Projection((float)Width / Height, FramedAspect);
         for (int i = firstGlass; i < glassLineCount; i++) glassLines[i].ViewProjection = view * proj;   // its glass wedges, from its view
         proj.M13 *= OverlayDepth; proj.M23 *= OverlayDepth; proj.M33 *= OverlayDepth; proj.M43 *= OverlayDepth;
         var vp = view * Jitter(proj);

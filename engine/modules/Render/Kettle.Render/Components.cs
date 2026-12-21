@@ -323,9 +323,22 @@ public sealed class Camera : Behaviour
     internal bool IsOverlay => Data is { renderType: CameraRenderType.Overlay };
 
     /// <summary>View to clip space for a picture <paramref name="aspect"/> wide (left-handed, depth 0 to 1).</summary>
-    internal Matrix4x4 Projection(float aspect) => orthographic
-        ? Matrix4x4.CreateOrthographicLeftHanded(2 * orthographicSize * aspect, 2 * orthographicSize, near, far)
-        : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov * MathF.PI / 180, aspect, near, far);
+    internal Matrix4x4 Projection(float aspect) => Projection(aspect, 0);
+
+    /// <summary>As above, reframed from the shape the game framed it for (<paramref name="framedAspect"/>, 0 for none)
+    /// to this one, keeping the area it sees: a tall picture sees higher and lower and less to the sides, a wide one
+    /// the other way, both centred where the camera looks (a social preset's vertical or square cut).</summary>
+    internal Matrix4x4 Projection(float aspect, float framedAspect)
+    {
+        if (!(framedAspect > 0) || aspect <= 0 || MathF.Abs(framedAspect - aspect) < 1e-4f)   // as framed: the camera's own lens
+            return orthographic
+                ? Matrix4x4.CreateOrthographicLeftHanded(2 * orthographicSize * aspect, 2 * orthographicSize, near, far)
+                : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov * MathF.PI / 180, aspect, near, far);
+        float k = MathF.Sqrt(framedAspect / aspect);
+        if (orthographic) return Matrix4x4.CreateOrthographicLeftHanded(2 * orthographicSize * k * aspect, 2 * orthographicSize * k, near, far);
+        float tan = MathF.Tan(fov * MathF.PI / 360) * k;
+        return Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(2 * MathF.Min(MathF.Atan(tan), 1.5f), aspect, near, far);
+    }
 
     // the cameras switched on, in every running scene (for Camera.main and allCameras)
     static readonly List<Camera> on = new();

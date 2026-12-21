@@ -931,3 +931,27 @@ gives them:
   through a scene camera with its own projection (FOV or orthographic, near, far).
 Checked by `render-view-overlay` (drawn only in the view and only that frame; tinted; boxes with children and views
 by id; 0 B a frame).
+
+## Capture: clips and social presets (goal 4, 21 Dec)
+
+- `ReplayBuffer` (Kettle.Capture): always on once attached (`Attach(runtime)`): the runtime's input feed (passing
+  another feed's input through) and a system. From Play (PutBackForNow resets it) it keeps every frame's input
+  changes and step (unscaled seconds and speed) in arrays made at start: 1 h at 60 fps and 262144 changes, about
+  5 MB; 0 B a frame. Past that it stops and warns; Play starts a new run.
+- Exact replay needs the run's start (a bookmark resets private fields), so a clip re-runs the whole run, undrawn,
+  and draws its last seconds. The live editor runs at its own frame steps, so a clip carries them: `FrameSteps`
+  (kettle-steps 1, a line a run of equal frames). OfflineRender with `Steps` runs those frames and takes a picture
+  each fixed step (1/60 s) of game time (a long frame shows twice, short ones are skipped undrawn); the sound
+  follows game time, so it stays a frame's worth a picture. `StartFrame` draws from there (also at the fixed step).
+- `kettle render` takes `--steps`, `--start FRAME|MARK`, `--seconds S` (the last S s, or S s from --start),
+  `--social vertical|square|wide`, `--framed-aspect W:H`, `--lufs L`, `--scene` (refuses a run from another scene).
+- Social presets (`SocialPreset`): vertical 1080x1920 (60 s), square 1080x1080 (60 s), wide 1920x1080 (140 s). Scene
+  cameras are reframed, not cropped: `SceneRenderer.FramedAspect` (the shape the game was framed for, 16:9 by
+  default) makes Camera.Projection keep the area seen (tan of the vertical half-angle times sqrt(framed / shape)),
+  centred where the camera looks. Sound is brought to -14 LUFS by one gain, held at a -1 dBFS peak (noted).
+- Cost of a clip (Bards' Overworld, lavapipe box, idle player): opening the session 17 s, then 1.2 ms a frame of
+  play re-run undrawn: about 45 s after 10 minutes of play, about 4.5 minutes after an hour, then the drawn
+  seconds. Follow-up, not built: periodic full snapshots off the frame path, so a clip re-runs from the last one.
+- Checks: `capture-clip` (a live run at uneven steps with a speed change; the clip ends exactly where the live run did;
+  180 pictures and 144000 samples for 3 s; 0 B a frame), `capture-social` (vertical sees 1.86x as high as a crop,
+  1.78 expected; -14.0 LUFS from -32.9; square).

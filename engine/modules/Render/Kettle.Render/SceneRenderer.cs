@@ -532,7 +532,7 @@ public sealed partial class SceneRenderer : IDisposable
         Matrix4x4 camWorld = cam != null ? cam.transform.localToWorldMatrix : Matrix4x4.CreateTranslation(0, 1, -10);
         var camPos = camWorld.Translation;
         var rot = Quaternion.CreateFromRotationMatrix(Normalized(camWorld));
-        Matrix4x4 proj = cam != null ? cam.Projection((float)Width / Height) : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(MathF.PI / 3, (float)Width / Height, 0.1f, 1000);
+        Matrix4x4 proj = cam != null ? cam.Projection((float)Width / Height, FramedAspect) : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(MathF.PI / 3, (float)Width / Height, 0.1f, 1000);
         if (shotCamera)
         {
             camPos = shotEye; rot = shotRotation;
@@ -762,6 +762,10 @@ public sealed partial class SceneRenderer : IDisposable
 
     /// <summary>For drawers choosing a level of detail (a terrain's chunks): the eye this frame is drawn from, known
     /// before the scene is gathered.</summary>
+    /// <summary>The picture shape the game's cameras were framed for (16/9, say), or 0. Set, scene cameras drawing a
+    /// differently shaped picture are reframed to it, keeping the area they see rather than cropping (Camera.Projection).</summary>
+    public float FramedAspect;
+
     public Vector3 LodEye => lodEye;
     /// <summary>The pixels a metre spans, seen square-on from a metre away (divide by the distance); 0 for an
     /// orthographic view, where distance doesn't shrink things.</summary>
@@ -771,7 +775,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         Matrix4x4 proj = customView ? projectionOverride
             : shotCamera ? Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(shotFov * MathF.PI / 180, (float)Width / Height, 0.1f, 1000)
-            : cam != null ? cam.Projection((float)Width / Height)
+            : cam != null ? cam.Projection((float)Width / Height, FramedAspect)
             : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(MathF.PI / 3, (float)Width / Height, 0.1f, 1000);
         lodEye = customView ? eyeOverride : shotCamera ? shotEye : cam != null ? cam.transform.localToWorldMatrix.Translation : new Vector3(0, 1, -10);
         lodFocal = proj.M22 / 2;

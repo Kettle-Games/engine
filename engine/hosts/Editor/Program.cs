@@ -109,9 +109,13 @@ static class Cli
                                                  (default HEAD and the files on disk), and the changes in plain words
         kettle render [--project <folder>] [--replay <file.input>] [--shots <file.shots>] [--frames N] [--size WxH]
                       [--supersample N] [--camera <file.camera>] [--layers all|no-ui] [--pictures] [--mp4] [--out <folder>]
-                      [--quality low|medium|high|ultra]
+                      [--quality low|medium|high|ultra] [--steps <file.steps>] [--start FRAME|MARK] [--seconds S]
+                      [--social vertical|square|wide] [--framed-aspect W:H] [--lufs L] [--scene <scene>]
                                                  render a recorded run offline (fixed step, sound in lockstep): Y4M + WAV
-                                                 masters, a manifest, and checks for dropped/black frames, loudness, sync
+                                                 masters, a manifest, and checks for dropped/black frames, loudness, sync.
+                                                 --steps: a live run's own frame steps (a clip); --start/--seconds draw
+                                                 from there, or the last S seconds; --social: that shape, cameras
+                                                 reframed from --framed-aspect (16:9), sound at -14 LUFS, its length limit
         kettle shaders                           rewrite the SPIR-V kept beside each engine shader (a Mac reads it: DXC
                                                  doesn't run there); run on Linux or Windows after changing a shader
         kettle convert-unity --from <unity project> --out <folder> [--scene <Assets/….unity> …] [--name <name>] [--port <dir>] [--packages <dir>[;<dir>]]
@@ -150,6 +154,9 @@ static class Cli
         string replay = Find(Arg(args, "--replay")), shotsFile = Find(Arg(args, "--shots")), cameraFile = Find(Arg(args, "--camera"));
         var recording = replay == null ? null : InputRecording.Load(replay);
         var (w, h) = Size(Arg(args, "--size") ?? "1280x720");
+        var steps = Find(Arg(args, "--steps")) is { } stepsFile ? Kettle.Capture.FrameSteps.Load(stepsFile) : null;
+        var social = Arg(args, "--social") is { } preset ? Kettle.Capture.SocialPreset.Find(preset) : null;
+        if (social != null && Arg(args, "--size") == null) (w, h) = (social.Width, social.Height);
         var settings = new Kettle.Capture.RenderSettings
         {
             Width = w, Height = h,
@@ -161,8 +168,11 @@ static class Cli
             Camera = cameraFile == null ? null : Kettle.Capture.CameraPath.Load(cameraFile),
         };
         if (settings.Supersample is < 1 or > 8) throw new ArgumentException("--supersample 1 to 8");
+        ClipSettings(args, settings, steps, social, recording);
         var shots = shotsFile == null ? null : Kettle.Capture.ShotList.Load(shotsFile, recording?.Marks);
         using var session = Session.Open(root, deterministic: true, captureAudio: true);   // the render's soundtrack
+        if (Arg(args, "--scene") is { } sceneName && session.Kernel.ActiveScene != sceneName)
+            throw new ArgumentException($"the run was recorded in {sceneName}; this project starts in {session.Kernel.ActiveScene}");
         string outDir = Path.GetFullPath(Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "renders",
             Path.GetFileNameWithoutExtension(shotsFile ?? replay ?? session.Kernel.ActiveScene ?? "render")));
         session.OpenRenderer(headless: true, w * settings.Supersample, h * settings.Supersample);
@@ -195,6 +205,45 @@ static class Cli
         }
         Console.WriteLine($"manifest → {Path.Combine(outDir, "manifest.json")}");
         return bad == 0 ? 0 : 1;
+    }
+
+    /// <summary>A clip's and a social preset's part of a render's settings (capture lane: Kettle.Capture): the run's
+    /// own frame steps, where drawing starts, the reframing and the loudness.</summary>
+    static void ClipSettings(string[] args, Kettle.Capture.RenderSettings settings, Kettle.Capture.FrameSteps steps, Kettle.Capture.SocialPreset social, InputRecording recording)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        settings.Steps = steps;
+        if (steps != null && Arg(args, "--frames") == null) settings.Frames = steps.Frames;
+        if (Arg(args, "--framed-aspect") is { } fa)
+        {
+            var p = fa.Split(':', 'x', '/');
+            settings.FramedAspect = p.Length == 2 ? float.Parse(p[0], inv) / float.Parse(p[1], inv) : float.Parse(fa, inv);
+        }
+        if (Arg(args, "--lufs") is { } lufs) settings.TargetLufs = double.Parse(lufs, inv);
+        double? seconds = Arg(args, "--seconds") is { } sec ? double.Parse(sec, inv) : null;
+        if (social != null)
+        {
+            float framed = settings.FramedAspect > 0 ? settings.FramedAspect : 16 / 9f, shape = (float)settings.Width / settings.Height;
+            settings.FramedAspect = MathF.Abs(framed - shape) < 1e-3f ? 0 : framed;
+            if (Arg(args, "--lufs") == null) settings.TargetLufs = Kettle.Capture.SocialPreset.TargetLufs;
+            seconds = social.Length(seconds ?? social.MaxSeconds, out var cut);
+            if (cut != null) Console.WriteLine("note: " + cut);
+        }
+        if (Arg(args, "--start") is { } start)
+            settings.StartFrame = int.TryParse(start, System.Globalization.NumberStyles.Integer, inv, out int f) ? f
+                : recording?.Marks.TryGetValue(start, out int m) == true ? m : throw new ArgumentException($"--start {start}: a frame or a mark of the recording");
+        double fps = 60;   // the fixed step's rate (Session runs at 1/60 s)
+        if (seconds is { } s)
+        {
+            if (Arg(args, "--start") != null)
+            {
+                // from the start, at most S seconds of game time
+                int end = settings.StartFrame + (int)Math.Round(s * fps);
+                if (steps != null) { end = settings.StartFrame; for (double t = 0; end < steps.Frames && t < s - 1e-6; end++) t += steps.Seconds[end] * steps.Speed[end]; }
+                settings.Frames = Math.Min(settings.Frames, end);
+            }
+            else settings.StartFrame = steps != null ? steps.FrameSecondsAgo(s, settings.Frames) : Math.Max(0, settings.Frames - (int)Math.Round(s * fps));
+        }
     }
 
     /// <summary>The project's git commit, marked when there are changes since it; null outside git.</summary>

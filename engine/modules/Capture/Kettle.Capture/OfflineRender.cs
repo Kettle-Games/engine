@@ -23,6 +23,18 @@ public sealed class RenderSettings
     public string Encode;
     /// <summary>A camera path for the whole render (no shot list).</summary>
     public CameraPath Camera;
+    /// <summary>The first frame drawn (no shot list): the frames before it run, undrawn, so the game reaches it as it
+    /// did (a clip's last seconds).</summary>
+    public int StartFrame;
+    /// <summary>The run's own frame steps (a live run's, from a replay buffer), or null for the fixed step. The game
+    /// runs those frames; the pictures are taken at the fixed rate along its game time and the sound follows it.</summary>
+    public FrameSteps Steps;
+    /// <summary>The aspect the game framed its cameras for (16:9, say), or 0: scene cameras are reframed to this
+    /// render's shape by keeping the area they see (<see cref="SceneRenderer.FramedAspect"/>).</summary>
+    public float FramedAspect;
+    /// <summary>Integrated loudness the sound is brought to (−14 LUFS for streaming platforms), its peak held at
+    /// −1 dBFS; NaN leaves it as mixed.</summary>
+    public double TargetLufs = double.NaN;
 }
 
 /// <summary>Where a render came from: written into its manifest.</summary>
@@ -40,6 +52,10 @@ public sealed class OutputReport
     public string Name, Video, Sound, Encoded, PicturesFolder;
     public int From, To, Frames, Expected, Black, LongestStill;
     public double LoudnessLufs = double.NegativeInfinity, PeakDb = double.NegativeInfinity;
+    /// <summary>The mix's loudness before it was brought to the target (when there is one).</summary>
+    public double MixedLufs = double.NegativeInfinity;
+    /// <summary>The game time the output starts at and spans (seconds).</summary>
+    public double StartSeconds, Seconds;
     public long Samples, ExpectedSamples;
     public bool InSync => Samples == ExpectedSamples;
     public bool Ok => Frames == Expected && Black == 0 && InSync && Problems.Count == 0;
@@ -89,14 +105,24 @@ public sealed class OfflineRender
         Directory.CreateDirectory(outDir);
         var clock = Stopwatch.StartNew();
         var outputs = new List<Output>();
-        if (shots == null || shots.Shots.Count == 0)
-            outputs.Add(new Output { Report = new OutputReport { Name = "render", From = 0, To = s.Frames }, Shot = new ShotList.Shot { Name = "render", From = 0, To = s.Frames, Path = s.Camera } });
+        bool shotList = shots != null && shots.Shots.Count > 0;
+        var steps = s.Steps;
+        if (steps != null && shotList) throw new ArgumentException("a run with its own frame steps renders one output, not a shot list");
+        if (steps != null && s.Frames > steps.Frames) throw new ArgumentException($"{s.Frames} frames asked for; the steps have {steps.Frames}");
+        if (s.StartFrame < 0 || (!shotList && s.StartFrame >= s.Frames)) throw new ArgumentException($"start frame {s.StartFrame}: 0 to {s.Frames - 1}");
+        if (!shotList)
+            outputs.Add(new Output { Report = new OutputReport { Name = "render", From = s.StartFrame, To = s.Frames }, Shot = new ShotList.Shot { Name = "render", From = s.StartFrame, To = s.Frames, Path = s.Camera } });
         else
             foreach (var shot in shots.Shots) outputs.Add(new Output { Report = new OutputReport { Name = shot.Name, From = shot.From, To = shot.To }, Shot = shot });
         int total = outputs.Max(o => o.Shot.To);
+        double step = 1.0 / Fps;
         foreach (var o in outputs)
         {
-            o.Report.Expected = o.Shot.To - o.Shot.From;
+            var sh = o.Shot;
+            o.Report.StartSeconds = steps?.TimeAt(sh.From) ?? sh.From * step;
+            o.Report.Seconds = (steps?.TimeAt(sh.To) ?? sh.To * step) - o.Report.StartSeconds;
+            // along the run's own steps, a picture each fixed step of its game time
+            o.Report.Expected = steps == null ? sh.To - sh.From : (int)Math.Floor(o.Report.Seconds * Fps + 1e-6);
             if (s.Video) { o.Report.Video = o.Report.Name + ".y4m"; o.Video = new Y4mWriter(Path.Combine(outDir, o.Report.Video), s.Width, s.Height, Fps); }
             if (s.Pictures) { o.Report.PicturesFolder = o.Report.Name; Directory.CreateDirectory(Path.Combine(outDir, o.Report.Name)); }
         }
@@ -104,33 +130,59 @@ public sealed class OfflineRender
         var small = s.Supersample == 1 ? big : new byte[s.Width * s.Height * 4];
         var overlay = renderer.Overlay;
         if (s.Layers == "no-ui") renderer.Overlay = null;
+        float framed = renderer.FramedAspect;
+        renderer.FramedAspect = s.FramedAspect;
+        bool deterministic = runtime.Deterministic;
+        float speed = runtime.Speed;
         long startSamples = audio?.CapturedFrames ?? 0;
+        double time = 0;   // game time after the frames run so far (with steps)
         try
         {
+            if (steps != null) runtime.Deterministic = false;
             for (int f = 0; f < total; f++)
             {
-                runtime.Tick(0);
+                if (steps == null) runtime.Tick(0);
+                else
+                {
+                    runtime.Speed = steps.Speed[f];
+                    runtime.Tick(steps.Seconds[f]);
+                    time += steps.Seconds[f] * steps.Speed[f];
+                }
                 var live = scene() ?? throw new InvalidOperationException("no scene is running");
                 foreach (var o in outputs)
                 {
                     if (f < o.Shot.From || f >= o.Shot.To) continue;
-                    if (o.Shot.Path != null)
+                    if (steps == null) { Draw(o, live, f - o.Shot.From); Take(o, small, f); continue; }
+                    // each picture whose time this frame reached: the game as it is now (drawn once, kept for a slow frame's repeats)
+                    bool drawn = false;
+                    while (o.Report.Frames < o.Report.Expected && o.Report.StartSeconds + (o.Report.Frames + 1) * step <= time + 1e-6)
                     {
-                        var pose = o.Shot.Path.At(f - o.Shot.From);
-                        renderer.SetCamera(pose.Position, pose.Rotation, pose.Fov);
+                        if (!drawn) { Draw(o, live, o.Report.Frames); drawn = true; }
+                        Take(o, small, o.Shot.From + o.Report.Frames);
                     }
-                    else renderer.UseSceneCamera();
-                    renderer.RenderAndRead(live, big);
-                    if (s.Supersample > 1) Pictures.Downsample(big, s.Width, s.Height, s.Supersample, small);
-                    Take(o, small, f);
                 }
             }
         }
         finally
         {
             renderer.Overlay = overlay;
+            renderer.FramedAspect = framed;
+            runtime.Deterministic = deterministic;
+            runtime.Speed = speed;
             renderer.UseSceneCamera();
             foreach (var o in outputs) o.Video?.Dispose();
+        }
+
+        void Draw(Output o, LiveScene live, int at)
+        {
+            if (o.Shot.Path != null)
+            {
+                var pose = o.Shot.Path.At(at);
+                renderer.SetCamera(pose.Position, pose.Rotation, pose.Fov);
+            }
+            else renderer.UseSceneCamera();
+            renderer.RenderAndRead(live, big);
+            if (s.Supersample > 1) Pictures.Downsample(big, s.Width, s.Height, s.Supersample, small);
         }
         int spf = audio == null ? 0 : (int)Math.Round(audio.SampleRate / (double)Fps);
         foreach (var o in outputs)
@@ -141,7 +193,9 @@ public sealed class OfflineRender
             if (r.Black > 0) r.Problems.Add($"{r.Black} black frames");
             if (audio != null)
             {
-                long from = startSamples + (long)r.From * spf, to = startSamples + (long)r.To * spf;
+                // the sound from the output's first picture, a frame's worth a picture (the mix follows game time)
+                long from = startSamples + (steps == null ? (long)r.From * spf : (long)Math.Round(r.StartSeconds * audio.SampleRate));
+                long to = from + (long)r.Expected * spf;
                 var all = audio.Captured;
                 int ch = 2;
                 long have = Math.Max(0, Math.Min(to, all.Length / ch) - from);
@@ -149,6 +203,13 @@ public sealed class OfflineRender
                 r.Samples = have;
                 r.ExpectedSamples = to - from;
                 r.Sound = r.Name + ".wav";
+                r.MixedLufs = Loudness.Integrated(part, ch, audio.SampleRate);
+                if (double.IsFinite(s.TargetLufs) && double.IsFinite(r.MixedLufs))
+                {
+                    var (level, held) = Loudness.Normalize(part, s.TargetLufs, r.MixedLufs, -1);
+                    part = level;
+                    if (held) r.Notes.Add($"held at a −1 dBFS peak: {Loudness.Integrated(part, ch, audio.SampleRate):F1} LUFS, not {s.TargetLufs:F1}");
+                }
                 Wav.Write(Path.Combine(outDir, r.Sound), part, ch, audio.SampleRate, 32);
                 r.LoudnessLufs = Loudness.Integrated(part, ch, audio.SampleRate);
                 r.PeakDb = Loudness.PeakDb(part);
@@ -218,6 +279,10 @@ public sealed class OfflineRender
         w.WriteString("layers", s.Layers);
         w.WriteString("camera", s.Camera?.Name);
         w.WriteString("encode", s.Encode);
+        if (s.StartFrame > 0) w.WriteNumber("startFrame", s.StartFrame);
+        if (s.Steps != null) w.WriteBoolean("ownSteps", true);
+        if (s.FramedAspect > 0) w.WriteNumber("framedAspect", Math.Round(s.FramedAspect, 4));
+        if (double.IsFinite(s.TargetLufs)) w.WriteNumber("targetLufs", s.TargetLufs);
         w.WriteEndObject();
         w.WriteStartArray("outputs");
         foreach (var r in reports)
@@ -225,6 +290,7 @@ public sealed class OfflineRender
             w.WriteStartObject();
             w.WriteString("name", r.Name);
             w.WriteNumber("from", r.From); w.WriteNumber("to", r.To);
+            w.WriteNumber("startSeconds", Math.Round(r.StartSeconds, 4)); w.WriteNumber("seconds", Math.Round(r.Seconds, 4));
             if (r.Video != null) w.WriteString("video", r.Video);
             if (r.Sound != null) w.WriteString("sound", r.Sound);
             if (r.Encoded != null) w.WriteString("encoded", r.Encoded);
@@ -239,6 +305,7 @@ public sealed class OfflineRender
                 w.WriteNumber("samples", r.Samples);
                 w.WriteNumber("expectedSamples", r.ExpectedSamples);
                 if (double.IsFinite(r.LoudnessLufs)) w.WriteNumber("loudnessLufs", Math.Round(r.LoudnessLufs, 2)); else w.WriteNull("loudnessLufs");
+                if (double.IsFinite(s.TargetLufs) && double.IsFinite(r.MixedLufs)) w.WriteNumber("mixedLufs", Math.Round(r.MixedLufs, 2));
                 if (double.IsFinite(r.PeakDb)) w.WriteNumber("peakDb", Math.Round(r.PeakDb, 2)); else w.WriteNull("peakDb");
                 w.WriteBoolean("inSync", r.InSync);
             }

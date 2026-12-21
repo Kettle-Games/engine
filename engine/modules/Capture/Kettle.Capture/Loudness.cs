@@ -45,6 +45,20 @@ public static class Loudness
         return n == 0 ? double.NegativeInfinity : L(sum / n);
     }
 
+    /// <summary>A copy of <paramref name="samples"/> brought from <paramref name="measuredLufs"/> to
+    /// <paramref name="targetLufs"/> by one gain, lowered if it would take a sample past <paramref name="ceilingDb"/>
+    /// dBFS (held: true). A plain gain, so the loudness moves by exactly the gain.</summary>
+    public static (float[] samples, bool held) Normalize(ReadOnlySpan<float> samples, double targetLufs, double measuredLufs, double ceilingDb)
+    {
+        double gainDb = targetLufs - measuredLufs, peak = PeakDb(samples);
+        bool held = double.IsFinite(peak) && peak + gainDb > ceilingDb;
+        if (held) gainDb = ceilingDb - peak;
+        float gain = (float)Math.Pow(10, gainDb / 20);
+        var o = new float[samples.Length];
+        for (int i = 0; i < o.Length; i++) o[i] = samples[i] * gain;
+        return (o, held);
+    }
+
     /// <summary>The highest sample magnitude in dBFS.</summary>
     public static double PeakDb(ReadOnlySpan<float> samples)
     {
