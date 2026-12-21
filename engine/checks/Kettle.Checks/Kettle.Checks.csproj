@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <ProjectReference Include="../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
+    <ProjectReference Include="../../hosts/Mcp/Kettle.Mcp/Kettle.Mcp.csproj" />
     <ProjectReference Include="../../pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
     <ProjectReference Include="../../modules/Render/Kettle.Render.Import/Kettle.Render.Import.csproj" />
     <ProjectReference Include="../../modules/Unity/Kettle.Unity.Import/Kettle.Unity.Import.csproj" />

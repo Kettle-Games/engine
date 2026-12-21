@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- kettle mcp: the Model Context Protocol server agents attach to (JSON-RPC over stdio, our own: the official SDK
+       is Apache-2.0 and brings Microsoft.Extensions.*; this is a few hundred lines). The tools are written against
+       IAgentHost; the editor program implements it over its headless session. -->
+  <PropertyGroup>
+    <KettleLayer>kernel</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+  </ItemGroup>
+</Project>
