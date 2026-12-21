@@ -135,6 +135,8 @@ kept per object ("Save play mode edits"); a script moving something is never mis
   - Files moved or renamed outside the editor (git, the file manager, an agent) keep their IDs, so no reference
     breaks (`files-moved-outside`).
   - Hot reload keeps a removed type's fields as data and brings them back when the type returns.
+  - Components whose script doesn't compile, and fields a script no longer has, stay byte for byte through edits,
+    saves, undo, Stop and reopening (`missing-script-write`).
   - An editor that drops out of a shared session and reconnects loses nothing, offline edits and undos included: a
     seeded chaos test cuts links at random points (`live-sessions-chaos`, 0 losses in 200 runs).
 - **Gap:**
@@ -148,8 +150,6 @@ kept per object ("Save play mode edits"); a script moving something is never mis
     in a long scripted session (sculpting, moving, renaming, joining a session) and lose nothing, on Windows too;
     the log flushed safely to disk for power loss.
   - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
-  - Components whose script doesn't compile keep their saved fields through the next write: with no Save step, this
-    is the one silent data-loss path (engine lane; hot reload already keeps them).
 
 ## 7. Outside AI tools drive the game live, voice included
 
