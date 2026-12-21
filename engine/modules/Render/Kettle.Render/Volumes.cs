@@ -82,6 +82,7 @@ public sealed class VolumeProfile : ScriptableObject
 
     public T Add<T>(bool overrides = false) where T : VolumeComponent => (T)Add(typeof(T), overrides);
 
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "volume components are component types, kept whole")]
     public VolumeComponent Add(Type type, bool overrides = false)
     {
         if (Has(type)) throw new InvalidOperationException($"the profile already has a {type.Name}");
@@ -120,7 +121,9 @@ public sealed class VolumeProfile : ScriptableObject
     internal List<VolumeComponent> Effects => list;
 
     /// <summary>A copy with copies of every effect (what <see cref="Volume.profile"/> makes).</summary>
-    internal VolumeProfile Copy()
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "volume components are component types, kept whole")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "volume components are component types, kept whole")]
+    internal new VolumeProfile Copy()
     {
         var p = new VolumeProfile { name = name + " (Instance)" };
         foreach (var c in components)

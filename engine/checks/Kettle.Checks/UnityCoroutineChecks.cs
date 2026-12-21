@@ -80,7 +80,7 @@ static class UnityCoroutineChecks
         ]}
         """;
 
-    [Check("unity-coroutines", Order = 55)]
+    [Check("unity-coroutines", Order = 55, Errors = ["coroutine threw InvalidOperationException: broken on purpose"])]
     static void Coroutines()
     {
         var r = new Runtime { Deterministic = true };

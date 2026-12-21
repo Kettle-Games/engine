@@ -32,7 +32,8 @@ static class Player
             var project = Project.Load(content);
             Application.productName = project.Name;
             LogToUserFolder();
-            AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("crashed: " + e.ExceptionObject);
+            CrashReport.Install("kettle-player", Application.persistentDataPath);   // a crash file beside the log
+            if (CrashReport.Unseen() is { } crashed) Log.Warn("the last run crashed; its report is " + crashed);
             Log.Info($"kettle-player {KettleInfo.Version}: {project.Name} on {PlatformInfo.Describe()}");
             if (args.Length > 0) Log.Info("arguments: " + string.Join(' ', args));
             if (args.Contains("--profile") || Environment.GetEnvironmentVariable("KETTLE_PROFILE") == "1")

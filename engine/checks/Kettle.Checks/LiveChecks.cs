@@ -177,7 +177,7 @@ static class LiveChecks
         Note.Add("walk stays live; commands are saved and live follows; spawned objects never saved");
     }
 
-    [Check("phases", Order = 21)]
+    [Check("phases", Order = 21, Errors = ["threw in Update: InvalidOperationException: boom"])]
     static void Phases()
     {
         Journal.Lines.Clear();

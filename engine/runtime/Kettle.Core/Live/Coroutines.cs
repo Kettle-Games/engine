@@ -114,7 +114,7 @@ public sealed partial class LiveScene
         try { more = c.routine.MoveNext(); }
         catch (Exception e)
         {
-            runtime.Warn($"{c.owner} coroutine threw {e.GetType().Name}: {e.Message}; that coroutine stopped");
+            runtime.Error($"{c.owner} coroutine threw {e.GetType().Name}: {e.Message}; that coroutine stopped", e);
             c.done = true;
             return;
         }

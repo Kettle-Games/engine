@@ -41,7 +41,7 @@ static class RenderApiChecks
     static int quiet;
     static void Quiet(ScriptableRenderContext ctx, Camera c) => quiet++;
 
-    [Check("render-callbacks", Order = 41)]
+    [Check("render-callbacks", Order = 41, Errors = ["a broken handler"])]
     static void Callbacks()
     {
         var (rr, r, scene) = Valley();

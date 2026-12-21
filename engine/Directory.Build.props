@@ -8,6 +8,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
     <NoWarn>$(NoWarn);CS1591;CS0649;CS0169;CS0414;CA2255</NoWarn>
+    <!-- the engine builds clean: a new warning fails the build. Package advisories (NU190x) stay warnings, so a new
+         advisory can't break every build at once. A player built with a game's scripts in it (KettleGameScripts) keeps
+         warnings as warnings, and so do the trimmer's and AOT compiler's reports: the game's code isn't ours -->
+    <TreatWarningsAsErrors Condition="'$(KettleGameScripts)' == ''">true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <ILLinkTreatWarningsAsErrors>false</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <!-- a build target's defines (KETTLE_LINUX, KETTLE_STEAMDECK …), passed by the pipeline to every project -->
     <DefineConstants>$(DefineConstants);$(KettleDefines)</DefineConstants>

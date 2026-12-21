@@ -211,6 +211,7 @@ public sealed partial class SceneRenderer : IDisposable
         appliedCascades = ShadowCascades; appliedResolution = ShadowResolution;
         ChooseOutput();
         BuildGraph(0, false, false);
+        made = true;
     }
 
     int ShadowAtlasSize => ShadowCascades <= 0 ? 16 : ShadowCascades == 1 ? ShadowResolution : ShadowResolution * 2;
@@ -1041,6 +1042,12 @@ public sealed partial class SceneRenderer : IDisposable
     /// <summary>How many distinct pipelines all renderers hold (checks).</summary>
     public static int PipelinesMade { get { lock (sharedPipelines) return sharedPipelines.Count; } }
 
+    /// <summary>Pipelines the driver compiled after a renderer was made, while it drew (all renderers, ever). Each is a
+    /// hitch on the frame that made it, so after a scene's first frames this should stay where it is (checks).</summary>
+    public static int PipelinesBuiltWhileDrawing => pipelinesBuiltWhileDrawing;
+    static int pipelinesBuiltWhileDrawing;
+    bool made;   // the constructor finished: a pipeline made from here on is made while drawing
+
     GpuPipeline Pipeline(in PipelineDesc d)
     {
         var key = (Device, new PipelineKey(Shaders, d.Name, d.Color, d.HasDepth, d.DepthTest, d.DepthWrite, d.Cull, d.Blend, d.DepthOnly,
@@ -1053,6 +1060,7 @@ public sealed partial class SceneRenderer : IDisposable
                 return had.pipeline;
             }
             var p = Device.CreatePipeline(d);
+            if (made) pipelinesBuiltWhileDrawing++;
             sharedPipelines[key] = (p, 1);
             sharedKeys[p] = key;
             return p;

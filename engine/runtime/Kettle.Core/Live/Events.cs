@@ -6,7 +6,8 @@ public delegate void UnityAction<T0, T1>(T0 arg0, T1 arg1);
 public delegate void UnityAction<T0, T1, T2>(T0 arg0, T1 arg1, T2 arg2);
 
 /// <summary>Listeners added in code, called in the order added (Unity's UnityEvent; listeners set up in the inspector
-/// aren't brought over). Invoke allocates nothing; a listener added or removed during it waits for the next.</summary>
+/// aren't brought over). Invoke allocates nothing; a listener added or removed during it waits for the next. A listener
+/// that throws is logged (its behaviour switched off) and the others still run.</summary>
 public class UnityEvent
 {
     readonly List<UnityAction> calls = new();
@@ -19,7 +20,7 @@ public class UnityEvent
     public void Invoke()
     {
         if (changed) { running = calls.ToArray(); changed = false; }
-        foreach (var c in running) c();
+        foreach (var c in running) try { c(); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
     }
 }
 
@@ -36,7 +37,7 @@ public class UnityEvent<T0>
     public void Invoke(T0 arg0)
     {
         if (changed) { running = calls.ToArray(); changed = false; }
-        foreach (var c in running) c(arg0);
+        foreach (var c in running) try { c(arg0); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
     }
 }
 
@@ -52,6 +53,6 @@ public class UnityEvent<T0, T1>
     public void Invoke(T0 arg0, T1 arg1)
     {
         if (changed) { running = calls.ToArray(); changed = false; }
-        foreach (var c in running) c(arg0, arg1);
+        foreach (var c in running) try { c(arg0, arg1); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
     }
 }

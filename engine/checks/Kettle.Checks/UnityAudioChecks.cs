@@ -55,7 +55,7 @@ static class UnityAudioChecks
         return crossings / 2f / ((to - from) / (float)Rate);
     }
 
-    [Check("unity-audio", Order = 49)]
+    [Check("unity-audio", Order = 49, Errors = ["broken on purpose"])]
     static void Audio()
     {
         string dir = Paths.Scratch("unity-audio");

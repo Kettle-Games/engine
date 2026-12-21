@@ -15,6 +15,12 @@ var checks = typeof(Check).Assembly.GetTypes()
     .ToList();
 if (args.Contains("--list")) { foreach (var (m, a) in checks) Console.WriteLine($"{a.Name}{(a.Slow ? " (slow)" : "")}"); return 0; }
 Kettle.Log.Echo = false;
+// A check fails on any error line it logs (or a crash on another thread while it runs) unless it names the line as
+// expected: [Check(Errors = ["what"])] or ExpectLog.Error("what") while running
+var errors = new List<string>();
+Kettle.Log.Written += (level, message) => { if (level == "error") lock (errors) errors.Add(message); };
+AppDomain.CurrentDomain.UnhandledException += (_, e) => { lock (errors) errors.Add("crashed: " + e.ExceptionObject); };
+TaskScheduler.UnobservedTaskException += (_, e) => { lock (errors) errors.Add("a task's exception went unobserved: " + e.Exception); e.SetObserved(); };
 int passed = 0, failed = 0, skipped = 0;
 var total = Stopwatch.StartNew();
 foreach (var (m, a) in checks)
@@ -22,9 +28,12 @@ foreach (var (m, a) in checks)
     if (filters.Length > 0 && !filters.Any(f => a.Name.Contains(f, StringComparison.OrdinalIgnoreCase))) continue;
     if (a.Slow && !slow && filters.Length == 0) { skipped++; continue; }
     var sw = Stopwatch.StartNew();
+    lock (errors) errors.Clear();
+    ExpectLog.Start(a.Errors);
     try
     {
         m.Invoke(null, null);
+        if (ExpectLog.Unexpected(errors) is { } bad) throw new TargetInvocationException(new CheckFailed(bad));
         passed++;
         Console.WriteLine($"ok    {a.Name} ({sw.ElapsedMilliseconds} ms){Note.Take()}");
     }
@@ -51,6 +60,8 @@ namespace Kettle.Checks
     {
         public readonly string Name;
         public bool Slow { get; init; }
+        /// <summary>Error lines this check logs on purpose (each text is found in the line); any other fails it.</summary>
+        public string[] Errors { get; init; }
         public int Order { get; init; }
         public Check(string name) { Name = name; }
     }
@@ -74,6 +85,24 @@ namespace Kettle.Checks
                 return;
             }
             throw new CheckFailed(what + ": expected " + typeof(TE).Name);
+        }
+    }
+
+    /// <summary>Error log lines a check expects: any other error it logs fails it (see the runner).</summary>
+    static class ExpectLog
+    {
+        static readonly List<string> allowed = new();
+        public static void Start(string[] fromAttribute) { lock (allowed) { allowed.Clear(); if (fromAttribute != null) allowed.AddRange(fromAttribute); } }
+        /// <summary>An error line containing <paramref name="text"/> is expected from here to the check's end.</summary>
+        public static void Error(string text) { lock (allowed) allowed.Add(text); }
+        /// <summary>The first logged error no expectation covers, as a failure message; null when all were expected.</summary>
+        public static string Unexpected(List<string> logged)
+        {
+            lock (logged) lock (allowed)
+            {
+                var bad = logged.Where(l => !allowed.Any(a => l.Contains(a, StringComparison.Ordinal))).ToList();
+                return bad.Count == 0 ? null : $"logged {bad.Count} unexpected error(s), first: {bad[0]}";
+            }
         }
     }
 

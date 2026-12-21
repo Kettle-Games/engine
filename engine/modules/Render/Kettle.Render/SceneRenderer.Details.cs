@@ -3,7 +3,8 @@ using Kettle.Platform;
 namespace Kettle.Render;
 
 // A game's surface details (SurfaceDetails.cs): read from ContentRoot's shaders/details when first needed, each drawn
-// with its own cooked variant of the program it extends (Shaders("foliage+NAME"), made the first time it's on). A draw
+// with its own cooked variant of the program it extends (Shaders("foliage+NAME"); every detail's pipelines are made
+// when the details are read). A draw
 // whose detail is on carries its index and its values' slot in this frame's list; its textures go in fragment slots
 // 2 to 5, which Flat Lit and Flat Terrain leave free, and its values at uniform slot 2.
 public sealed partial class SceneRenderer
@@ -26,6 +27,7 @@ public sealed partial class SceneRenderer
             detailsRoot = ContentRoot;
             details = SurfaceDetail.Load(ContentRoot);
             if (details.Count > 0) Log.Info($"surface details: {string.Join(", ", details.Select(x => $"{x.Name} on {x.Extends}"))}");
+            foreach (var s in details) MakeDetailPipelines(s);   // all at once, on the first frame that draws a surface: not one hitch per detail later
             return details;
         }
     }
@@ -45,7 +47,7 @@ public sealed partial class SceneRenderer
         {
             var s = list[i];
             if (s.Failed || !string.Equals(s.Extends, shader, StringComparison.Ordinal) || !s.On(m)) continue;
-            if (s.Pipelines == null && !MakeDetailPipelines(s)) continue;
+            if (s.Pipelines == null) continue;
             if (detailCount == detailValues.Length)
             {
                 Array.Resize(ref detailValues, detailCount * 2);

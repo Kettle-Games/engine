@@ -26,6 +26,21 @@ public static class Log
     /// log's lock: a listener must be quick and must not log.</summary>
     public static event Action<string, string> Written;
 
+    static readonly string[] recent = new string[200];
+    static long recentNext;
+
+    /// <summary>The last lines written (up to 200, oldest first), for a crash report.</summary>
+    public static string[] Recent()
+    {
+        lock (gate)
+        {
+            long from = Math.Max(0, recentNext - recent.Length);
+            var lines = new string[recentNext - from];
+            for (long i = from; i < recentNext; i++) lines[i - from] = recent[i % recent.Length];
+            return lines;
+        }
+    }
+
     /// <summary>When false, info lines go only to the file (checks keep their output short).</summary>
     public static bool Echo = true;
 
@@ -34,6 +49,7 @@ public static class Log
         lock (gate)
         {
             string line = level == "info" ? message : level + ": " + message;
+            recent[recentNext++ % recent.Length] = line;
             if (Echo || level != "info") Console.WriteLine(line);
             file?.WriteLine(line);
             Written?.Invoke(level, message);

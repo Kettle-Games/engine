@@ -19,7 +19,7 @@ static class ReloadChecks
             public int Count => count;
             protected override void Update() => count += (int)step;
         }
-        public sealed class Doomed : Behaviour { }
+        public sealed class Doomed : Behaviour { public int lives = 3; }
         public sealed class Tally : Game { public int boots; public override void Boot() => boots++; }
         """;
 
@@ -62,7 +62,7 @@ static class ReloadChecks
             ]},
             {"$id": "7200000000000003", "name": "C", "components": [
               {"$type": "Transform", "$id": "7200000010000005"},
-              {"$type": "Doomed", "$id": "7200000010000006"}
+              {"$type": "Doomed", "$id": "7200000010000006", "lives": 5}
             ]}
           ]
         }
@@ -94,6 +94,13 @@ static class ReloadChecks
         Expect.Equal(210, Count(scene, "A"), "state survives a second reload");
         Expect.That(host.PreviousCollected(), "generation 2's load context was collected");
         Expect.Equal(0, runtime.Types.All.Count(t => t.Type.Assembly != host.Assembly && t.Type.Assembly.GetName().Name!.StartsWith("ReloadCheck")), "no old type is still registered");
+
+        // Doomed's file comes back: the kept component runs again with its value
+        File.WriteAllText(file, V2 + "public sealed class Doomed : Behaviour { public int lives = 3; public int woke; protected override void Awake() => woke++; }");
+        var back = host.Reload(runtime);
+        Expect.That(back is { Revived: 1 }, $"the kept component is back: {back}");
+        var doomed = scene.Find("C").components.Single(c => c.GetType().Name == "Doomed");
+        Expect.That((int)Field(doomed, "lives") == 5 && (int)Field(doomed, "woke") == 1 && doomed.isActiveAndEnabled, "with its saved value, awake and running");
         Note.Add($"generation {host.Generation}; {report}");
     }
 
@@ -106,7 +113,7 @@ static class ReloadChecks
         var report = host.Reload(runtime);
         Expect.That(report != null, "v2 compiles: " + string.Join("; ", host.Errors));
         Expect.Equal(2, report.Swapped, "A's and B's counters swapped");
-        Expect.Equal(1, report.Removed, "Doomed's type is gone, so it is");
+        Expect.Equal(1, report.Kept, "Doomed's type is gone: it's kept as data");
         var a = Counter(scene, "A");
         Expect.Equal(2, a.GetType().Assembly == host.Assembly ? 2 : 0, "A runs the new code");
         Expect.Equal(10, Count(scene, "A"), "A's private count survived");
@@ -115,7 +122,8 @@ static class ReloadChecks
         Expect.Equal(1, (int)Field(a, "reloaded"), "OnReloaded ran once");
         Expect.That(ReferenceEquals(Field(Counter(scene, "B"), "buddy"), a), "B's reference follows A to its new instance");
         Expect.Equal(2f, (float)Field(Counter(scene, "B"), "step"), "a saved value survived");
-        Expect.That(scene.Find("C").components.All(c => c.GetType().Name != "Doomed"), "Doomed is off C");
+        Expect.That(scene.Find("C").components.OfType<DataComponent>().SingleOrDefault() is { typeName: "Doomed" } kept && kept.Get("lives")?.AsNumber == 5,
+            "C keeps Doomed as data, its saved value with it (nothing runs it)");
         Expect.Equal("Tally", runtime.Game?.GetType().Name, "the game swapped");
         Expect.Equal(1, (int)Field(runtime.Game, "boots"), "the game's state survived (Boot didn't run again)");
         Expect.Equal(1, (int)Field(runtime.Game, "reloads"), "the game's OnReloaded ran");

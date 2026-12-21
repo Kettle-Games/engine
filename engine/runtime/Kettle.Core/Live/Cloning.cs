@@ -133,7 +133,7 @@ static class Cloning
     }
 
     static bool Serialised(FieldInfo f) =>
-        !f.IsInitOnly && !f.IsLiteral && !f.IsNotSerialized && !f.IsDefined(typeof(LiveOnlyAttribute), false)
+        !f.IsInitOnly && !f.IsLiteral && !SaveFlags.NotSaved(f) && !f.IsDefined(typeof(LiveOnlyAttribute), false)
         && !f.Name.Contains('<')   // auto-property backing fields: their property says
         && (f.IsPublic || f.IsDefined(typeof(SerializeFieldAttribute), false));
 
@@ -166,7 +166,7 @@ static class Cloning
             foreach (var item in (IList)v) list.Add(CopyValue(item, map, depth + 1));
             return list;
         }
-        if (t.IsValueType || !t.IsSerializable || typeof(Delegate).IsAssignableFrom(t)) return v;
+        if (t.IsValueType || !SaveFlags.Serializable(t) || typeof(Delegate).IsAssignableFrom(t)) return v;
         // a [Serializable] class: a copy of its own, its serialised fields copied in turn
         var clone = memberwiseClone.Invoke(v, null)!;
         for (var bt = t; bt != null && bt != typeof(object); bt = bt.BaseType)

@@ -100,7 +100,7 @@ public sealed class FieldBinding
             for (var t = type; t != null && t != typeof(object) && t != typeof(ScriptableObject) && t != typeof(Object) && t != typeof(ValueType); t = t.BaseType)
                 foreach (var f in t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
                 {
-                    if (f.IsInitOnly || f.IsLiteral || f.IsNotSerialized || f.GetCustomAttribute<LiveOnlyAttribute>() != null) continue;
+                    if (f.IsInitOnly || f.IsLiteral || SaveFlags.NotSaved(f) || f.GetCustomAttribute<LiveOnlyAttribute>() != null) continue;
                     if (!f.IsPublic && !f.IsDefined(typeof(SerializeFieldAttribute), false)) continue;
                     if (!Supported(f.FieldType)) continue;
                     list.Add(new FieldBinding(f));
@@ -364,13 +364,13 @@ public sealed class ComponentType
         var fields = new List<FieldBinding>();
         foreach (var f in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (f.IsInitOnly || f.IsLiteral || f.GetCustomAttribute<LiveOnlyAttribute>() != null || f.IsNotSerialized || !FieldBinding.Supported(f.FieldType)) continue;
+            if (f.IsInitOnly || f.IsLiteral || f.GetCustomAttribute<LiveOnlyAttribute>() != null || SaveFlags.NotSaved(f) || !FieldBinding.Supported(f.FieldType)) continue;
             fields.Add(new FieldBinding(f));
         }
         // Unity's [SerializeField]: private and protected fields saved too, the base classes' included
         for (var t = type; t != null && t != typeof(Behaviour); t = t.BaseType)
             foreach (var f in t.GetFields(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-                if (!f.IsInitOnly && !f.IsNotSerialized && f.IsDefined(typeof(SerializeFieldAttribute), false) && FieldBinding.Supported(f.FieldType))
+                if (!f.IsInitOnly && !SaveFlags.NotSaved(f) && f.IsDefined(typeof(SerializeFieldAttribute), false) && FieldBinding.Supported(f.FieldType))
                     fields.Add(new FieldBinding(f));
         Fields = fields;
         phaseUse[0] = Overrides(type, "FixedUpdate"); phaseUse[1] = Overrides(type, "Update"); phaseUse[2] = Overrides(type, "LateUpdate");
