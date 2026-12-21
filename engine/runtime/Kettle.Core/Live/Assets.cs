@@ -93,34 +93,6 @@ public sealed partial class Runtime
         return r.Read(path) is { } bytes ? Texture2D.Decode(bytes, Path.GetFileNameWithoutExtension(path)) : null;
     }
 
-    readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<Texture2D>> picturesAhead = new(StringComparer.Ordinal);
-
-    /// <summary>Starts reading and decoding, on workers, every picture a scene's saved fields name that isn't loaded yet,
-    /// so building the scene doesn't wait for them one after another (Unity's scene load brings its textures in with
-    /// it). Each is handed over the first time the picture is asked for. Returns how many were started. Any thread may
-    /// call it (a host reading a scene ahead on a worker starts its pictures there too).</summary>
-    public int ReadAhead(SceneData scene)
-    {
-        if (ReadFile == null) return 0;
-        var read = ReadFile;
-        int started = 0;
-        foreach (var o in scene.Objects)
-            foreach (var c in o.Components)
-                foreach (var f in c.Fields)
-                    if (f.Value is { Kind: ValueKind.String } v && v.AsString is var path && IsPicture(path)
-                        && !Known(path) && !picturesAhead.ContainsKey(path)
-                        && picturesAhead.TryAdd(path, Task.Run(() => Decoded(read, path)))) started++;
-        return started;
-
-        bool Known(string path) { lock (assetsLock) return assets.ContainsKey((path, typeof(Texture2D))); }
-
-        static Texture2D Decoded(Func<string, byte[]> read, string path)
-        {
-            try { return read(path) is { } bytes ? Texture2D.Decode(bytes, Path.GetFileNameWithoutExtension(path)) : null; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or InvalidOperationException or ArgumentException) { return null; }
-        }
-    }
-
     // "Assets/UI/icons.png" (the picture's one sprite) or "Assets/UI/icons.png#leaf" (one of a sheet's)
     static object LoadSprite(Runtime r, string path, Type type)
     {
@@ -170,8 +142,12 @@ public sealed partial class Runtime
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "data asset types are the game's, rooted in the player build")]
     static object LoadData(Runtime r, string path, Type type)
     {
-        if (!typeof(ScriptableObject).IsAssignableFrom(type) || r.Read(path) is not { } bytes) return null;
-        var data = Value.ParseJson(global::System.Text.Encoding.UTF8.GetString(bytes));
+        if (!typeof(ScriptableObject).IsAssignableFrom(type)) return null;
+        // parsed ahead on a worker (ReadAhead), else read now
+        Value data;
+        if (r.TakePrepared(path) is Value early) data = early;
+        else if (r.Read(path) is { } bytes) data = Value.ParseUtf8(bytes);
+        else return null;
         if (data.Get("kettle") is not { Kind: ValueKind.String } kind || kind.AsString != "asset")
             throw new FormatException("not a Kettle asset document");
         string typeName = data.Get("type")?.AsString;

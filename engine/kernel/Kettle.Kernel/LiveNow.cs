@@ -28,7 +28,8 @@ public sealed partial class CommandText
             live.Write(b, f, v, notify: true);
         }
         catch (Exception ex) when (ex is FormatException or KeyNotFoundException) { throw new CommandError(ex.Message); }
-        bridge.NowEdits.Note(live, o.Id, c.Id, f);
+        // an object that saves its edits had them saved by its own `set` (a drag sends both): nothing for Stop to offer
+        if (!bridge.SavesEdits(o.Id)) bridge.NowEdits.Note(live, o.Id, c.Id, f);
         k.Playback(who, $"now {o.Name}.{c.Type}.{f}");
         return Answer.Yes($"{o.Name}.{c.Type}.{f} is {v.ToJson()} for now (Restart puts back {c.Get(f)?.ToJson() ?? "the default"})");
     }

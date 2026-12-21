@@ -58,6 +58,20 @@ static class MeshAssetChecks
         // one read and one set of arrays: the file's data isn't copied into a second MeshData (was ~5× the vertices)
         long perVertex = made / N;
         Expect.That(perVertex < 400, $"{perVertex} B a vertex to load (file read, arrays, drawn data)");
+        // read ahead: a scene field names it, a worker reads and parses it, and the load takes the parsed model
+        int mainReads = 0, thread = Environment.CurrentManagedThreadId;
+        var ahead = new Runtime { Deterministic = true, ReadFile = p => { if (Environment.CurrentManagedThreadId == thread) mainReads++; return p.EndsWith(".asset") ? bytes : null; } };
+        RenderModule.Register(ahead.Types);
+        var saved = new SceneData { Name = "ahead" };
+        var holder = new ObjectData { Id = ObjectId.New(), Name = "scatter" };
+        var field = new ComponentData { Id = ObjectId.New(), Type = "Transform" };
+        field.Fields.Add(new("lod", Value.Of("Assets/Props/leafy LOD1.asset")));
+        holder.Components.Add(field);
+        saved.Insert(holder, 0);
+        ahead.ReadAhead(saved);
+        var early = (Mesh)ahead.Asset("Assets/Props/leafy LOD1.asset", typeof(Mesh));
+        Expect.That(early != null && early.vertexCount == N && early.Data.Vertices[5].UV == uv[5], "the mesh made from the model parsed ahead");
+        Expect.Equal(0, mainReads, "read and parsed on a worker, not on the thread that loads it");
         Note.Add($"{N} vertices with colours and two UV channels: {made >> 10} KB to load ({perVertex} B a vertex)");
     }
 }
