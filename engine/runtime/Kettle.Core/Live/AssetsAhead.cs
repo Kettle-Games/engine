@@ -36,6 +36,12 @@ public sealed partial class Runtime
         return started;
     }
 
+    /// <summary>Starts reading one more path ahead, as if a scene's field named it (a picture decoded, a data asset parsed,
+    /// a module's file prepared): for a preparer whose file names others (a material's pictures). Any thread may call it.
+    /// Whether it started (false: not an asset kind read ahead, already loaded, or already started).</summary>
+    public bool ReadAheadPath(string path) =>
+        ReadFile != null && path != null && Ahead(Value.Of(path), Volatile.Read(ref aheadGeneration), 0) > 0;
+
     /// <summary>What a load asks for first: the result prepared ahead for <paramref name="path"/> (a module's, or a data
     /// asset's parsed document), handed over once; null if none was (or it failed: the loader reads it again, and
     /// reports why).</summary>

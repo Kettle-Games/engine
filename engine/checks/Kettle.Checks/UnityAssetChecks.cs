@@ -148,6 +148,8 @@ static class UnityAssetChecks
             "the field gets the data asset parsed ahead, with its picture and the asset it names");
         Expect.Equal(1, pictureReads, "its picture is read once (ahead)");
         Expect.Equal(2, assetReads, "and each asset once (ahead)");
+        Expect.That(!deep.ReadAheadPath("Assets/UI/leaf.png"), "a path already loaded isn't read ahead again");
+        Expect.That(!deep.ReadAheadPath("Assets/UI/notes.txt"), "nor a kind no one reads ahead");
         Note.Add("a design asset with nested settings, a list, a picture, its sprite and another asset; Resources.Load by name; behaviours' asset fields; a scene's pictures read ahead, and its data assets with what they name");
     }
 
