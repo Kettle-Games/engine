@@ -145,6 +145,20 @@ public sealed class UiCanvas
         return true;
     }
 
+    /// <summary>Like <see cref="Picture(Rect, string, Color)"/>, for a picture of <paramref name="r"/>'s own shape (a
+    /// wide one is letterboxed in its square tile): only the tile's middle part that shape covers is drawn.</summary>
+    public bool PictureCropped(Rect r, string key, Color tint)
+    {
+        if (PictureAtlas == null || Pictures == null || !Pictures.TryGet(key, out int slot)) return false;
+        var uv = PictureAtlas.PictureUv(slot);
+        float u0 = uv.X + 2, u1 = uv.Right + 2, v0 = uv.Y, v1 = uv.Bottom;
+        if (r.W > r.H && r.W > 0) { float band = uv.H * r.H / r.W; v0 = uv.Y + (uv.H - band) / 2; v1 = v0 + band; }
+        else if (r.H > r.W && r.H > 0) { float band = uv.W * r.W / r.H; u0 = uv.X + 2 + (uv.W - band) / 2; u1 = u0 + band; }
+        Quad(new(r.X, r.Y), new(r.Right, r.Y), new(r.Right, r.Bottom), new(r.X, r.Bottom),
+            new(u0, v0), new(u1, v0), new(u1, v1), new(u0, v1), V(tint));
+        return true;
+    }
+
     /// <summary>A rectangle of glass: a fill marked to show the blurred scene behind it once the renderer offers one
     /// (see the backdrop seam), or a plain fill when it has none.</summary>
     public void GlassFill(Rect r, Color color)

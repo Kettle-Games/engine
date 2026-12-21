@@ -5,6 +5,17 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 48 (the Changes panel's pictures, goal 9):** the Changes tab has a **Pictures** button: what changed since
+the last checkpoint (or the conflicts, mine and theirs, when there are some). It asks the kernel which scenes changed
+(net's `ChangePictures`), sends `changes pictures KIND` so the host draws them after the frame, and shows each scene's
+title, BEFORE and AFTER side by side (16:9, cropped from the atlas tile: `UiCanvas.PictureCropped`) and its first
+changes in words; × closes them. Refresh, with pictures open, shows **incoming** (the one place git fetch runs, as
+net suggested). Wide panels give the pictures the right half. The panel's own texts are now made when the list
+or width changes, not every frame. Check `editor-changes-pictures` (git; no renderer: the words and the flow, 40 B a
+frame for showing them); screenshot docs/status/editor/changes-pictures.png (headless editor with a renderer).
+Seen: the tiles are 128 px, so the pictures are soft; and a Studio frame allocates ~350 B more after a command sent
+from the shell than before one (outside the panel; not chased yet).
+
 **Round 47 (Studio focus on a dense spot):** the ~13 ms a frame seen in round 37 (a Studio made while a prop of the
 huge scene is selected starts its camera there) no longer happens: 1.39 ms and 0 B a frame with the pointer moving
 over hundreds of props. editor-huge-scene now measures that case on its own (budget 8 ms), so it can't come back

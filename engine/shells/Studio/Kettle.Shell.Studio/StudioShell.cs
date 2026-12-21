@@ -24,6 +24,8 @@ public sealed partial class StudioShell : IShell
     /// <summary>The History panel (checks read its rows).</summary>
     public HistoryPanel History => history;
     readonly ChangesPanel changesPanel;
+    /// <summary>The bottom panel's Changes tab (its pictures, for checks).</summary>
+    public ChangesPanel ChangesTab => changesPanel;
     // focus mode: the hierarchy shows when asked for (the pill, or the pointer at the left edge), the inspector
     // slides in on a selection or a chosen file, the project window and console open from the pill
     public PanelMode Panels { get; set; }
