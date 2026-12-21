@@ -81,6 +81,38 @@ public sealed partial class StudioShell
 
     const int LongList = 256;
 
+    // ---- a spawned object selected: what the game moves on it (R10Spawned's "Arrow Flight" under Position) ----
+
+    readonly Dictionary<(ObjectId comp, string field), Value> spawnedWas = new();
+    ObjectId spawnedNowOf;
+    int spawnedNowVersion = -1;
+
+    /// <summary>For a spawned object there's no saved value to differ from: a Transform field the game changed between
+    /// two reads (not by a person's <c>now</c>) is driven, and stays marked while it's selected. Runs on each re-read
+    /// of <see cref="LiveBridge.LiveObject"/> (four times a second at most), not per frame.</summary>
+    void RefreshSpawnedNow(ObjectId id, ObjectData lo)
+    {
+        int version = k.Live.LiveObjectVersion;
+        if (id == spawnedNowOf && version == spawnedNowVersion && nowOf == ObjectId.None) return;
+        if (id != spawnedNowOf || nowOf != ObjectId.None) { spawnedWas.Clear(); NowFields.Clear(); ForNowCount = 0; nowOf = ObjectId.None; nowSeen = -1; }
+        spawnedNowOf = id; spawnedNowVersion = version;
+        var e = LiveNow?.Find(id);
+        if (e == null) return;
+        foreach (var c in lo.Components)
+        {
+            if (c.Type != "Transform") continue;
+            foreach (var (name, v) in c.Fields)
+            {
+                var key = (c.Id, name);
+                bool forNow = k.Live.NowEdits.Has(LiveNow, id, c.Id, name);
+                if (spawnedWas.TryGetValue(key, out var was) && !forNow && !Value.Same(was, v) && !SameAsFloats(was, v) && !NowFields.ContainsKey(key))
+                    NowFields[key] = new NowField { Live = v, Driver = Driver(e, c.Type, name) };
+                spawnedWas[key] = v;
+            }
+        }
+        nowStamp++;
+    }
+
     /// <summary>The same once both are floats, as the game holds them: the file's 152.47723 and the game's
     /// 152.477234 (lists and nested classes member by member, over the members both have; a switch's 0/1 as
     /// false/true).</summary>
@@ -345,7 +377,7 @@ public sealed partial class StudioShell
                 runtimeRows.Add(e);
         runtimeRows.Sort((x, y) => string.CompareOrdinal(x.path, y.path));
         runtimeTexts.Clear();
-        foreach (var e in runtimeRows) runtimeTexts.Add(("runtime " + e.path, "keep " + e.path, "select #" + e.id, e.parent != null ? e.parent.name + " › " + e.name : e.name));
+        foreach (var e in runtimeRows) runtimeTexts.Add(("runtime " + e.path, "keep " + e.path, "select #" + e.id, e.name));
         return runtimeRows;
     }
     LiveScene runtimeOf;

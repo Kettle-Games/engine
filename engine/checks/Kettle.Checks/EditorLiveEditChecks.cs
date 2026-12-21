@@ -174,8 +174,9 @@ static partial class EditorChecks
         Expect.That(k.Selection.Selected.Count == 1 && !k.Scene.Contains(k.Selection.Selected[0]) && k.Live.Active.Find(k.Selection.Selected[0]) is { spawned: true },
             "a spawned row selects the running object");
         Run(5);
-        Expect.That(Shown("inspector name") && Shown("field Transform.localPosition.x") && !Shown("save edits") && !Shown("remove Transform"),
-            "the inspector shows the spawned object's live components; no Save play mode edits box");
+        Expect.That(Shown("inspector name") && Shown("field Transform.localPosition.x") && !Shown("save edits") && !Shown("remove Transform")
+                    && Shown("field Transform.localRotation.x") && Shown("field Transform.localScale.z"),
+            "the inspector shows the spawned object's live components, Rotation and Scale as X Y Z; no Save play mode edits box");
         k.Run("select none", Who.Script);
         Run(2);
 

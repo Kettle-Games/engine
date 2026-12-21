@@ -5,11 +5,26 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3e (the Coordinator's review):**
+- **Spawned inspector:** Rotation and Scale show X Y Z. The subtitle reads "Prefab · spawned at 01:52 by Bard", from
+  engine's `LiveObjectSpawnedAt` and `LiveObjectSpawnedBy` (0399c0a).
+- **What drives a field:** a Transform field that the game changes between two reads, and that no person set with
+  `now`, gets the gear line naming what drives it, and keeps it while the object stays selected.
+- **In the view:** a spawned object that draws nothing it can be boxed by (a particle effect) still gets a small
+  dashed box and its tag, at its place.
+- **Hierarchy:** spawned rows show their own name only, so it fits beside the tag.
+- **Preferences:** the hint lines are gone.
+- **both-shells fix (6baa9a3):** the `save edits default on|off` script verb.
+
+Picture: `docs/status/editor/r10-spawned-xyz.png`. I haven't seen the gear line in a picture: no spawned object in
+this Overworld view moves while selected.
+
 **Round 27, step 3d:** each vector field is now three single chips, as in EditorSpec 4.6. The axis letter is drawn
 inside the chip in its spec colour (#F08A8A, #9BD98A, #8AB8F5) with the number after it; it used to sit on a coloured
 badge beside its own field. `Ui.TextField` gained a `lead` (room before the text) for this. Rows no longer light up
 under a dragged row. Picture: `docs/status/editor/r10-axis-chips.png` (board left). Not done yet: monospace numbers in
-the chips.
+the chips. UiFont has one face, a system font (Segoe UI, DejaVu Sans); the mono values need a second face in the
+atlas, which would be the system Consolas or DejaVu Sans Mono, so no new dependency.
 
 **Round 27, step 3c:** Kettle menu › Preferences now opens a small panel, 300 wide and under the kettle like its menu.
 It has one setting, Save play mode edits: the switch sets the default each run starts with, and the host saves it as

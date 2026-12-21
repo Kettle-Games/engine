@@ -10,6 +10,8 @@ click cell 4.5 -2.5
 expect count Shape == 4
 
 shell studio
+# the game runs as it opens: keep what the studio changes (Preferences › Save play mode edits, off unless changed)
+save edits default on
 shot 1-studio.png
 click "hierarchy World/Rock"
 expect selection == World/Rock
