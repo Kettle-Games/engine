@@ -67,6 +67,8 @@ jobs:
         run: |
           # the Xcode that the pinned iOS workload (26.5) was made for (the newest, 26.6, lacked install_name_tool)
           XCODE="$(ls -d /Applications/Xcode_26.5*.app | sort -V | tail -1)"; echo "Xcode: $XCODE"
+          # select it for the whole machine and finish its first launch, or `xcodebuild -find` (used by the SDK) fails
+          sudo xcode-select -s "$XCODE" && sudo xcodebuild -runFirstLaunch
           export DEVELOPER_DIR="$XCODE/Contents/Developer" MD_APPLE_SDK_ROOT="$XCODE"
           brew list ninja >/dev/null 2>&1 || brew install ninja
           ./ci-ios.sh
