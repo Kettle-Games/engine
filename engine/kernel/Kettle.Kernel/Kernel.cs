@@ -43,6 +43,7 @@ public sealed partial class Kernel : IDisposable
         foreach (var a in added) Kettle.Log.Info($"new file {a} (from outside the editor) added to the index");
         foreach (var r in removed) Kettle.Log.Info($"file {r} is gone from disk; dropped from the index");
         foreach (var (from, to) in w.Files.Moved) Kettle.Log.Info($"file {from} was moved to {to} outside the editor; it keeps its ID");
+        k.LoadHistory();
         k.RecoverLog();
         if (k.ActiveScene == null && w.OpenScenes.Count > 0) k.ActiveScene = w.OpenScenes[0];   // no start scene, but recovery opened some
         return k;
@@ -64,6 +65,44 @@ public sealed partial class Kernel : IDisposable
         var w = new Workspace(null);
         w.Add(scenePath, data);
         return new Kernel(null, w, null) { ActiveScene = scenePath };
+    }
+
+    /// <summary>The timeline as it was at the last save (HistoryStore), so undo reaches back past closing and
+    /// reopening; the scenes its undo and redo stacks name are opened; a scene changed outside Kettle since becomes one
+    /// undoable step from the copy saved then to the file as it is.</summary>
+    void LoadHistory()
+    {
+        var store = new HistoryStore(Path.Combine(Project.Root, ".kettle"));
+        History.Store = store;
+        int n = store.Load(History);
+        if (n == 0) return;
+        var scenes = new HashSet<string>();
+        foreach (var e in History.UndoStack.Concat(History.RedoStack))
+        {
+            if (e.Forward != null) ScenesNamed(e.Forward.ToValue(), scenes);
+            if (e.Inverse != null) ScenesNamed(e.Inverse.ToValue(), scenes);
+        }
+        foreach (var path in scenes)
+            if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) Workspace.Open(path);
+        bool seams = false;
+        foreach (var path in Workspace.Scenes.Keys.ToList())
+        {
+            var (saved, changed) = store.Outside(Workspace, path);
+            if (!changed) continue;
+            if (saved == null) { Kettle.Log.Warn($"{path} changed outside Kettle and no copy of it as saved was kept: undo stops at this change"); continue; }
+            var doc = Workspace.Scene(path);
+            var now = doc.Data;
+            doc.Data = SceneFormat.Read(saved, path);
+            if (Log != null) Log.Paused = true;
+            try { SceneDiff.Apply(this, path, now, Who.Disk, $"{path} changed outside Kettle"); }
+            finally { if (Log != null) Log.Paused = false; }
+            doc.Data = now;          // the file's own data, exactly as read (the diff made the same)
+            doc.Dirty = false;
+            seams = true;
+            Kettle.Log.Info($"{path} changed outside Kettle since the last save: one step in the history (undo takes it back)");
+        }
+        if (seams) store.Saved(Workspace);
+        Kettle.Log.Info($"history: {n} entr{(n == 1 ? "y" : "ies")} from {store.Path}, {History.UndoStack.Count} to undo");
     }
 
     void RecoverLog()
@@ -377,6 +416,7 @@ public sealed partial class Kernel : IDisposable
     {
         int n = Workspace.Save();
         Log?.Clear();
+        History.Store?.Saved(Workspace);
         return n;
     }
 
@@ -413,7 +453,7 @@ public sealed partial class Kernel : IDisposable
     /// <summary>Runs a line on this kernel alone, whatever <see cref="Through"/> says.</summary>
     public Answer RunHere(string line, Who who) => (text ??= new CommandText(this)).Run(line, who);
 
-    public void Dispose() { Log?.Dispose(); Recorder?.Dispose(); }
+    public void Dispose() { Log?.Dispose(); Recorder?.Dispose(); History.Store?.Dispose(); }
 }
 
 /// <summary>The kernel's one-line answer to a command line.</summary>

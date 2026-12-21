@@ -2033,6 +2033,16 @@ Fixed on the way:
   - Gap for the editor lane: the Studio's "All" panels layout (the headless default) never shares presence. Only the
     focus layout and the Game view do, so `mcp-attach`'s person runs `panels focus`.
 
+## One history with no seam (goal 6, net lane, 2026-12-21)
+
+- The undo timeline is kept on disk (`.kettle/history.jsonl`, `HistoryStore`), so undo, redo, revert, checkpoints and
+  `back` reach past closing the editor, a crash and reopening (`history-no-seam`). Entries read back keep their deltas,
+  so the History panel lists them as before.
+- A scene changed outside Kettle since the last save (a `git pull` in a terminal, another program) becomes one
+  undoable step, "changed outside Kettle". Undoing it puts back the scene as Kettle saved it, and undo carries on past
+  it.
+- Past 6,000 lines the file is compacted to its newest 2,000 entries.
+
 ## Voice and AI tools on Windows (net lane, 2026-12-21)
 
 - `kettle mcp --http 127.0.0.1:PORT`: MCP's Streamable HTTP on loopback, for tools that take only a URL. It needs a

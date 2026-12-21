@@ -1209,3 +1209,12 @@ Second macOS run: measuring by the frame clock alone failed the other way. The f
 by up to 130 ms, so the frame after arrival began late even though it was the very next frame. The wait is now the
 smaller of frames counted and frame-time elapsed.
 
+### Goal 6: one history with no seam (Dec 21)
+
+`HistoryStore` appends a line per History change (push, record, mark) and a `saved` line with scene hashes per save,
+keeping a copy of each scene as saved in `.kettle/history/`. On open, lines up to the last `saved` line rebuild the
+History without applying anything; later lines are dropped, since the session.log recovery re-creates them as before
+(recovered undos come back as plain edits, as they always did). An outside change is diffed from the saved copy with
+the command log paused, so it isn't replayed. The file is opened per line, not held, so a killed kernel leaks
+nothing. Kernel hooks are a few lines in History.cs, Kernel.cs and CommandLog.cs (engine's; told engine).
+

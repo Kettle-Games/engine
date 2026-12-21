@@ -33,6 +33,9 @@ public sealed class History
     readonly List<Entry> undo = new(), redo = new();
     readonly Dictionary<string, long> checkpoints = new();   // name → seq of the entry on top of the stack (0 = empty)
     long nextSeq = 1;
+    /// <summary>Where the timeline is kept on disk (null: nowhere, as for an in-memory kernel).</summary>
+    internal HistoryStore Store;
+    internal long NextSeq { get => nextSeq; set => nextSeq = value; }
 
     public IReadOnlyList<Entry> UndoStack => undo;
     public IReadOnlyList<Entry> RedoStack => redo;
@@ -42,14 +45,27 @@ public sealed class History
 
     internal Entry NewEntry(EntryKind kind, Who who, string label) => new() { Seq = nextSeq++, Kind = kind, Who = who, Label = label, Time = DateTime.UtcNow };
 
-    internal void Pushed(Entry e) { undo.Add(e); redo.Clear(); Timeline.Add(e); }
+    internal void Pushed(Entry e) { undo.Add(e); redo.Clear(); Timeline.Add(e); Store?.Pushed(e); }
     internal Entry PopUndo() { var e = undo[^1]; undo.RemoveAt(undo.Count - 1); e.Undone = true; redo.Add(e); return e; }
     internal Entry PopRedo() { var e = redo[^1]; redo.RemoveAt(redo.Count - 1); e.Undone = false; undo.Add(e); return e; }
-    internal void Record(Entry e) => Timeline.Add(e);
+    internal void Record(Entry e) { Timeline.Add(e); Store?.Recorded(e); }
+
+    // a timeline read back from disk (HistoryStore): put in place as it was, nothing applied or written
+    internal void Clear() { Timeline.Clear(); undo.Clear(); redo.Clear(); checkpoints.Clear(); }
+    internal void LoadedUndo(Entry e) { e.Undone = false; undo.Add(e); }
+    internal void LoadedRedo(Entry e) { e.Undone = true; redo.Add(e); }
+    internal void LoadedMark(string name, long seq) => checkpoints[name] = seq;
+    /// <summary>Keeps only the entries <paramref name="seqs"/> names (the newest, after compacting the file).</summary>
+    internal void TrimTo(HashSet<long> seqs)
+    {
+        Timeline.RemoveAll(e => !seqs.Contains(e.Seq));
+        undo.RemoveAll(e => !seqs.Contains(e.Seq));
+        redo.RemoveAll(e => !seqs.Contains(e.Seq));
+    }
 
     public Entry Find(long seq) => Timeline.FirstOrDefault(e => e.Seq == seq);
 
-    public void Mark(string name) => checkpoints[name] = undo.Count == 0 ? 0 : undo[^1].Seq;
+    public void Mark(string name) { checkpoints[name] = undo.Count == 0 ? 0 : undo[^1].Seq; Store?.Marked(name, checkpoints[name]); }
 
     /// <summary>How many undos reach checkpoint <paramref name="name"/>, or -1 with the reason.</summary>
     public int StepsBackTo(string name, out string why)
