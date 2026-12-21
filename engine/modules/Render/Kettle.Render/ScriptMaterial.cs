@@ -111,6 +111,7 @@ public sealed class Shader : Object
     public static int GetGlobalInt(int id) => (int)GetGlobalFloat(id);
     public static int GetGlobalInt(string name) => GetGlobalInt(PropertyToID(name));
     public static Vector4 GetGlobalVector(int id) => globals.TryGetValue(id, out var v) ? v : default;
+    internal static bool TryGetGlobalVector(int id, out Vector4 v) => globals.TryGetValue(id, out v);
     public static Vector4 GetGlobalVector(string name) => GetGlobalVector(PropertyToID(name));
     public static Color GetGlobalColor(int id) => GetGlobalVector(id);
     public static Color GetGlobalColor(string name) => GetGlobalVector(PropertyToID(name));

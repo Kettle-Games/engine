@@ -1,0 +1,19 @@
+{
+  "extends": "Kettle/Flat Lit",
+  "on": { "keyword": "_MASONRY_ON", "float": "_Masonry" },
+  "defaults": {
+    "_BlockSize": [0.9, 0.45, 0, 0], "_MortarWidth": 0.04, "_BlockVariation": 0.1,
+    "_MortarColor": [0.5, 0.48, 0.45, 1], "_BlockTint": [1, 1, 1, 1], "_BlockTintAmount": 0.5,
+    "_BlockBevel": 0.06, "_BlockDepth": 0.03, "_JointDepth": 0.03, "_BlockTilt": 0.06,
+    "_BlockChip": 0.05, "_BlockGrain": 0.005, "_BlockNormal": 1, "_BlockParallax": 1,
+    "_JointShadow": 0.65, "_BlockEdgeShade": 0.1
+  },
+  "values": [
+    ["_BlockSize.xy", "_MortarWidth", "_BlockVariation"],
+    ["_MortarColor.rgb linear", 1],
+    ["_BlockTint.rgb linear", "_BlockTintAmount"],
+    ["_BlockBevel", "_BlockDepth", "_JointDepth", "_BlockTilt"],
+    ["_BlockChip", "_BlockGrain", "_BlockNormal", "_BlockParallax"],
+    ["_JointShadow", "_BlockEdgeShade", 0, 0]
+  ]
+}
