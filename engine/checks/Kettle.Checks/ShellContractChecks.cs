@@ -1,5 +1,6 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using Kettle.Shells;
 
 namespace Kettle.Checks;
 
@@ -139,6 +140,10 @@ static class ShellContractChecks
         var dlls = ShellAssemblies();
         Expect.That(dlls.Any(d => d.EndsWith("Kettle.Shell.Studio.dll")) && dlls.Any(d => d.EndsWith("Kettle.Shell.Template.dll")),
                     "the shells are all here: " + string.Join(", ", dlls.Select(Path.GetFileName)));
+        // every shell is found, nothing lists them: one IShell per shell assembly, named by its class
+        var names = ShellCatalog.Names.ToList();
+        Expect.That(names.Count == dlls.Length - 1 && names.Contains("studio") && names.Contains("level") && names.Contains("template"),
+                    $"the catalog finds every shell ({string.Join(", ", names)}) in {dlls.Length - 1} shell assemblies");
         int refs = 0;
         foreach (var dll in dlls)
         {

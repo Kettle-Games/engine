@@ -5,6 +5,17 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 37 (the Director's gaps, 1: a shell is one folder):**
+- `ShellCatalog` (shells/Common) finds every shell: each `Kettle.Shell.*.dll` beside the program, each public
+  `IShell` with a `(Kernel)` constructor, named by its class without "Shell". The editor and the checks reference
+  `shells/*/Kettle.Shell.*/Kettle.Shell.*.csproj` by a wildcard; the editor's module.json says `"shells"`
+  (the `layers` check expands both). ShellHost's names, `shell NAME`'s error and `--shell` come from it;
+  `scene-camera` and `editor-big-scene` take `ShellCatalog.Each(k)`; `shell-contract` checks the catalog finds one
+  per shell assembly. Shells.md's "Starting a new shell" is now: copy, rename, run.
+- Seen on the way (not fixed): in `editor-huge-scene`, a Studio made while something is selected starts its camera
+  on the selection, and focus mode then takes ~13 ms a frame there (0.75 ms looking at the origin). The check
+  makes every shell first, as before; the cost near a dense spot is worth a look (hover picking?).
+
 **Round 36 (no Save in the Template; the list shrinks):**
 - The Template's pill is Play, Undo, Redo, **Checkpoint** (`checkpoint "Checkpoint N"`): Kettle has no Save step
   (goal 6) and agents copy the Template. docs/Shells.md says so under Commands; `shell-template` checks Checkpoint.

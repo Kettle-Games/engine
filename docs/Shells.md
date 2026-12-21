@@ -63,16 +63,17 @@ Shells also run in the shared checks beside each other: `scene-camera` (the came
 
 ## Starting a new shell
 
-1. Copy `engine/shells/Template` to `engine/shells/<Name>`, and rename the project, its `module.json`, the namespace
-   (`Kettle.Shells.<Name>`), the class and `Name` (the word `shell <name>` takes).
-2. Add the project to `engine/Kettle.slnx`, `engine/hosts/Editor/Kettle.Editor.csproj` (and its `module.json`) and
-   `engine/checks/Kettle.Checks/Kettle.Checks.csproj`, beside `Kettle.Shell.Template`.
-3. Add it to `ShellHost` (`engine/hosts/Editor/ShellHost.cs`): its name in `Names`, a line in `Switch`.
-4. Run it: `kettle --project <game> --shell <name>`, or in a headless script (`shell <name>`, `frames 5`,
+1. Copy `engine/shells/Template` to `engine/shells/<Name>`, and rename the folder `Kettle.Shell.<Name>`, the project
+   and its `module.json`, the namespace (`Kettle.Shells.<Name>`) and the class (`<Name>Shell`).
+2. That's all the registering there is: the editor and the checks reference every `shells/*/Kettle.Shell.*` project
+   by a wildcard, and `ShellCatalog` finds each public `IShell` made from the kernel alone, named by its class
+   without "Shell" in lower case (`DirectorShell` is `director`). `shell <name>` and `--shell <name>` take it, and the
+   checks every shell must pass (`scene-camera`, `editor-big-scene`, `shell-contract`) include it. (Adding it to
+   `engine/Kettle.slnx` is only for an IDE's project list.)
+3. Run it: `kettle --project <game> --shell <name>`, or in a headless script (`shell <name>`, `frames 5`,
    `shot x.png`), and look at the picture.
-5. Run the checks: `shell-contract` must pass with no line for it in `past-the-kernel.txt`; add it to the shells in
-   `scene-camera` and `editor-big-scene` (the camera and a frame's cost), and give it a check of its own like
-   `shell-template`.
+4. Run the checks: `shell-contract` must pass with no line for it in `past-the-kernel.txt`, and give it a check of
+   its own like `shell-template`.
 
 The Template (`engine/shells/Template/Kettle.Shell.Template/TemplateShell.cs`, about 150 lines) shows each part once:
 the camera and the ground grid; a pill of command buttons (Play or Stop, Undo, Redo, Checkpoint); a click that selects and
