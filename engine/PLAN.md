@@ -312,9 +312,10 @@ Numbers are the study's: L = "What to learn", B = "Where Kettle can do better". 
   **Done**: phases, coroutines, Boot, UnityEvent listeners and systems are guarded and log errors; `CrashReport` in
   editor and player (the Studio toast is the editor lane's).
 - A4. A component whose script doesn't compile keeps its saved fields through every write, shown as missing, and
-  comes back when the type compiles (L3; goal 6's one silent data-loss path). **Done** in hot reload: a gone type's
-  behaviours are kept as data and revived with their values when it returns (the inspector's "missing" label is the
-  editor lane's).
+  comes back when the type compiles (L3; goal 6's one silent data-loss path). **Done**: a gone type's behaviours are
+  kept as data in hot reload and revived with their values when it returns; check `missing-script-write` keeps a
+  typeless component and a field its type lacks byte for byte through edits, save, keep, reset, restart, set, remove
+  and undo, stop and reopening (the inspector's "missing" label is the editor lane's).
 - A5. Zero pipelines compiled at draw time: render counts them, a headless check fails when the count isn't zero (B14).
 
 **Engine lane** (kernel, runtime, physics, input, audio, animation, player, pipeline):
