@@ -178,7 +178,7 @@ public sealed partial class StudioShell : IShell
     public bool LocalAxes;
     /// <summary>Snap: moves in steps of a quarter metre, turns of 15 degrees, scales of a tenth (as Ctrl held).</summary>
     public bool Snap;
-    public enum Menu { None, Kettle, Scenes, Search, History, Tools, Add, People }
+    public enum Menu { None, Kettle, Scenes, Search, History, Tools, Add, People, Camera }
     /// <summary>The menu open under the pills (one at a time).</summary>
     public Menu Showing { get; set; }
     /// <summary>The inspector was put away for this selection (it comes back with the next one).</summary>
@@ -295,9 +295,10 @@ public sealed partial class StudioShell : IShell
             if (followed.Distance > 0) Camera.Distance = followed.Distance;
         }
         bool cameraBusy = dragAxis < 0 && Camera.Update(input, view, screenW, screenH, false, ui.Typing);
-        // moving your own camera stops following
+        // moving your own camera stops following, and looking through a scene camera
         if (cameraBusy && People.Following != null && Camera.Active != SceneCamera.Gesture.None) People.Following = null;
-        if (renderer != null) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
+        if (cameraBusy && !LookThrough.IsNone && Camera.Active != SceneCamera.Gesture.None) LookThrough = ObjectId.None;
+        if (renderer != null && !LookThroughView(renderer)) renderer.SetView(Camera.View, Camera.Projection, Camera.Eye);
         if (keys) Shortcuts(input);
         ToolKeys(input);
         BrushKeys(input);
@@ -335,11 +336,13 @@ public sealed partial class StudioShell : IShell
 
         // the tool pill at the bottom centre
         chrome.ExtraRowW = Brush != null ? BrushRowW : 0;
+        chrome.CameraOpen = Showing == Menu.Camera;
         string tool = chrome.ToolPill(ui, screenW, screenH - m, PillMain(), ToolId, selected.IsNone || Brush != null ? Array.Empty<PillTools.Tool>() : Tools.WithSelection,
                                       LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen,
                                       pillWords, pillLit);
         if (Brush != null) BrushRow(chrome.ExtraRow);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
+        else if (Showing == Menu.Camera) CameraMenu();
         else BrushMore(screenW, screenH);
         if (tool is "select" or "move" or "rotate" or "scale" && Brush != null) PutBrushDown();
         switch (tool)
@@ -354,6 +357,7 @@ public sealed partial class StudioShell : IShell
             case "local": LocalAxes = !LocalAxes; break;
             case "snap": Snap = !Snap; break;
             case "more": Showing = Showing == Menu.Tools ? Menu.None : Menu.Tools; break;
+            case "camera": Showing = Showing == Menu.Camera ? Menu.None : Menu.Camera; break;
             case "frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
             case "rect" or "measure" or "navmesh" or "wireframe": NotYet(tool); break;
             case "colliders": ShowColliders = !ShowColliders; break;
@@ -401,7 +405,7 @@ public sealed partial class StudioShell : IShell
                 break;
         }
         // a press outside an open menu closes it (and does nothing else: it doesn't deselect)
-        if (input.Pressed && Showing is Menu.Kettle or Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
+        if (input.Pressed && Showing is Menu.Kettle or Menu.Scenes or Menu.Search or Menu.History or Menu.Tools or Menu.Add or Menu.People or Menu.Camera && !ui.PointerOverUi) { Showing = Menu.None; menuClosedAt = input.Pointer; }
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
@@ -1106,6 +1110,19 @@ public sealed partial class StudioShell : IShell
         return any ? box : ScreenBoxOf(OwnBox(id));
     }
 
+    ObjectId spawnedTagOf;
+    string spawnedTag;
+
+    /// <summary>A spawned object's box on screen (from its renderer), and its tag made once per selection; null when it
+    /// isn't one or has nothing drawn.</summary>
+    Rect? SpawnedBox(ObjectId id)
+    {
+        if (!Running || k.Scene.Contains(id) || LiveNow?.Find(id) is not { spawned: true } e) return null;
+        if (RendererBox(id) is not { } box || ScreenBoxOf(box) is not { } sb) return null;
+        if (id != spawnedTagOf) { spawnedTagOf = id; spawnedTag = e.name + " · spawned"; }
+        return sb;
+    }
+
     /// <summary>An object's own box: what its renderer draws (the running game's Renderer.localBounds: a wall's mesh
     /// is metres long at scale 1), else its Transform's unit cube.</summary>
     Matrix4x4 OwnBox(ObjectId id) => RendererBox(id) ?? Placement.World(k.Scene, id);
@@ -1179,6 +1196,12 @@ public sealed partial class StudioShell : IShell
         if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && Picking.Unit(OpenScene, PickAt(input.Pointer)) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
             c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
+        // a spawned object selected (EditorSpec 4.8, R10Spawned): its outline dashed, its tag "Arrow · spawned"
+        if (id.IsNone && k.Selection.Selected.Count == 1 && SpawnedBox(k.Selection.Selected[0]) is { } spawnedBox)
+        {
+            FocusChrome.Dashed(c, spawnedBox, Theme.Accent, 7, 5, 2);
+            FocusChrome.Tag(c, spawnedBox.X, spawnedBox.Bottom + 6, spawnedTag, Theme.Accent);
+        }
         if (!id.IsNone)
         {
             var world = HandleWorld(id);

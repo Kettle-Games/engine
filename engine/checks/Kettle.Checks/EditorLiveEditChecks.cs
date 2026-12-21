@@ -170,6 +170,11 @@ static partial class EditorChecks
         r.Step(15);
         Run(30);
         Expect.That(Shown("runtime Camera/Spark"), "still listed as runtime");
+        Click("runtime Camera/Spark");
+        Expect.That(k.Selection.Selected.Count == 1 && !k.Scene.Contains(k.Selection.Selected[0]) && k.Live.Active.Find(k.Selection.Selected[0]) is { spawned: true },
+            "a spawned row selects the running object");
+        k.Run("select none", Who.Script);
+        Run(2);
 
         // Game hides the editor while running; Stop brings it back
         Expect.That(studio.Running, "still running");

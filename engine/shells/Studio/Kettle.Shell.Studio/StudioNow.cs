@@ -366,11 +366,11 @@ public sealed partial class StudioShell
                 runtimeRows.Add(e);
         runtimeRows.Sort((x, y) => string.CompareOrdinal(x.path, y.path));
         runtimeTexts.Clear();
-        foreach (var e in runtimeRows) runtimeTexts.Add(("runtime " + e.path, "keep " + e.path, "keep #" + e.id, e.parent != null ? e.parent.name + " › " + e.name : e.name));
+        foreach (var e in runtimeRows) runtimeTexts.Add(("runtime " + e.path, "keep " + e.path, "select #" + e.id, e.parent != null ? e.parent.name + " › " + e.name : e.name));
         return runtimeRows;
     }
     LiveScene runtimeOf;
-    readonly List<(string rowId, string keepId, string keepCommand, string label)> runtimeTexts = new();
+    readonly List<(string rowId, string keepId, string selectLine, string label)> runtimeTexts = new();
 
     /// <summary>The game's spawned objects' rows from <paramref name="y"/>, after the scene's own: like any row, with a
     /// "spawned" tag (EditorSpec 4.1). They go at Stop: no Keep. Returns their height.</summary>
@@ -382,8 +382,11 @@ public sealed partial class StudioShell
         for (int i = 0; i < rows.Count && i < runtimeTexts.Count; i++, y += PanelRowH)
         {
             if (y + PanelRowH < area.Y || y > area.Bottom) continue;
-            var (rowId, _, _, label) = runtimeTexts[i];
-            ObjectRow(new Rect(area.X, y, area.W - 4, PanelRowH), 1, false, false, Icon.Object, label, false, rows[i].activeSelf, false, rowId, null, "spawned");
+            var (rowId, _, selectLine, label) = runtimeTexts[i];
+            var sel = k.Selection.Selected;
+            bool on = sel.Count == 1 && sel[0] == rows[i].id;
+            if (ObjectRow(new Rect(area.X, y, area.W - 4, PanelRowH), 1, false, false, Icon.Object, label, on, rows[i].activeSelf, false, rowId, null, "spawned") == 2 && !on)
+                Commands.Send(selectLine);
         }
         return y - y0;
     }
