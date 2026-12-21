@@ -1107,7 +1107,10 @@ public sealed partial class StudioShell : IShell
     Rect? SpawnedBox(ObjectId id)
     {
         if (!Running || k.Scene.Contains(id) || LiveNow?.Find(id) is not { spawned: true } e) return null;
-        if (RendererBox(id) is not { } box || ScreenBoxOf(box) is not { } sb) return null;
+        Rect sb;
+        if (RendererBox(id) is { } box && ScreenBoxOf(box) is { } fits) sb = fits;
+        else if (e.transform != null && ScreenOf(e.transform.position) is { } p) sb = new Rect(p.X - 14, p.Y - 14, 28, 28);   // nothing drawn to box (a particle effect): a small box at its place
+        else return null;
         if (id != spawnedTagOf) { spawnedTagOf = id; spawnedTag = e.name + " · spawned"; }
         return sb;
     }
@@ -2295,7 +2298,7 @@ public sealed partial class StudioShell : IShell
         if (k.Selection.Selected.Count > 1) { MultiInspector(r); return; }
         if (ItemOf(id)) { ItemInspector(r); return; }   // a scattered tree picked: that tree, not its field's object
         var o = spawned ?? k.Scene.Get(id);
-        if (spawned == null) RefreshNow(id, ui.Input.Dt);
+        if (spawned == null) RefreshNow(id, ui.Input.Dt); else RefreshSpawnedNow(id, spawned);
         var model = Model(id, spawned);
         string me = model.Me;
         float x = r.X + 14, w = r.W - 28, y = r.Y + 10;
@@ -2683,7 +2686,7 @@ public sealed partial class StudioShell : IShell
         string prefab = null;
         foreach (var x in o.Extra) if (x.Key == "prefab" && x.Value.Kind == ValueKind.String) prefab = x.Value.AsString;
         if (prefab != null) { prefab = prefab[(prefab.LastIndexOf('/') + 1)..]; if (prefab.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) prefab = prefab[..^5]; }
-        m.Where = spawned != null ? (prefab != null ? prefab + " · spawned" : "spawned")
+        m.Where = spawned != null ? (prefab != null ? prefab + " · " : "") + SpawnedWords()
             : (prefab != null ? prefab + " · " : "") + FocusChrome.SceneTitle(k.ActiveScene) + (o.Parent.IsNone ? "" : " › " + k.Scene.Get(o.Parent)?.Name);
         var index = new Dictionary<string, int>();
         foreach (var comp in o.Components)
@@ -2714,11 +2717,22 @@ public sealed partial class StudioShell : IShell
                 card.OffCommand = $"set {address}.{LiveScene.EnabledKey} false";
                 card.OnCommand = $"clear {address}.{LiveScene.EnabledKey}";
             }
-            foreach (var f in fields) card.Fields.Add(MakeField(comp, label, address, f));
+            foreach (var f in fields) { var fm = MakeField(comp, label, address, f); if (spawned != null) fm.One = false; card.Fields.Add(fm); }
             PairFields(card.Fields, card.Lines);
             m.Cards.Add(card);
         }
         return model = m;
+    }
+
+    /// <summary>"spawned at 01:52 by Bard" (after a <see cref="LiveBridge.LiveObject"/> read; the time in play seconds).</summary>
+    string SpawnedWords()
+    {
+        double at = k.Live.LiveObjectSpawnedAt;
+        string by = k.Live.LiveObjectSpawnedBy?.entity?.name;
+        string words = "spawned";
+        if (at >= 0) { int sec = (int)at; words += $" at {sec / 60:00}:{sec % 60:00}"; }
+        if (!string.IsNullOrEmpty(by)) words += " by " + by;
+        return words;
     }
 
     /// <summary>A field's model: its widget IDs, address, label and the texts its value shows.</summary>
