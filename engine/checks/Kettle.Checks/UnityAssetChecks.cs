@@ -124,7 +124,31 @@ static class UnityAssetChecks
         Expect.That(read is { width: 4, height: 2 } && read.GetPixel(0, 1) == Color.red, "the field gets the picture read ahead");
         Expect.Equal(1, pngReads, "the picture is read once");
         Expect.Equal(0, ahead.ReadAhead(saved), "a picture already loaded isn't read again");
-        Note.Add("a design asset with nested settings, a list, a picture, its sprite and another asset; Resources.Load by name; behaviours' asset fields; a scene's pictures read ahead");
+
+        // a data asset read ahead too: parsed on a worker, and what it names (a picture, another asset) with it
+        var deep = new Runtime();
+        deep.Types.Register(typeof(TuningSample).Assembly);
+        int pictureReads = 0, assetReads = 0;
+        deep.ReadFile = path =>
+        {
+            if (path.EndsWith(".png")) Interlocked.Increment(ref pictureReads);
+            if (path.EndsWith(".asset")) Interlocked.Increment(ref assetReads);
+            return File.Exists(Path.Combine(outDir, path)) ? File.ReadAllBytes(Path.Combine(outDir, path)) : null;
+        };
+        var deepScene = new SceneData { Name = "deep" };
+        var deepHolder = new ObjectData { Id = ObjectId.New(), Name = "holder" };
+        var tuningField = new ComponentData { Id = ObjectId.New(), Type = nameof(AssetHolder) };
+        tuningField.Fields.Add(new("tuning", Value.Of("Assets/Resources/Tuning.asset")));
+        deepHolder.Components.Add(tuningField);
+        deepScene.Insert(deepHolder, 0);
+        Expect.Equal(1, deep.ReadAhead(deepScene), "one data asset to read ahead");
+        var deepBuilt = deep.Load(deepScene, "deep");
+        var tuned = deepBuilt.Find(deepHolder.Id)?.GetComponent<AssetHolder>()?.tuning;
+        Expect.That(tuned is { speed: 6.5f } && tuned.fallback != null && tuned.picture is { width: 4, height: 2 },
+            "the field gets the data asset parsed ahead, with its picture and the asset it names");
+        Expect.Equal(1, pictureReads, "its picture is read once (ahead)");
+        Expect.Equal(2, assetReads, "and each asset once (ahead)");
+        Note.Add("a design asset with nested settings, a list, a picture, its sprite and another asset; Resources.Load by name; behaviours' asset fields; a scene's pictures read ahead, and its data assets with what they name");
     }
 
     static void Make(string root)

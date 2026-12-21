@@ -118,7 +118,7 @@ public sealed partial class Runtime
             if (mode == LoadSceneMode.Single) foreach (var s in Scenes.ToList()) if (s != persistent) Unload(s);
             loadingMode = mode;
             var made = Load(f.data, f.path);
-            picturesAhead.Clear();   // every field is set by now: one no field took (a path kept as text) isn't kept
+            ForgetAhead();   // every field is set by now: what no field took (a path kept as text) isn't kept
             if (mode == LoadSceneMode.Single) active = made;
             loadingMode = LoadSceneMode.Single;
         }

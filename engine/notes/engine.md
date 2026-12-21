@@ -30,6 +30,10 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   went 83 ms → 1.5 ms. Saved fields stay ≈120 ms: data assets (HorseProfile, Atmosphere and the other profiles), 71
   meshes and 89 materials made on first use, not pictures. A JIT trace with `DOTNET_TieredCompilation=0` matches the
   built game far better than the default one. The rest of the frame (≈900 ms) is Bards' own load-time building.
+  Then the read-ahead was widened (`runtime/Kettle.Core/Live/AssetsAhead.cs`): every path a scene's fields name, in
+  arrays and nested values too, and the paths its data assets name in turn. Data assets are parsed on workers (LoadData
+  takes the parsed document), and modules add `Runtime.AssetPreparers` and `PreparedExtensions` for their own files;
+  loaders take results with `TakePrepared(path)`. Saved fields: ≈120 → ≈55 ms in the built game.
 
 - **Terrain's meshes on the Play frame (20 Dec):** render saw the Terrain's first `Draw` take 216 ms and 151 MB, about
   120 ms and 130 MB of it the Terrain building its flat and steep meshes. The build now starts on a worker in
