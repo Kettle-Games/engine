@@ -2060,10 +2060,11 @@ Fixed on the way:
     (`save-cut-short`). Terrain, asset-field and new files are written atomically. A rejoining editor's first edits
     were dropped as "resends" of the killed one; a new client program now numbers afresh. `terrain paint-layer` inside
     `begin`/`end` threw.
-- **Power cuts** (`fsync-cost`). Each log and history line reaches the disk itself once edits pause for 30 ms, and
-  within a second at the latest. The flushes are batched on a background thread, so the edit never waits, and a
-  burst of edits isn't slowed (`KETTLE_FSYNC=batched`, the default). On Windows a flush holds up appends to the same
-  file: flushing every 100 ms tripled `agent-latency`'s 95th percentile there. A save flushes its scenes
+- **Power cuts** (`fsync-cost`). Each log and history line reaches the disk itself once edits pause for a quarter
+  second, and within 5 s during a burst that never pauses. The flushes are batched on a background thread, so the
+  edit never waits, and a burst of edits isn't slowed (`KETTLE_FSYNC=batched`, the default). On Windows a flush holds
+  up appends to the same file until the disk answers: flushing on a 100 ms timer took `agent-latency`'s 95th
+  percentile there from about 3 ms to 8–21 ms. A save flushes its scenes
   before renaming them in, and its history line before writing them. Flushing every line (`KETTLE_FSYNC=every`) costs
   about 0.3 ms an edit on the Linux runner, against 0.05 ms batched.
 - **Assets edited outside Kettle** (`outside-assets`). A texture, sound or data file saved in another program is one

@@ -8,10 +8,11 @@ namespace Kettle.Kernel;
 /// the cache held. The policy, <c>KETTLE_FSYNC</c>:
 /// <list type="bullet">
 /// <item><c>batched</c> (the default): a background thread flushes the written files to the disk once lines stop
-/// coming for <see cref="QuietMs"/>, and at the latest <see cref="WindowMs"/> after the first unflushed one: one flush
-/// for however many lines came meanwhile. The edit itself never waits for the disk, and a burst of edits (typing, an
-/// agent) isn't slowed by flushes landing in it (on Windows a flush holds up appends to the same file until the disk
-/// answers). A power cut loses at most the last second.</item>
+/// coming for <see cref="QuietMs"/> (a pause in editing), and at the latest <see cref="WindowMs"/> after the first
+/// unflushed one: one flush for however many lines came meanwhile. The edit itself never waits for the disk, and a
+/// burst of edits (typing, an agent) isn't slowed by flushes landing in it: on Windows a flush holds up appends to the
+/// same file until the disk answers, tens of milliseconds on a cloud disk. A power cut loses the edits of the last
+/// quarter second before a pause, at most the last five seconds of a burst that never pauses.</item>
 /// <item><c>every</c>: each line is flushed to the disk before the edit returns (the cost: see the fsync-cost check).</item>
 /// <item><c>off</c>: left to the operating system (a power cut can lose its last seconds).</item>
 /// </list>
@@ -29,7 +30,7 @@ public static class Durable
     };
 
     /// <summary>The longest a written line waits for the disk (ms), and how long the lines must have stopped coming.</summary>
-    public const int WindowMs = 1000, QuietMs = 30;
+    public const int WindowMs = 5000, QuietMs = 250;
     static long lastLine, firstLine;
 
     static readonly object gate = new();

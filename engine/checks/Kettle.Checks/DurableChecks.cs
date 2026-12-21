@@ -5,7 +5,7 @@ using Kettle.Kernel;
 namespace Kettle.Checks;
 
 /// <summary>The power-cut policy for the command log and the history (<see cref="Durable"/>): what flushing each line to
-/// the disk would cost an edit, against the batched default (a background flush once edits pause, within a second) and none.</summary>
+/// the disk would cost an edit, against the batched default (a background flush once edits pause) and none.</summary>
 static class DurableChecks
 {
     [Check("fsync-cost", Order = 15)]
