@@ -147,6 +147,24 @@ static class McpChecks
         return n;
     }
 
+    /// <summary>The Mover's live z, from a dump (objects nest under "children").</summary>
+    static float? MoverZ(JsonNode n)
+    {
+        switch (n)
+        {
+            case JsonObject o:
+                if (o["name"]?.GetValue<string>() == "Mover" && o["components"] is JsonArray cs)
+                    foreach (var c in cs)
+                        if (c?["$type"]?.GetValue<string>() == "Transform" && c["localPosition"] is JsonArray lp) return lp[2]!.GetValue<float>();
+                foreach (var (_, v) in o) if (v != null && MoverZ(v) is float z) return z;
+                return null;
+            case JsonArray a:
+                foreach (var v in a) if (v != null && MoverZ(v) is float z) return z;
+                return null;
+            default: return null;
+        }
+    }
+
     [Check("mcp-meadow", Slow = true, Order = 41)]
     static void Meadow()
     {
@@ -226,7 +244,29 @@ static class McpChecks
         Expect.That(TextOf(server.Tool("game", new JsonObject { ["action"] = "pause" })).Contains("paused"), "paused again");
         var stepped = TextOf(server.Tool("game", new JsonObject { ["action"] = "step", ["frames"] = 5 }));
         Expect.That(stepped.StartsWith("frame ", StringComparison.Ordinal), "stepped: " + stepped);
-        string feed = TextOf(server.Tool("feed", new JsonObject { ["count"] = 8 }));
+
+        // input held in one call lasts through the next (an agent's calls are one script, in parts)
+        Expect.That(!Refused(server.Tool("run", new JsonObject { ["lines"] = "create Mover in World with Hero" })), "a hero to steer");
+        float Z(string name)
+        {
+            string f = Path.Combine(dir, name);
+            var d = server.Tool("run", new JsonObject { ["lines"] = $"dump {f}" });
+            Expect.That(!Refused(d) && File.Exists(f), "the live state dumped: " + TextOf(d));
+            return MoverZ(JsonNode.Parse(File.ReadAllText(f))) ?? throw new CheckFailed("no Mover in the live state");
+        }
+        float z0 = Z("live-0.json");
+        server.Tool("game", new JsonObject { ["action"] = "step", ["frames"] = 10 });
+        float z1 = Z("live-1.json");
+        Expect.That(Math.Abs(z1 - z0) < 0.01f, $"nothing held: the hero stands ({z0} → {z1})");
+        server.Tool("run", new JsonObject { ["lines"] = "hold Vertical 1" });
+        server.Tool("game", new JsonObject { ["action"] = "step", ["frames"] = 20 });
+        float z2 = Z("live-2.json");
+        Expect.That(z2 - z1 > 0.3f, $"held in one call, the hero walks on in the next ({z1} → {z2})");
+        server.Tool("run", new JsonObject { ["lines"] = "release all" });
+        server.Tool("game", new JsonObject { ["action"] = "step", ["frames"] = 10 });
+        Expect.That(Math.Abs(Z("live-3.json") - z2) < 0.01f, "released: it stops");
+        server.Tool("undo");
+        string feed = TextOf(server.Tool("feed", new JsonObject { ["count"] = 30 }));
         Expect.That(feed.Contains("agent") && feed.Contains("Agent Pine"), "the feed shows the agent's changes: " + feed);
         string log = TextOf(server.Tool("log", new JsonObject { ["count"] = 200 }));
         Expect.That(log.Contains("Meadow"), "the log has the project's opening lines");

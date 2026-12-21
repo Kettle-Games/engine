@@ -1075,7 +1075,7 @@ them no longer empty the log.
   Apache-2.0, not MIT, and brings Microsoft.Extensions.Hosting/AI) and AgentTools (the catalog over IAgentHost).
   Layer "kernel", depends on Core only.
 - `hosts/Editor/McpVerb.cs` (editor's folder, told them): the adapter over Session + ScriptRunner. Each call is a
-  fresh ScriptRunner over the call's lines (so `hold` doesn't last between calls: Input.Clear in its ctor), then one
+  fresh ScriptRunner over the call's lines (it keeps held input, `keepInput: true`, so a `hold` lasts across calls until `release`), then one
   frame. The game advances only when a call runs frames; between calls a joined copy pumps the session.
 - `--attach` (goal 7): share writes .kettle/attach.json ({at, token (agent invite), pid}) when the server says
   "<owner> joined". Not before: a tool that came and went first would end the --until-empty session before the owner
@@ -1125,3 +1125,6 @@ Accepted though wrong (worse for an agent: nothing says so):
   - Refused when an undo, redo or earlier group is inside the burst. A single edit is only renamed.
   - Nothing is applied again, so everyone's order stays as it was.
 - **Not yet:** in a session, the feed isn't folded into one line. Each edit keeps its line, plus the grouped note.
+- **`hold` across calls (Dec 21):** ScriptRunner's constructor used to clear Input, and MCP made one runner per
+  call. The runner now takes `keepInput`, which McpVerb sets. mcp-meadow checks it: a Hero stands while nothing is
+  held, walks on in a later call after `hold Vertical 1`, and stops after `release all`.

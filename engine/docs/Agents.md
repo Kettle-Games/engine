@@ -97,7 +97,8 @@ more at the 95th percentile.
 The running game follows every edit at once: there's no play mode to enter. `game` is for when the game's state
 matters: `play` starts the scene from the saved data, `stop` goes back to editing, and `pause`, `resume`,
 `step frames:N` and `advance frames:N` move it on. The game only moves on when a tool call runs frames, so two calls
-in a row see the same frame unless you advance.
+in a row see the same frame unless you advance. Input you `run hold Vertical 1` stays held through later calls until `run release Vertical`
+(or `release all`): hold, then `game advance`.
 
 ## When a line is refused
 

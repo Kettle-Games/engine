@@ -95,10 +95,11 @@ sealed class ScriptRunner
     /// <summary>The last <c>measure</c>: the editor's mean and worst ms a frame, its bytes a frame, the game's bytes a frame.</summary>
     public (double ms, double worstMs, long uiBytes, long gameBytes) LastMeasure { get; private set; }
 
-    public ScriptRunner(Session session, ShellHost shells, string[] lines, string output)
+    /// <param name="keepInput">Keep what an earlier runner held (`hold`): an agent's calls are one script, run in parts.</param>
+    public ScriptRunner(Session session, ShellHost shells, string[] lines, string output, bool keepInput = false)
     {
         s = session; this.shells = shells; this.lines = lines; this.output = output;
-        Input.Clear();
+        if (!keepInput) Input.Clear();
     }
 
     public bool Done => next >= lines.Length || Failure != null;

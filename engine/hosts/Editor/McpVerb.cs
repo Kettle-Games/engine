@@ -119,7 +119,7 @@ static class McpVerb
             capture.Begin();
             try
             {
-                var runner = new ScriptRunner(Session, shells, lines.Replace("\r", "").Split('\n'), output) { Who = Who.Agent };
+                var runner = new ScriptRunner(Session, shells, lines.Replace("\r", "").Split('\n'), output, keepInput: true) { Who = Who.Agent };
                 int frames;
                 while ((frames = runner.Advance()) > 0)
                     for (int i = 0; i < frames; i++) Frame();
