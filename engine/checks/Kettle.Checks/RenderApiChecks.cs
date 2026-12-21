@@ -467,6 +467,9 @@ static class RenderApiChecks
         Expect.Equal(new Vector3(4), shape.localBounds.size, "localBounds can be set (BardOutfit)");
         shape.ResetLocalBounds();
         Expect.Equal(Vector3.One, shape.localBounds.size, "and follows the mesh again once reset");
+        Expect.That(((ILocalBounds)shape).TryLocalBounds(out var boxed) && boxed.size == Vector3.One, "a renderer is Core's ILocalBounds: its box");
+        var bare = scene.Spawn("Bare").AddComponent<MeshRenderer>();
+        Expect.That(!((ILocalBounds)bare).TryLocalBounds(out var none), "and nothing (no mesh yet) is no box");
         // a material a script's field names by path (RadialMenu.segmentMaterial): a Kettle material document
         var files = new Dictionary<string, byte[]>
         {
