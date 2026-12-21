@@ -113,6 +113,7 @@ static class McpVerb
 
         public Ran Run(string lines)
         {
+            shells.WatchTheme();   // a theme file an agent edited shows from its next call (a file's time, once a call)
             var ran = new Ran();
             void Changed(Entry e) => ran.Changes.Add(Describe(e));
             Session.Kernel.Feed.Changed += Changed;
@@ -170,6 +171,7 @@ static class McpVerb
 
         public byte[] Screenshot(bool ui, out string about)
         {
+            shells.WatchTheme();
             var s = Session;
             var scene = s.Live.Active ?? throw new InvalidOperationException("no scene is running: open one (run `open \"scenes/….scene.json\"`)");
             if (s.Renderer == null) throw new InvalidOperationException("this server runs without a renderer (--no-render): start it without that to take screenshots");
@@ -283,7 +285,6 @@ static class McpVerb
             Session.PumpSession();
             Session.FollowGame();
             Session.Runtime.Tick(0);
-            shells.WatchTheme();   // a theme file an agent edited shows in the next look (a file's time, not per real frame)
             shells.Frame(idle);
         }
 

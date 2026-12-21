@@ -142,13 +142,16 @@ public static class Merge
                 if (!seen.Add(p)) { m.Parent = o.Get(m.Id)?.Parent is { } op && made.ContainsKey(op) && !Loops(made, m.Id, op) ? op : ObjectId.None; break; }
         }
 
-        // order: each parent's children (and the roots) in ours' order, theirs' additions after their predecessor
+        // order: each parent's children (and the roots) in ours' order, theirs' additions after their predecessor, and
+        // what theirs moved (and ours didn't) moved; one moved both ways keeps ours' place and is an "(order)" conflict
         var children = new Dictionary<ObjectId, List<ObjectId>>();
         foreach (var m in made.Values) { if (!children.TryGetValue(m.Parent, out var l)) children[m.Parent] = l = new(); l.Add(m.Id); }
         void Place(ObjectId parent)
         {
             if (!children.TryGetValue(parent, out var mine)) return;
-            var order = Order(mine, Siblings(o, parent), Siblings(t, parent));
+            List<ObjectId> bs = Siblings(b, parent), os = Siblings(o, parent), ts = Siblings(t, parent);
+            var order = Order3(mine, bs, os, ts, id => conflicts.Add(new Conflict(file, id, PathOf(id), ObjectId.None, null, "(order)",
+                Value.Of(bs.IndexOf(id)), Value.Of(os.IndexOf(id)), Value.Of(ts.IndexOf(id)))));
             foreach (var id in order)
             {
                 result.Insert(made[id], -1);
@@ -246,6 +249,79 @@ public static class Merge
         }
         foreach (var x in items) if (!list.Contains(x)) list.Add(x);
         return list;
+    }
+
+    /// <summary>A three-way order: ours', with each item theirs added, or moved where ours didn't, placed after its
+    /// nearest predecessor on their side that ours left in place (or first). An item both moved to different places
+    /// stays where ours put it and is reported to <paramref name="clash"/>.</summary>
+    static List<T> Order3<T>(List<T> items, List<T> b, List<T> o, List<T> t, Action<T> clash)
+    {
+        var set = new HashSet<T>(items);
+        var list = new List<T>();
+        var placed = new HashSet<T>();
+        foreach (var x in o) if (set.Contains(x) && placed.Add(x)) list.Add(x);
+        var movedO = Moved(b, o);
+        var movedT = Moved(b, t);
+        for (int i = 0; i < t.Count; i++)
+        {
+            var x = t[i];
+            if (!set.Contains(x)) continue;
+            if (placed.Contains(x))
+            {
+                if (!movedT.Contains(x)) continue;                       // where ours has it
+                if (movedO.Contains(x))
+                {
+                    if (!Equals(Before(o, x, placed), Before(t, x, placed))) clash(x);   // the same move on both sides is fine
+                    continue;
+                }
+                list.Remove(x);
+            }
+            // new on their side, or moved by them alone: after its nearest predecessor there that ours left in place
+            // (one ours moved is no landmark), or first
+            int at = 0;
+            for (int j = i - 1; j >= 0; j--)
+            {
+                if (movedO.Contains(t[j]) || !placed.Contains(t[j])) continue;
+                at = list.IndexOf(t[j]) + 1;
+                break;
+            }
+            list.Insert(at, x);
+            placed.Add(x);
+        }
+        foreach (var x in items) if (placed.Add(x)) list.Add(x);
+        return list;
+    }
+
+    /// <summary>The nearest item before <paramref name="x"/> in <paramref name="side"/> that's also in <paramref name="kept"/>.</summary>
+    static T Before<T>(List<T> side, T x, HashSet<T> kept)
+    {
+        for (int j = side.IndexOf(x) - 1; j >= 0; j--) if (kept.Contains(side[j])) return side[j];
+        return default;
+    }
+
+    /// <summary>What a side moved: of the items both it and the base have, those outside the longest run they keep in
+    /// the base's order (a longest increasing subsequence of base positions: n log n, for scenes with thousands of roots).</summary>
+    static HashSet<T> Moved<T>(List<T> b, List<T> side)
+    {
+        var at = new Dictionary<T, int>();
+        for (int i = 0; i < b.Count; i++) at.TryAdd(b[i], i);
+        var seq = new List<(T item, int pos)>();
+        foreach (var x in side) if (at.TryGetValue(x, out int p)) seq.Add((x, p));
+        // patience sorting with back links
+        var tails = new List<int>();          // index into seq of the smallest tail of each length
+        var prev = new int[seq.Count];
+        for (int i = 0; i < seq.Count; i++)
+        {
+            int lo = 0, hi = tails.Count;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (seq[tails[mid]].pos < seq[i].pos) lo = mid + 1; else hi = mid; }
+            prev[i] = lo > 0 ? tails[lo - 1] : -1;
+            if (lo == tails.Count) tails.Add(i); else tails[lo] = i;
+        }
+        var keep = new HashSet<T>();
+        for (int i = tails.Count > 0 ? tails[^1] : -1; i >= 0; i = prev[i]) keep.Add(seq[i].item);
+        var moved = new HashSet<T>();
+        foreach (var (x, _) in seq) if (!keep.Contains(x)) moved.Add(x);
+        return moved;
     }
 
     public static bool SameObject(ObjectData a, ObjectData b)

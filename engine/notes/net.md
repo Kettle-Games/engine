@@ -1162,3 +1162,10 @@ two real losses:
   Steam), an RPC hash not found (different code on two machines), and spawning a missing prefab, a non-prefab, or a
   prefab without a NetworkObject. Misuse with a clear message (a client spawning, a non-owner writing) stays a
   warning.
+
+### Goal 9: sibling order (Dec 21)
+
+`Merge.Order3` replaces ours-plus-additions for scene children and roots. Components and JSON keys still use `Order`.
+The landmark rule (anchor only on a predecessor ours didn't move) is what makes both merge directions agree. Without
+it, a reorder on one side shifted the anchor the other side's move or addition hung on. Changed outside my folders:
+kernel/Merge.cs and Changes.cs (assigned goal 9); told engine.
