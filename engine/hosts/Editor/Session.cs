@@ -193,7 +193,14 @@ sealed class Session : IDisposable
             if (game != null && game != open && game != followedGame && Project.Scenes.Contains(game))
             {
                 var a = Kernel.Run("open " + Kettle.Shells.Lines.Quote(game), Who.Shell);
-                if (a.Ok) { followedOpen = Kernel.ActiveScene; Log.Info($"the game went to {game}: the editor follows"); }
+                if (a.Ok)
+                {
+                    // the game went there alone: the editor's other open scenes close, as picking a scene does (Menu → Overworld)
+                    foreach (var other in Kernel.Workspace.OpenScenes.ToArray())
+                        if (other != game) Kernel.Run("close " + Kettle.Shells.Lines.Quote(other), Who.Shell);
+                    followedOpen = Kernel.ActiveScene;
+                    Log.Info($"the game went to {game}: the editor follows");
+                }
                 else Log.Warn($"the game went to {game}, which the editor can't open: {a.Text}");
             }
         }

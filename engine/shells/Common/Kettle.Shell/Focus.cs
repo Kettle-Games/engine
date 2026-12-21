@@ -101,7 +101,19 @@ public sealed class Toasts : IDisposable
     public int Count { get { lock (gate) return count; } }
 
     /// <summary>The newest toast's text (checks read it), or null.</summary>
-    public string Latest { get { lock (gate) return count == 0 ? null : ring[(next - 1 + ring.Length) % ring.Length].Text; } }
+    public string Latest
+    {
+        get
+        {
+            lock (gate)
+                for (int i = 0; i < count; i++)
+                {
+                    ref var t = ref ring[(next - 1 - i + ring.Length * 2) % ring.Length];
+                    if (t.Age <= Life) return t.Text;   // not one already gone (a toast whose button was used)
+                }
+            return null;
+        }
+    }
 
     public void Refused(string why) => Add(new Toast { Text = Lines.Short(why.Replace('\n', ' '), 90), Who = Who.Mouse, Refusal = true });
 
@@ -229,7 +241,7 @@ public sealed class Toasts : IDisposable
                     bool over = b.Contains(ui.Input.Pointer);
                     c.RoundFill(b, 8, new Color(1, 1, 1, (over ? 1f : 0.92f) * alpha));
                     c.Text(b.X + 9, ui.TextY(b, TextSize.Small), t.ActionLabel, new Color(0.08f, 0.09f, 0.1f, alpha), TextSize.Small);
-                    if (ui.Clicked(b)) Chosen = t.Action;
+                    if (ui.Clicked(b)) { Chosen = t.Action; t.Age = Life + 1; }   // done: it goes (Keep them kept them)
                 }
                 ui.Over(r);
             }
