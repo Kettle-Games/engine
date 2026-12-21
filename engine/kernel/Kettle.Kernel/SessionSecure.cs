@@ -204,6 +204,10 @@ public sealed class StreamWire : IWire, IRemoteWire, IWireMeter
     readonly int maxLine;
     public string Remote { get; }
 
+    /// <summary>Set whenever any stream wire takes in a line or closes: a server loop waits on it instead of sleeping, so
+    /// an edit is handled the moment it lands (Thread.Sleep(1) can rest 15 ms on Windows: a whole frame).</summary>
+    public static readonly AutoResetEvent Arrived = new(false);
+
     public StreamWire(Socket socket, Stream stream, int maxLine = 256 << 20)
     {
         this.socket = socket; this.stream = stream; this.maxLine = maxLine;
@@ -226,7 +230,7 @@ public sealed class StreamWire : IWire, IRemoteWire, IWireMeter
                 {
                     if (buf[i] != (byte)'\n') continue;
                     line.Write(buf, start, i - start);
-                    if (line.Length > 0) inbox.Enqueue(Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length));
+                    if (line.Length > 0) { inbox.Enqueue(Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length)); Arrived.Set(); }
                     line.SetLength(0);
                     start = i + 1;
                 }
@@ -236,6 +240,7 @@ public sealed class StreamWire : IWire, IRemoteWire, IWireMeter
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException or InvalidOperationException) { }
         open = false;
+        Arrived.Set();
     }
 
     public bool Open => open || !inbox.IsEmpty;
