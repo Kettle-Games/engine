@@ -151,14 +151,14 @@ kept per object ("Save play mode edits"); a script moving something is never mis
     saves, undo, Stop and reopening (`missing-script-write`).
   - An editor that drops out of a shared session and reconnects loses nothing, offline edits and undos included: a
     seeded chaos test cuts links at random points (`live-sessions-chaos`, 0 losses in 200 runs).
+  - One history with no seam: undo, redo, revert and checkpoints reach the first edit after reopening and after a crash;
+    a scene changed outside Kettle (a `git pull`) becomes one undoable step and undo goes on past it
+    (`history-no-seam`).
+  - Checkpoints made automatically: a minute after the last edit, before get latest, switch, merge and restore, and on
+    close, so nobody thinks about commits; named checkpoints stay (`changes-auto`).
 - **Gap:**
-  - One history with no seam: today undo reaches back through the current session (and a crash), and checkpoints
-    reach further. Undo and "show me this object a week ago" should work the same after closing the editor, a
-    restart, a pull from a teammate or on another machine.
-  - Checkpoints made automatically (on idle, on close, before risky commands), so nobody thinks about commits;
-    named checkpoints stay for moments people want to mark.
   - Rewind the world to a time ("ten minutes ago") while keeping later, unrelated edits.
-  - Checks: close and reopen a project several times and still undo the first edit; kill the editor at random points
+  - Checks: kill the editor at random points
     in a long scripted session (sculpting, moving, renaming, joining a session) and lose nothing, on Windows too;
     the log flushed safely to disk for power loss.
   - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
