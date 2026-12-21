@@ -70,10 +70,8 @@ static partial class EditorChecks
 
         // at rest it allocates nothing
         Run(30);
-        AllocProbe.Reset();
-        long bytes = 0;
-        for (int i = 0; i < 120; i++) { AllocProbe.Start(); d.Frame(rest); bytes += AllocProbe.Stop(); }
-        Expect.Equal(0L, bytes, "a frame at rest allocates nothing; " + AllocProbe.Describe());
+        long bytes = SteadyAlloc.Frames(120, () => d.Frame(rest));
+        Expect.Equal(0L, bytes, "a frame at rest allocates nothing; " + SteadyAlloc.Describe());
         shell.Dispose();
         Note.Add($"{shell.Commands.Sent.Count} commands sent: {string.Join(" | ", shell.Commands.Sent)}");
     }

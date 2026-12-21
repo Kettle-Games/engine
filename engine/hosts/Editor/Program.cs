@@ -734,6 +734,9 @@ static class Cli
                     Wheel = Kettle.Platform.Mouse.Wheel,
                     Typed = Kettle.Platform.TextInput.Typed.Length > 0 ? new string(Kettle.Platform.TextInput.Typed) : null,
                     Keys = (Kettle.Shells.ShellKeys)(int)Kettle.Platform.TextInput.Pressed,
+                    // fingers on a touch screen: the first moves the mouse (SDL); a second pinches and pans with it
+                    Fingers = Kettle.Platform.Touch.Count,
+                    Finger2 = Kettle.Platform.Touch.Count > 1 ? Kettle.Platform.Touch.Position(1) * device.PixelDensity / shells.Scale : default,
                 };
                 pointer = p;
                 long at = Interlocked.Read(ref changedAt);

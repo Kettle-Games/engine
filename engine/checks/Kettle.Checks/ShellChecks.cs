@@ -35,10 +35,8 @@ static class ShellChecks
             Expect.That(c.Measure("WWW") > c.Measure("iii"), "widths follow the glyphs");
         }
         for (int i = 0; i < 10; i++) Draw();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) Draw();
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
-        Expect.Equal(0L, bytes, "a steady canvas allocates nothing");
+        long bytes = SteadyAlloc.Frames(200, Draw);
+        Expect.Equal(0L, bytes, "a steady canvas allocates nothing; " + SteadyAlloc.Describe());
         Note.Add(font != null ? $"font {Path.GetFileName(font.Path)}" : "no system font: text skipped");
     }
 

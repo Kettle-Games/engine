@@ -19,7 +19,7 @@ A pinch (`pinch 80 200 by 0 60`), before and after: ![pinch](../../docs/status/e
   `build/captures` and `build/shots` (check `editor-shell-capture`, slow).
 - ~~**Touch.**~~ Fixed in the toolkit: `ShellInput.Fingers` / `Finger2`, and `SceneCamera.Style = Touch` orbits with
   one finger and pinches and pans with two; Director says `Form => ShellForm.Phone`, so `scene-camera` lays it out at
-  390 × 844 and tries touch gestures, not desktop ones. The window reports fingers once the platform does.
+  390 × 844 and tries touch gestures, not desktop ones. In the window, fingers come from `Kettle.Platform.Touch`.
 - ~~**Who, by name.**~~ Fixed: the feed's lines ask `k.Session.MadeBy(entry)` on the frame after a change and show
   the person ("Mira · Oak · position …"); check `shell-director-names`. Asked inside `Feed.Changed` it's still null
   (the session names an entry after applying it); net is told.
