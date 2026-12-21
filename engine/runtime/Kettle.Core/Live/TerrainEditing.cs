@@ -35,4 +35,11 @@ public interface ITerrainEditing : IRuntimeSystem
 
     /// <summary>The file changed in a way strokes don't describe (a paint layer or detail map added): read it again.</summary>
     void Reload(string path);
+
+    /// <summary>The prop kinds scatter strokes can place (the loaded prop fields'; the woods generator picks from them).</summary>
+    IEnumerable<string> PropKinds => [];
+
+    /// <summary>A road mask's red at a terrain-local point (0..1, the distance to the nearest road over the mask's span);
+    /// NaN if it can't be read.</summary>
+    float RoadMaskAt(string terrainPath, string maskPath, float x, float z) => float.NaN;
 }

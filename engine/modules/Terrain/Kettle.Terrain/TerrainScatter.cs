@@ -36,7 +36,11 @@ public sealed partial class TerrainSystem
 
     readonly List<PropField> fields = new();
 
-    /// <summary>The project's prop-field component (from its kettle.project.json); null: scatter strokes place nothing.</summary>
+    /// <summary>Kettle's own prop field (<see cref="Kettle.Render.Props"/>), filled as a game's is.</summary>
+    static readonly ScatterSetting KettleProps = new(nameof(Kettle.Render.Props));
+
+    /// <summary>The project's prop-field component (from its kettle.project.json); null: scatter strokes place only
+    /// into Kettle's own <see cref="Kettle.Render.Props"/>.</summary>
     public ScatterSetting PropFieldType { get; set; }
 
     void SceneLoadedHere(LiveScene s)
@@ -63,10 +67,11 @@ public sealed partial class TerrainSystem
     {
         foreach (var c in e.components)
         {
-            var set = PropFieldType;
-            if (set == null || c is not Behaviour b || b.isDestroyed || Known(b)) continue;
+            if (c is not Behaviour b || b.isDestroyed || Known(b)) continue;
             var t = b.GetType();
-            if (t.Name != set.Type && t.FullName != set.Type) continue;
+            // the game's own prop field, or Kettle's (Props: a game without one of its own)
+            var set = t == typeof(Kettle.Render.Props) ? KettleProps : PropFieldType;
+            if (set == null || t.Name != set.Type && t.FullName != set.Type) continue;
             const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
             if (t.GetField(set.Instances, Any)?.GetValue(b) is not IList list || t.GetField(set.Kinds, Any)?.GetValue(b) is not IList kinds) continue;
             var lt = list.GetType();
@@ -130,6 +135,7 @@ public sealed partial class TerrainSystem
                     foreach (var s in l.Strokes)
                     {
                         if (s.Tool is not (TerrainTool.Scatter or TerrainTool.Erase)) continue;
+                        if (!Takes(f, s)) continue;
                         for (int i = 0; i < s.Dabs.Count; i++) any |= Dab(f, d, corner.Value, s, s.Dabs[i], i, l.Opacity);
                     }
                 }
@@ -137,6 +143,13 @@ public sealed partial class TerrainSystem
             if (any) { f.Rebuild.Invoke(f.Behaviour, null); f.CollidersStale = true; }
             if (f.CollidersStale && runtime.Playing) Colliders(f);
         }
+        // a kind no field has: its field may be one made in the same edit (the woods generator's), in the scene next frame
+        if (only == null)
+            foreach (var (_, d) in loaded)
+                if (d != null)
+                    foreach (var l in d.Layers)
+                        foreach (var s in l.Strokes)
+                            if (l.Visible && s.Tool == TerrainTool.Scatter && !string.IsNullOrEmpty(s.Kind) && !fields.Exists(g => g.Kinds.Contains(s.Kind))) fieldsMissed = true;
     }
 
     /// <summary>One dab of the stroke being drawn, over every prop field (the stroke's end replays them all in order).</summary>
@@ -144,7 +157,52 @@ public sealed partial class TerrainSystem
     {
         if (opacity <= 0 || Corner(d) is not { } corner) return;
         foreach (var f in fields)
-            if (Dab(f, d, corner, s, dab, index, opacity)) { f.Rebuild.Invoke(f.Behaviour, null); f.CollidersStale = true; }
+            if (Takes(f, s) && Dab(f, d, corner, s, dab, index, opacity)) { f.Rebuild.Invoke(f.Behaviour, null); f.CollidersStale = true; }
+    }
+
+    /// <summary>Whether a stroke places into a field: a stroke placing props one by one (radius 0) only into the first
+    /// loaded field with its kind (two fields with the kind would draw each prop twice); others into every field.</summary>
+    bool Takes(PropField f, TerrainStroke s)
+    {
+        if (s.Tool != TerrainTool.Scatter || s.Radius > 0) return true;
+        foreach (var g in fields) if (g.Kinds.Contains(s.Kind)) return g == f;
+        return false;
+    }
+
+    bool fieldsMissed;
+
+    void IRuntimeSystem.FrameStart(float dt)
+    {
+        if (!fieldsMissed) return;
+        fieldsMissed = false;
+        int had = fields.Count;
+        FindNewFields();
+        if (fields.Count != had) Scatter();
+    }
+
+    void IRuntimeSystem.FieldWritten(Behaviour b, string field)
+    {
+        // a field given kinds (the woods generator's, to a Props it had): its names read again, its strokes replayed
+        foreach (var f in fields)
+        {
+            if (f.Behaviour != b) continue;
+            var set = b is Kettle.Render.Props ? KettleProps : PropFieldType;
+            if (field != set.Kinds) return;
+            const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+#pragma warning disable IL2075
+            if (b.GetType().GetField(set.Kinds, Any)?.GetValue(b) is not IList kinds) return;
+            f.Kinds.Clear();
+            foreach (var k in kinds) f.Kinds.Add(k?.GetType().GetField(set.KindName, Any)?.GetValue(k) as string ?? "");
+#pragma warning restore IL2075
+            if (f.KindScale.Length < f.Kinds.Count)
+            {
+                int was = f.KindScale.Length;
+                Array.Resize(ref f.KindScale, f.Kinds.Count);
+                for (int i = was; i < f.KindScale.Length; i++) f.KindScale[i] = 1;
+            }
+            Scatter(f.Scene);
+            return;
+        }
     }
 
     /// <summary>The field's colliders built again (play only, as the field builds them at Awake).</summary>
@@ -217,6 +275,21 @@ public sealed partial class TerrainSystem
             return changed;
         }
         if (only < 0) return false;   // a kind this field hasn't
+        if (s.Radius <= 0)
+        {
+            // one prop at the dab, its size the dab's pressure (times the kind's usual): the woods generator's trees. A
+            // faded layer keeps that share of them.
+            if (dab.X < 0 || dab.Z < 0 || dab.X > d.Size.X || dab.Z > d.Size.Z || U(Hash(seed, 7)) >= Math.Clamp(opacity, 0, 1)) return false;
+            var at = corner + new Vector3(dab.X, d.Height(dab.X, dab.Z), dab.Z);
+            var one = Activator.CreateInstance(f.Position.DeclaringType);
+            f.Kind.SetValue(one, only);
+            f.Position.SetValue(one, t.InverseTransformPoint(at));
+            f.Rotation.SetValue(one, Quaternion.CreateFromAxisAngle(Vector3.UnitY, U(Hash(seed, 4)) * MathF.Tau));
+            f.Scale.SetValue(one, f.KindScale[only] * Math.Max(0.05f, dab.P));
+            f.List.Add(one);
+            f.Changed = true;
+            return true;
+        }
         int n = (int)MathF.Round(s.Density / 100f * MathF.PI * r * r * amount);
         for (int c = 0; c < n; c++)
         {

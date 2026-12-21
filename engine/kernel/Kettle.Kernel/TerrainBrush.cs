@@ -356,6 +356,7 @@ public sealed partial class CommandText
             case "stroke": return EditStroke(s, who);
             case "road": return Road(s, who);
             case "river": return River(s, who);
+            case "woods": return Woods(s, who);
             case "paint-layer": return PaintLayer(s, who);
             case "detail-map": return DetailMap(s, who);
         }

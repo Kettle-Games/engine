@@ -10,9 +10,9 @@ namespace Kettle.Checks;
 /// </summary>
 static class TerrainRoadChecks
 {
-    sealed record Shots(Dictionary<string, Texture2D> Pics, string Output, Dictionary<int, string> Answers);
+    internal sealed record Shots(Dictionary<string, Texture2D> Pics, string Output, Dictionary<int, string> Answers);
 
-    static Shots Run(string root, string dir, List<string> lines)
+    internal static Shots Run(string root, string dir, List<string> lines)
     {
         string script = Path.Combine(dir, "road.kcmd");
         File.WriteAllLines(script, lines);
@@ -25,7 +25,7 @@ static class TerrainRoadChecks
     }
 
     /// <summary>The share of the view's pixels (between the shell's bars) more than 16 apart.</summary>
-    static double Differ(Texture2D a, Texture2D b)
+    internal static double Differ(Texture2D a, Texture2D b)
     {
         var pa = a.GetPixels32(); var pb = b.GetPixels32();
         int y0 = a.height * 120 / 720, y1 = a.height * 640 / 720, differ = 0, all = 0;
@@ -39,7 +39,7 @@ static class TerrainRoadChecks
         return differ / (double)all;
     }
 
-    static void Keep(string dir, string folder, string prefix, params string[] names)
+    internal static void Keep(string dir, string folder, string prefix, params string[] names)
     {
         foreach (var n in names)
             if (File.Exists(Path.Combine(dir, n + ".png"))) File.Copy(Path.Combine(dir, n + ".png"), Paths.Of($"docs/status/{folder}/{prefix}{n}.png"), overwrite: true);
@@ -47,7 +47,7 @@ static class TerrainRoadChecks
 
     /// <summary>Meadow with a 128 m terrain put in (ground.terrain.json: two hills and a dip in a layer "Land", a ground
     /// picture over it once, the flat terrain look) and a water material (water.material.json, "Kettle/Water").</summary>
-    static void MeadowProject(string root, float baseHeight)
+    internal static void MeadowProject(string root, float baseHeight)
     {
         KernelChecks.CopyMeadow(root);
         // a terrain with a ground picture over it once (a road's paint goes on a picture), grass green with a little variation

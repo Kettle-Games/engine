@@ -1160,3 +1160,33 @@ its ribbon, it read as a dry path (the far one hidden by the view). Now:
   in metres), so the water reaches the shallows and the ground's cells meet it only where it's faint.
 - The wet bank is a narrow earthy strip (#7A5A3E, to the bed's flat plus half a cell, hardness 0.7) like Bards' own.
 - An Erase stroke (every kind) clears scattered props off the bed and banks; the grass maps are mown as before.
+
+## Woods generator (goal 11): `terrain woods`
+
+`terrain woods <t> in (x, z) (x, z) (x, z) … | along (x, z) … [width m] [spacing m] [edge m] [trees "kind" …]
+[under "kind" … | under none] [clear m] [slope deg] [avoid "road mask"] [floor #rrggbb | none] [seed n] [in "layer"]`
+(kernel TerrainWoods.cs). One History entry, its own edit layer ("Woods", "Woods 2", …).
+- Trees by dart throwing (Poisson-disc): two trees no closer than the mean of their spacings there; the spacing is
+  `spacing / sqrt(fill)`, fill rising from 0.22 at the edge to 1 over `edge` metres, times slow noise (40 m patches).
+  Species by slow noise per kind (55 m patches); sizes 0.72-0.92 edge to core × 0.85-1.25; turned by a hash.
+- Undergrowth near trees (not on a trunk), more at the edge, about 0.6 of the trees' count.
+- Kept `clear` metres off: road strokes, erase strokes (rivers clear props), grass-mowing detail strokes, paint strokes
+  in "Road…" layers, the scene's River water (points and widths), and with `avoid` a game's road mask (red × 12 m <
+  clear + 4: the road command's span and inside); off slopes steeper than `slope` (35°).
+- Strokes: a forest-floor paint (#4A4A2C, 0.4) and grass grown (each detail map, 0.6) round each tree, within
+  min(0.8 × spacing, 0.9 × clear) so neither reaches a road or river; then a scatter stroke per kind.
+- Scatter strokes with radius 0 are new: each dab places exactly one prop at its point, its pressure the size (× the
+  kind's usual scale), into the first loaded field with the kind (TerrainScatter: Takes). A faded layer keeps that share.
+- Kinds: the game's prop field's (Bards' one ScatterField "Props": oak, birch, pine, spruce, willow; bush, fern,
+  foxglove, logs, mushrooms, …) by name, or prefabs. A game with no prop field (Meadow) gets Kettle's own
+  `Props` (Render module): kinds name prefabs, drawn by GPU instancing from each prefab's Shapes, matrices made again
+  only when the list or the object moves. The woods generator adds a "Woods" object with one (or gives the scene's
+  Props the kinds it lacks). TerrainSystem finds a field made in the same edit next frame (FrameStart, only when a
+  scatter stroke's kind had no field) and re-reads a field's kinds when a command sets them (FieldWritten).
+- Hooks outside render: Core ITerrainEditing gains PropKinds and RoadMaskAt (default bodies); Terrain module
+  (TerrainScatter, TerrainRoadMask).
+- Checks: terrain-woods (no screen, with a renderer for cost: 227 trees + 136 rocks, none closer than 5 m, core 25 vs
+  edge 17 a 1000 m², 3 m+ off road and river, none on the steep hump, 5 instanced draws, 0 B a frame); slow
+  terrain-woods-meadow and bards-terrain-woods (pictures docs/status/{render,bards}/terrain-woods-*.png, 0 B a frame).
+- Cost: on lavapipe 363 Meadow props take ~40 ms a frame at 320×180 (their sphere crowns are ~1k triangles each);
+  Kettle's Props has no LOD or draw distance yet. Bards' own field draws its LODs.

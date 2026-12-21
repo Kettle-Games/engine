@@ -493,6 +493,7 @@ public static class RenderModule
         types.Register<MeshFilter>();
         types.Register<MeshRenderer>();
         types.Register<River>();
+        types.Register<Props>();
         types.Register<LineRenderer>();
         types.Register<TrailRenderer>();
         types.Register<ParticleSystem>();

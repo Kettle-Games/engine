@@ -69,6 +69,13 @@ public sealed partial class SceneRenderer
         DrawMeshInstancedAt(MeshIndex(mesh), subMesh, worlds, tints, color, emissive, metallic, roughness, castShadows, twoSided);
     }
 
+    /// <summary>A built-in or model mesh's index by its name (cube, cone, …); -1 if there's none.</summary>
+    internal int MeshNamed(string name) => name != null && meshByName.TryGetValue(name, out int i) ? i : -1;
+
+    /// <summary>Copies of a mesh already on the GPU (<see cref="MeshNamed"/>), its first sub-mesh (<see cref="Props"/>).</summary>
+    internal void DrawInstancedAt(int index, ReadOnlySpan<Matrix4x4> worlds, Color color, Color emissive, float metallic, float roughness, bool castShadows)
+        => DrawMeshInstancedAt(index, 0, worlds, default, color, emissive, metallic, roughness, castShadows, false);
+
     /// <summary><see cref="DrawMeshInstanced"/> for a mesh already on the GPU (a model's).</summary>
     void DrawMeshInstancedAt(int index, int subMesh, ReadOnlySpan<Matrix4x4> worlds, ReadOnlySpan<Vector4> tints,
         Color color, Color emissive, float metallic, float roughness, bool castShadows, bool twoSided)

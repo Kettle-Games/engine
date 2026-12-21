@@ -24,6 +24,18 @@ public sealed partial class TerrainSystem
         return masks[(d, path)] = new RoadMask(d, t, path);
     }
 
+    /// <summary>A road mask's red at a terrain-local point (0..1: how far from the nearest road's edge, over the mask's
+    /// span; see the class), as its roads are drawn now; NaN where the terrain isn't loaded or the mask can't be read.
+    /// The woods generator keeps its trees off a game's roads with it.</summary>
+    public float RoadMaskAt(string terrainPath, string maskPath, float x, float z)
+    {
+        if (Loaded(terrainPath, out _) is not { } d || MaskOf(d, maskPath) is not { } m) return float.NaN;
+        int w = m.Map.width, h = m.Map.height;
+        if (w < 2 || h < 2 || d.Size.X <= 0 || d.Size.Z <= 0) return float.NaN;
+        int px = Math.Clamp((int)MathF.Round(x / d.Size.X * (w - 1)), 0, w - 1), pz = Math.Clamp((int)MathF.Round(z / d.Size.Z * (h - 1)), 0, h - 1);
+        return m.Map.Pixels[(pz * w + px) * 4] / 255f;
+    }
+
     /// <summary>Every road mask of the terrain painted again from its strokes (one the strokes no longer name, put back).</summary>
     void RedoMasks(TerrainData d, bool changed)
     {
