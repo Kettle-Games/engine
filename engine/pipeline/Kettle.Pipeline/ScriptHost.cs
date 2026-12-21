@@ -63,7 +63,9 @@ public sealed class ScriptHost : IDisposable
     /// Returns null and keeps the old code when they don't compile (see <see cref="Errors"/>).</summary>
     public SwapReport Reload(Runtime runtime)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var r = Compile();
+        double compiled = clock.Elapsed.TotalMilliseconds;
         if (!r.Ok)
         {
             Log.Warn($"{name}: compile errors, the running code stays:\n  " + string.Join("\n  ", r.Errors));
@@ -74,7 +76,7 @@ public sealed class ScriptHost : IDisposable
         (context, Assembly) = Make(r);
         var report = runtime.HotSwap(old, Assembly);
         Previous = Unload(oldContext);
-        Log.Info($"{name}: generation {Generation} — {report}");
+        Log.Info(FormattableString.Invariant($"{name}: generation {Generation} — compiled in {compiled:0} ms, swapped in {clock.Elapsed.TotalMilliseconds - compiled:0} ms — {report}"));
         return report;
     }
 

@@ -603,9 +603,19 @@ static class Cli
         return to;
     }
 
+    static readonly DateTime Started = StartTime();
+    static DateTime StartTime() { using var self = System.Diagnostics.Process.GetCurrentProcess(); return self.StartTime; }
+    /// <summary>Milliseconds since the process started (the runtime's own start included).</summary>
+    static double SinceStart() => (DateTime.Now - Started).TotalMilliseconds;
+
     static int Open(string[] args, bool headless, string script, string project, string copy)
     {
+        var steps = new System.Text.StringBuilder();
+        double stepAt = SinceStart();
+        steps.Append(FormattableString.Invariant($"runtime start {stepAt:0}"));
+        void Step(string what) { double now = SinceStart(); steps.Append(FormattableString.Invariant($", {what} {now - stepAt:0}")); stepAt = now; }
         using var session = Session.Open(copy ?? project, deterministic: headless);
+        Step("project and scripts");
         string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(project, script));
         if (scriptPath != null && !File.Exists(scriptPath)) scriptPath = Path.GetFullPath(script);
         // the game's sound is kept only for a script that writes it out (kept, it grows for as long as the game runs)
@@ -615,6 +625,7 @@ static class Cli
         string output = Arg(args, "--out") ?? Path.Combine(project, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
         var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
         if (!args.Contains("--no-render")) { session.OpenRenderer(headless, w, h); session.KeepReplay(); }   // KeepReplay: `capture clip`
+        Step("renderer");
         // the editor in a window without a script opens stopped (Play, Ctrl P, runs the scene from its base); a script
         // or a headless run keeps the game running from the start, as scripts written before the fifth round expect
         if (script == null && !headless) session.Live.HoldAtStart();
@@ -641,8 +652,18 @@ static class Cli
             : settings.Panels ?? (script == null && !headless ? Kettle.Shells.PanelMode.Focus : Kettle.Shells.PanelMode.All);
         shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
         var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);
+        Step("shells");
         var idle = new Kettle.Shells.ShellInput { Pointer = new(-1, -1) };
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        bool opened = false;
+        // goal 1's "editor open": from the process starting to the first frame drawn (the check editor-loop reads it)
+        void Opened()
+        {
+            if (opened) return;
+            opened = true;
+            Step("first frame");
+            Log.Info(FormattableString.Invariant($"editor: first frame {SinceStart():0} ms after the process started ({steps} ms)"));
+        }
 
         if (headless)
         {
@@ -655,6 +676,8 @@ static class Cli
                     session.Runtime.Tick(0);
                     shells.Frame(idle);
                     if (session.Capture != null) session.RenderFrame();
+                    else if (!opened && session.Renderer != null) session.RenderFrame();   // the first frame is drawn, as in a window
+                    Opened();
                     if (++themeFrames % 30 == 0) shells.WatchTheme();   // a theme file edited live (a script's `write`, an agent)
                 }
         }
@@ -734,6 +757,7 @@ static class Cli
                 }
                 if (Keyboard.Pressed(Keyboard.Key.F8) && session.Capture != null) { session.Capture.Mark("mark"); Log.Info($"mark at frame {session.Capture.Rendered}"); }
                 session.RenderFrame();
+                Opened();
             }
         }
 
