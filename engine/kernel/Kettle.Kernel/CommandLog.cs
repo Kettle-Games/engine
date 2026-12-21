@@ -45,7 +45,7 @@ public sealed class CommandLog : IDisposable
 
         }
         writer.WriteLine(Value.Object(("who", Value.Of(who.ToString().ToLowerInvariant())), ("label", Value.Of(label)), ("cmd", applied.ToValue())).ToJson());
-        Durable.Soon(Path);   // on the disk itself within a tenth of a second (a power cut, not just a kill)
+        Durable.Soon(Path);   // on the disk itself once edits pause, within a second (a power cut, not just a kill)
     }
 
     internal static bool EndsWithNewline(string path)

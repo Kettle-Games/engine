@@ -16,7 +16,7 @@ namespace Kettle.Kernel;
 /// already written starts again from its copy as last saved, under those same edits.</item>
 /// <item>A file command copies the files it will change first (a <c>doing</c> line); an editor killed before the
 /// command's entry has its files put back on the next open.</item>
-/// <item>Each line reaches the disk itself within a tenth of a second (<see cref="Durable"/>).</item>
+/// <item>Each line reaches the disk itself once edits pause, within a second (<see cref="Durable"/>).</item>
 /// <item>A scene whose file changed outside Kettle since that save (a <c>git pull</c>, another program) gets one
 /// undoable entry from its saved copy to the file as it is, so the seam is a step like any other.</item>
 /// </list>

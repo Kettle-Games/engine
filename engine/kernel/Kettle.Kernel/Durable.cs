@@ -7,9 +7,11 @@ namespace Kettle.Kernel;
 /// system's cache: a killed editor loses nothing either way (the cache survives the process), a power cut loses what
 /// the cache held. The policy, <c>KETTLE_FSYNC</c>:
 /// <list type="bullet">
-/// <item><c>batched</c> (the default): a background thread flushes each written file to the disk within
-/// <see cref="WindowMs"/> of its first unflushed line, one flush for however many lines came meanwhile. The edit itself
-/// never waits for the disk; a power cut loses at most the last tenth of a second.</item>
+/// <item><c>batched</c> (the default): a background thread flushes the written files to the disk once lines stop
+/// coming for <see cref="QuietMs"/>, and at the latest <see cref="WindowMs"/> after the first unflushed one: one flush
+/// for however many lines came meanwhile. The edit itself never waits for the disk, and a burst of edits (typing, an
+/// agent) isn't slowed by flushes landing in it (on Windows a flush holds up appends to the same file until the disk
+/// answers). A power cut loses at most the last second.</item>
 /// <item><c>every</c>: each line is flushed to the disk before the edit returns (the cost: see the fsync-cost check).</item>
 /// <item><c>off</c>: left to the operating system (a power cut can lose its last seconds).</item>
 /// </list>
@@ -26,7 +28,9 @@ public static class Durable
         _ => Mode.Batched,
     };
 
-    public const int WindowMs = 100;
+    /// <summary>The longest a written line waits for the disk (ms), and how long the lines must have stopped coming.</summary>
+    public const int WindowMs = 1000, QuietMs = 30;
+    static long lastLine, firstLine;
 
     static readonly object gate = new();
     static readonly HashSet<string> pending = new(), working = new();
@@ -47,8 +51,11 @@ public static class Durable
             case Mode.Off: return;
             case Mode.Every: Now(path); return;
         }
+        long now = Environment.TickCount64;
         lock (gate)
         {
+            if (pending.Count == 0) firstLine = now;
+            lastLine = now;
             pending.Add(path);   // the same path string each time: no allocation once it's in
             if (thread == null)
             {
@@ -94,7 +101,14 @@ public static class Durable
         while (true)
         {
             wake.WaitOne();
-            Thread.Sleep(WindowMs);   // the lines of this tenth of a second go together
+            // wait for the lines to stop (a burst goes together, unhindered), or for the longest wait to run out
+            while (true)
+            {
+                long now = Environment.TickCount64, last, first;
+                lock (gate) { last = lastLine; first = firstLine; if (pending.Count == 0) break; }
+                if (now - last >= QuietMs || now - first >= WindowMs) break;
+                Thread.Sleep((int)Math.Max(1, Math.Min(QuietMs - (now - last), WindowMs - (now - first))));
+            }
             lock (gate)
             {
                 foreach (var p in pending) working.Add(p);

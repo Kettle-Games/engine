@@ -1252,7 +1252,10 @@ First runs: data always matched, but the undo stack didn't. Recovery replayed `s
 - Saves: `saving` (with hashes, flushed) → atomic, fsynced scene writes → `saved` → log cleared. A scene whose file
   matches a pending `saving` hash was half-saved: it restarts from the last saved copy (copies are kept by content
   hash), and the tail replays on it. Any other mismatch is an outside change (a seam step, as before).
-- `Durable`: a background thread fsyncs the log and history within 100 ms of a write; `KETTLE_FSYNC=every|off`. The
+- `Durable`: a background thread fsyncs the log and history once lines stop for 30 ms (at most 1 s after the first);
+  `KETTLE_FSYNC=every|off`. It first flushed on a fixed 100 ms timer. On the Windows runner, `agent-latency` (four
+  kernels in one process, eight files per edit) then went from 3.1 ms to 8–9 ms at the 95th percentile, because
+  FlushFileBuffers holds up appends to the file. Flushing in the quiet gaps keeps bursts clear. The
   `fsync-cost` check measures it: Linux, overlay tmp: off 0.05 ms, batched 0.05 ms, every 0.34 ms an edit.
 - Not covered: a directory entry's fsync after creating `session.log`/`history.jsonl` (.NET has no portable call).
   The first lines of a brand-new file can still be lost to a power cut, not to a kill.
