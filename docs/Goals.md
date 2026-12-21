@@ -79,7 +79,7 @@ glass, fonts, layout) as data.
   - Two shells over one kernel, Level (top-down, simple) and Studio (Unity-familiar), with a check that both edit
     the same game and that switching changes nothing.
   - The shell contract (`docs/Shells.md`) and a check that fails if a shell reaches past the kernel
-    (`shell-contract`); today's exceptions are listed with reasons and the list can only shrink.
+    (`shell-contract`); every shell now keeps it with no exceptions (Studio's last 34 removed, 21 Dec).
   - A template shell (`shells/Template`, about 150 lines, 0 B a frame) an agent copies to start a new one.
   - Skins: themes are files by name, editable live by a user or an agent, in every host (`editor-skins`).
   - The proof: a fresh agent, using only `docs/Shells.md` and the template, built `shells/Director` (a phone shell:
@@ -88,8 +88,8 @@ glass, fonts, layout) as data.
 - **Gap:**
   - What the proof found is fixed: a shell is one folder (found automatically), declares its form (desktop or touch,
     and its size), gets multi-touch (pinch, two-finger pan), can record clips and take shots, and its feed names
-    people. Left: finger events from the platform layer in a real window (engine).
-  - Studio's remaining exceptions to the contract (34), removed as the kernel gains what they need.
+    people. Finger events come from the platform layer (engine's Touch).
+  - Nothing known left; the next test is a second shell built by an agent for a new job.
 
 ## 4. Easy video and audio capture for social media
 
