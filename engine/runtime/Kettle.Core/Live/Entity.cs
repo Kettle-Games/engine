@@ -13,6 +13,11 @@ public sealed class Entity : Object
     internal override bool gone => destroyed;
     /// <summary>Made by a script, not built from saved data (never saved).</summary>
     public bool spawned { get; internal set; }
+    /// <summary>When a script made it: play time in seconds (<c>Time.time</c> then).</summary>
+    public double spawnedAt { get; internal set; }
+    /// <summary>The script whose code made it (its object is <c>spawnedBy.entity</c>), or null when no script's code was
+    /// running (the editor, the network module, physics callbacks).</summary>
+    public Behaviour spawnedBy { get; internal set; }
 
     internal Entity(ObjectId id, string name) { this.id = id; this.name = name; }
 

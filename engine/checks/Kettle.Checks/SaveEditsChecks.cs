@@ -108,6 +108,12 @@ static class SaveEditsChecks
         Expect.That(walker != null && !walker.Id.IsNone && o.GetComponent("Transform") != null, "with its Transform and Walker, each with an id");
         Expect.Equal("5", walker.Get("speed")?.ToJson(), "the Walker's speed, as the game set it");
         Expect.That(walker.Get("fieldChanges") == null, "live-only fields aren't authorable");
+        Expect.That(live.LiveObjectSpawnedAt == spark.spawnedAt && spark.spawnedAt > 0 && spark.spawnedAt <= r.PlaySeconds, $"spawned at {spark.spawnedAt:0.###} s of play");
+        Expect.That(live.LiveObjectSpawnedBy is Spawner { entity.name: "Camera" }, "by the Camera's Spawner: " + live.LiveObjectSpawnedBy);
+        var camera = live.LiveObject(k.Scene.FindPath("Camera").Id);
+        Expect.That(camera != null && live.LiveObjectSpawnedAt == -1 && live.LiveObjectSpawnedBy == null, "a scene object: not spawned");
+        o = live.LiveObject(spark.id);
+        walker = o.GetComponent("Walker");
 
         // every frame, nothing new: the record is kept; the game moving on reads it again only every quarter second
         int version = live.LiveObjectVersion;
