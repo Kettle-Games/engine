@@ -551,3 +551,14 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   only their saved fields, each marked as set.
 - Cards start open for Transform and for components with at most two saved fields; the rest start folded to their
   summary. Fold state is per component, for the session only (not saved per workspace yet).
+
+## Asset IDs: one index or per-file IDs (decided 2026-12-21: keep the index)
+
+From the Godot source study (`docs/research/godot/README.md`). Godot keeps IDs in each file plus `.uid` / `.import`
+sidecars, so the question was whether to move off `kettle.assets.json`. The user left the call to the session, which
+chose to keep the index:
+- The `kettle` merge driver already merges it by entry.
+- One file loads far faster than thousands of sidecars, and folders stay clean.
+
+The gap it fixed instead: files moved or renamed outside the editor now keep their IDs, paired by content through a
+local fingerprint cache, then by a unique name. Ambiguous cases get new IDs. Check: `files-moved-outside`.

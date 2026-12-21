@@ -107,19 +107,175 @@ public sealed class FileIndex
                 byPath[e.Path] = e; byId[e.Id] = e;
             }
         }
-        var added = new List<string>();
-        var onDisk = new HashSet<string>();
+        var onDisk = new List<string>();
         foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
         {
             string rel = System.IO.Path.GetRelativePath(root, f).Replace('\\', '/');
-            if (Ignored(rel)) continue;
-            onDisk.Add(rel);
-            if (!byPath.ContainsKey(rel)) { Add(rel, ObjectId.New()); added.Add(rel); }
+            if (!Ignored(rel)) onDisk.Add(rel);
         }
-        var removed = byPath.Keys.Where(p => !onDisk.Contains(p)).ToList();
+        var onDiskSet = new HashSet<string>(onDisk, StringComparer.Ordinal);
+        var added = onDisk.Where(p => !byPath.ContainsKey(p)).ToList();
+        var removed = byPath.Keys.Where(p => !onDiskSet.Contains(p)).ToList();
+
+        // A file moved or renamed outside the editor (git, the file manager, an agent) keeps its ID, so references to
+        // it survive: first by content (the local fingerprint cache remembers what each path held), then by name.
+        var prints = Prints.Load(root);
+        Moved.Clear();
+        if (added.Count > 0 && removed.Count > 0)
+        {
+            foreach (var (from, to) in MatchMoves(removed, added, prints))
+            {
+                Move(from, to);
+                Moved.Add((from, to));
+                removed.Remove(from); added.Remove(to);
+            }
+        }
+        foreach (var p in added) Add(p, ObjectId.New());
         foreach (var p in removed) Remove(p);
-        Dirty |= added.Count > 0 || removed.Count > 0;
+        prints.Refresh(onDisk);
+        Dirty |= added.Count > 0 || removed.Count > 0 || Moved.Count > 0;
         return (added, removed);
+    }
+
+    /// <summary>Files <see cref="Load"/> found moved or renamed outside the editor (old path, new path); their IDs were
+    /// kept.</summary>
+    public readonly List<(string From, string To)> Moved = new();
+
+    /// <summary>Pairs files that went with files that appeared. Same content (size and fingerprint, from the cache of
+    /// what each path last held) wins; a file with no cached fingerprint pairs with one of the same name and type when
+    /// that name is unique among both the gone and the new files. Anything ambiguous stays unpaired: a new ID is
+    /// safer than the wrong one.</summary>
+    static List<(string From, string To)> MatchMoves(List<string> gone, List<string> appeared, Prints prints)
+    {
+        var pairs = new List<(string, string)>();
+        var freeGone = new List<string>(gone);
+        var freeNew = new List<string>(appeared);
+
+        var newByPrint = new Dictionary<(long, string), List<string>>();
+        var sizes = new HashSet<long>();
+        foreach (var g in freeGone) if (prints.Cached(g) is { } c) sizes.Add(c.Size);
+        foreach (var a in freeNew)
+        {
+            var p = prints.Compute(a, sizes);
+            if (p == null) continue;
+            if (!newByPrint.TryGetValue((p.Size, p.Hash), out var l)) newByPrint[(p.Size, p.Hash)] = l = new List<string>();
+            l.Add(a);
+        }
+        var goneByPrint = freeGone.Where(g => prints.Cached(g) != null).GroupBy(g => (prints.Cached(g).Size, prints.Cached(g).Hash)).ToDictionary(x => x.Key, x => x.ToList());
+        foreach (var (key, gs) in goneByPrint)
+        {
+            if (!newByPrint.TryGetValue(key, out var ns)) continue;
+            if (gs.Count == 1 && ns.Count == 1) { pairs.Add((gs[0], ns[0])); freeGone.Remove(gs[0]); freeNew.Remove(ns[0]); continue; }
+            // identical copies moved together: pair those that kept their file name, if that's unambiguous
+            foreach (var g in gs.ToList())
+            {
+                var same = ns.Where(n => System.IO.Path.GetFileName(n) == System.IO.Path.GetFileName(g)).ToList();
+                if (same.Count == 1 && gs.Count(x => System.IO.Path.GetFileName(x) == System.IO.Path.GetFileName(g)) == 1)
+                { pairs.Add((g, same[0])); freeGone.Remove(g); freeNew.Remove(same[0]); ns.Remove(same[0]); }
+            }
+        }
+
+        // no fingerprint (a fresh clone, or the content changed in the same step): a unique file name moved folders
+        static string Name(string p) => System.IO.Path.GetFileName(p);
+        foreach (var g in freeGone.ToList())
+        {
+            if (freeGone.Count(x => Name(x) == Name(g)) != 1) continue;
+            var cands = freeNew.Where(n => Name(n) == Name(g) && TypeOf(n) == TypeOf(g)).ToList();
+            if (cands.Count != 1) continue;
+            pairs.Add((g, cands[0])); freeGone.Remove(g); freeNew.Remove(cands[0]);
+        }
+        return pairs;
+    }
+
+    /// <summary>The local cache of what each project file held (<c>.kettle/cache/files.json</c>, never committed): size,
+    /// modified time and a fingerprint of the first and last 16 KB. Only fingerprints of files whose size or time changed
+    /// are recomputed.</summary>
+    sealed class Prints
+    {
+        public sealed record Print(long Size, long Time, string Hash);
+        const int Sample = 16 * 1024;
+        readonly string root, file;
+        readonly Dictionary<string, Print> cached = new(StringComparer.Ordinal);
+        readonly Dictionary<string, Print> fresh = new(StringComparer.Ordinal);
+
+        Prints(string root)
+        {
+            this.root = root;
+            file = System.IO.Path.Combine(root, ".kettle", "cache", "files.json");
+        }
+
+        public static Prints Load(string root)
+        {
+            var p = new Prints(root);
+            try
+            {
+                if (File.Exists(p.file))
+                    foreach (var m in Value.ParseJson(File.ReadAllText(p.file)).Get("files").Members)
+                        p.cached[m.Key] = new Print((long)m.Value.Get("size").AsNumber, (long)m.Value.Get("time").AsNumber, m.Value.Get("hash").AsString);
+            }
+            catch (Exception e) when (e is FormatException or InvalidOperationException or IOException or NullReferenceException or JsonException)
+            {
+                p.cached.Clear();   // a cache: rebuilt below
+            }
+            return p;
+        }
+
+        public Print Cached(string path) => cached.TryGetValue(path, out var c) ? c : null;
+
+        /// <summary>The file's print now, reusing the cached one when size and time match. With <paramref name="onlySizes"/>
+        /// a file of another size isn't read (it can't match anything).</summary>
+        public Print Compute(string path, HashSet<long> onlySizes = null)
+        {
+            if (fresh.TryGetValue(path, out var f)) return f;
+            var info = new FileInfo(System.IO.Path.Combine(root, path));
+            if (!info.Exists) return null;
+            long size = info.Length, time = info.LastWriteTimeUtc.Ticks;
+            if (cached.TryGetValue(path, out var c) && c.Size == size && c.Time == time) return fresh[path] = c;
+            if (onlySizes != null && !onlySizes.Contains(size)) return null;
+            return fresh[path] = new Print(size, time, Hash(info.FullName, size));
+        }
+
+        static string Hash(string abs, long size)
+        {
+            using var s = new FileStream(abs, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var buf = new byte[(int)Math.Min(size, 2L * Sample)];
+            int head = (int)Math.Min(size, Sample);
+            s.ReadExactly(buf, 0, head);
+            if (size > Sample)
+            {
+                int tail = (int)Math.Min(size - Sample, Sample);
+                s.Seek(size - tail, SeekOrigin.Begin);
+                s.ReadExactly(buf, head, tail);
+            }
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(buf), 0, 16);
+        }
+
+        /// <summary>Records every file on disk now and writes the cache. A failure to write only costs a later match.</summary>
+        public void Refresh(List<string> onDisk)
+        {
+            bool changed = cached.Count != onDisk.Count;
+            var sb = new StringBuilder("{\"kettle\": \"file-prints\", \"files\": {\n");
+            int i = 0;
+            foreach (var path in onDisk.OrderBy(x => x, StringComparer.Ordinal))
+            {
+                var p = Compute(path);
+                if (p == null) continue;
+                if (!cached.TryGetValue(path, out var c) || c != p) changed = true;
+                if (i++ > 0) sb.Append(",\n");
+                Value.WriteString(sb, path);
+                sb.Append(": {\"size\": ").Append(p.Size).Append(", \"time\": ").Append(p.Time).Append(", \"hash\": \"").Append(p.Hash).Append("\"}");
+            }
+            sb.Append("\n}}\n");
+            if (!changed) return;
+            try
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+                File.WriteAllText(file + ".tmp", sb.ToString());
+                File.Move(file + ".tmp", file, overwrite: true);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     public void Save()
