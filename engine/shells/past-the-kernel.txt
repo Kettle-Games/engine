@@ -33,20 +33,17 @@ Kettle.Shell.dll   System.IO.File::WriteAllText
 Kettle.Shell.dll   System.IO.Directory::CreateDirectory
 
 # -- Studio ---------------------------------------------------------------------------------------------------------
-# The Now view: while the game runs, the hierarchy, inspector and console show the running game's own objects and
-# values every frame (spawned objects, live fields, cameras to look through). The kernel's live reads are command
-# text (`now …`), too slow and allocating per frame. To do: a typed, read-only live query on LiveBridge.
+# The Now view: the inspector's live values, the handles' place and the camera list read LiveBridge by id (LiveRead.cs).
+# Still direct: the hierarchy's spawned rows (Entity: path, name, active, children), a spawned object's drawn box
+# (its children's renderers), the cards' field list (FieldBinding: hidden, tooltip, range) and the Keep copy.
 Kettle.Shell.Studio.dll   Kettle.LiveScene
 Kettle.Shell.Studio.dll   Kettle.Entity
 Kettle.Shell.Studio.dll   Kettle.Object
 Kettle.Shell.Studio.dll   Kettle.Behaviour
-Kettle.Shell.Studio.dll   Kettle.Transform
-Kettle.Shell.Studio.dll   Kettle.DataComponent
 Kettle.Shell.Studio.dll   Kettle.FieldBinding
 Kettle.Shell.Studio.dll   Kettle.ObjectData::set_Active      # on a copy it makes of a live object (Keep as prefab)
 Kettle.Shell.Studio.dll   Kettle.ComponentData::Set          # the same copy's live values
-# The running game's renderers and cameras: a renderer's own box (oriented, from its local bounds, also without a
-# renderer in checks) to frame and pick, and the cameras the game spawned for the camera menu. Drawing and looking
-# through go through the renderer's overlay (LookOf, DrawInView, TryCameraView).
+# The running game's renderers: a renderer's own box (oriented, from its local bounds, also without a renderer in
+# checks) to frame and pick. Drawing and looking through go through the renderer's overlay (LookOf, DrawInView,
+# TryCameraView).
 Kettle.Shell.Studio.dll   Kettle.Render.Renderer
-Kettle.Shell.Studio.dll   Kettle.Render.Camera
