@@ -39,6 +39,9 @@ public sealed partial class CommandText
                   changes branch|switch|merge <name> · changes branches · changes history <obj>[.<Type>[.<field>]]|<file>
                   changes restore <obj>|<file> from <checkpoint> · changes conflicts · changes resolve <obj>[.<Type>[.<field>]] ours|theirs
                   changes setup (merge driver, .gitattributes)
+        terrain:  terrain <tool> <terrain> at|along (x, z) … [radius m] [strength s] [in "Layer"] · terrain layers <terrain>
+                  terrain layer <terrain> "Name" add|hide|show|opacity n|rename "New"|move n|delete
+                  terrain stroke <terrain> "Layer" n delete|to "Layer" [n]|strength s|radius m · terrain road <terrain> along (x, z) … [width m]
         view:     shot <name.png> · capture start [<name>] · capture stop · capture mark <label>   (into build/shots, build/captures)
                   capture clip [seconds] [no-ui] [mp4] [as <name>] · capture social vertical|square|wide [seconds] [no-ui] [mp4] [as <name>]   (into build/clips)
         other:    save · expect <query> == <value> (~= within 0.001) · help
