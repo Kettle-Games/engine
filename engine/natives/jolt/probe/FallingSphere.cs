@@ -11,7 +11,8 @@ public static class FallingSphere
 {
     public static int Run(Action<string> print)
     {
-        print($"jolt-probe on {System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}");
+        string runtime = Type.GetType("Mono.RuntimeStructs") != null ? "Mono" : System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT";
+        print($"jolt-probe on {System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier} ({runtime})");
         if (!JoltPhysicsSharp.Foundation.Init(false)) { print("Foundation.Init failed"); return 1; }
 
         var broad = new BroadPhaseLayerInterfaceTable(2, 2);

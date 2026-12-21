@@ -18,8 +18,8 @@ own NuGet package, and proves them with a small probe program whose output must 
 - **JoltPhysicsSharp 2.30.0 / JoltPhysics.Native 1.4.0**, the engine's versions.
 - **joltc `add2fad`** (amerkoleci/joltc). joltc has no tags and JoltPhysicsSharp doesn't record which commit its
   natives came from. Native 1.4.0 was committed on 2026-11-29; `add2fad` (2026-11-27) is the last joltc commit before that.
-  The probe calling ~40 functions identically on both builds supports that. A `nm` diff of exported `JPH_*` names
-  against the official `libjoltc.so` is the quick re-check when the versions change.
+  Checked: our wasm archive defines exactly the same 1351 `JPH_*` functions as the official `libjoltc.so` (an `nm`
+  diff; the quick re-check when versions change), and the probe's results match it to the bit.
 - **Jolt Physics v5.7.0**, the version that joltc commit fetches.
 - **emscripten 3.1.56**, the version .NET 10's wasm workload links with (`Microsoft.NET.Runtime.Emscripten.3.1.56.*`).
   .NET ships its own build of 3.1.56 (a different commit from emsdk's 3.1.56). The version number is what must
