@@ -1024,3 +1024,31 @@ by id; 0 B a frame).
   - `terrain-road-meadow` (slow): 9.7 % of the view; hidden 0.15 %.
   - `bards-terrain-road` (slow, Overworld): 5.0 %; hidden 0.3 %.
   - Pictures: docs/status/render/terrain-road-meadow-*.png, docs/status/bards/terrain-road-*.png.
+
+### Roads in the game's own look (21 Dec, goal 11 continued)
+- New terrain tool `Road`: a road drawn into a game's road mask, the picture its terrain shader draws road surfaces
+  from.
+  - Bards' "Road Mask" is a distance field: red is the distance to a road's edge, green and blue its stone and
+    cobbles.
+  - The stroke's dabs are the centre line; its radius is half the width.
+  - `Target` is the metres inside the edge that red 0 means, `Step` the metres red 0..1 spans, and `Kind` the mask's
+    path.
+  - Red takes the nearer of the mask's distance and the road's. Where this road is the nearest, its style is plain
+    (green and blue 0).
+  - Texel k sits at k / (side − 1) across the terrain, rows up, as the shader reads it.
+  - The mask as loaded is kept, so hiding, undoing or deleting a road redraws every road from it. A layer below half
+    opacity draws no road. Code: `modules/Terrain/TerrainRoadMask.cs`.
+- `terrain road … mask "picture" [inside m] [span m]` adds that stroke (defaults 4 and 12).
+- The road also mows a terrain's grass: a detail stroke at density 0 for each of its detail maps.
+- On the Overworld, `mask "Assets/World/Generated/Road Mask.png"` plus the terrain's Grass map gives a road the game
+  draws like its own: rutted dirt, pebbles, a wandering edge, no grass on it. Picture:
+  docs/status/bards/terrain-road-close.png.
+- Checks:
+  - `terrain-road-mask`: red 42 at the middle, 85 at the edge, 170 4 m out; a crossing keeps the nearer; hidden and
+    undone, the mask is as loaded.
+  - `bards-terrain-road` now names the mask and the grass map.
+- `terrain-road-meadow`'s hills are now in the test terrain's file. When the script made them with editor commands,
+  Studio drew a dark ellipse over the dip in the "before" shot. It wasn't in the heights, and reloading the layer
+  didn't clear it; it went once the road was added. The cause isn't known yet; I told the editor lane.
+- `Renderer` implements Core's `ILocalBounds` (`TryLocalBounds`: its `localBounds`, false while there is nothing to
+  draw).

@@ -52,6 +52,14 @@ static class TerrainRoadChecks
         KernelChecks.CopyMeadow(root);
         // a terrain with a ground picture over it once (a road's paint goes on a picture), grass green with a little variation
         var ground = new TerrainData { Resolution = 129, Size = new Vector3(128, 32, 128), BaseHeight = 0 };
+        // rough ground, in the file already (a layer "Land"): two hills and a dip the road crosses
+        TerrainStroke Brush(TerrainTool tool, float x, float z, float radius, float strength)
+        {
+            var b = new TerrainStroke { Tool = tool, Radius = radius, Strength = strength, Hardness = 0 };
+            b.Dabs.Add(new TerrainDab { X = x + 64, Z = z + 64, P = 1 });
+            return b;
+        }
+        ground.Layers.Add(new TerrainEditLayer { Name = "Land", Strokes = { Brush(TerrainTool.Raise, -18, 6, 22, 5), Brush(TerrainTool.Raise, 22, -14, 18, 3.5f), Brush(TerrainTool.Lower, 4, -2, 9, 1.5f) } });
         ground.Paint.Add(new TerrainPaint { Name = "Ground", Diffuse = "ground.png", TileSize = new Vector2(128, 128) });
         ground.Save(Path.Combine(root, "ground.terrain.json"));
         var px = new byte[512 * 512 * 4];
@@ -74,9 +82,6 @@ static class TerrainRoadChecks
         // Meadow's flat ground makes way for a terrain with hills (a layer of its own)
         L("active World/Ground off");
         L("create Hills with Transform localPosition=(-64, 0, -64) Terrain data=\"ground.terrain.json\" material=\"ground.material.json\"");
-        L("terrain raise Hills at (-18, 6) radius 22 strength 5 falloff 1 in \"Land\"");
-        L("terrain raise Hills at (22, -14) radius 18 strength 3.5 falloff 1 in \"Land\"");
-        L("terrain lower Hills at (4, -2) radius 9 strength 1.5 falloff 1 in \"Land\"");
         L("look at -2 2 -2 52 35 38"); L("frames 20"); L("shot before.png");
         P("road", "terrain road Hills along (-50, 30) (-20, 6) (4, -2) (24, -16) (52, -40) width 4");
         L("frames 20"); L("shot after.png");
@@ -84,13 +89,11 @@ static class TerrainRoadChecks
         P("show", "terrain layer Hills \"Road\" show"); L("frames 2");
         L("look at -20 6 6 26 20 30"); L("frames 20"); L("shot close.png");
         P("layers", "terrain layers Hills");
-        for (int i = 0; i < 6; i++) L("undo");   // show, hide, the road, the three hills
-        P("undone", "terrain layers Hills");
+        for (int i = 0; i < 3; i++) L("undo");   // show, hide, the road
         var s = Run(root, dir, lines);
         string A(string n) => s.Answers.TryGetValue(at[n], out var a) ? a : null;
         Expect.That(A("road") is { } r && r.StartsWith('#') && r.Contains("in layer \"Road\""), "the road: " + A("road"));
         Expect.That(s.Output.Contains("0 \"Land\", opacity 1") && s.Output.Contains("1 \"Road\", opacity 1: 0 set"), "its own layer over the hills");
-        Expect.That(A("undone") is { } u && u.Contains("no edit layers"), "undone, no layers: " + A("undone"));
         Expect.Equal(before, File.ReadAllText(Path.Combine(root, "ground.terrain.json")), "undone, the terrain file byte for byte as before");
         double made = Differ(s.Pics["before"], s.Pics["after"]), hidden = Differ(s.Pics["before"], s.Pics["hidden"]);
         Expect.That(made > 0.01, $"the road shows: {made:P1} of the view changed");
@@ -122,21 +125,24 @@ static class TerrainRoadChecks
         void P(string name, string l) { lines.Add(l); at[name] = lines.Count; }
         L("shell studio"); L("panels focus"); L("open scenes/Overworld.scene.json"); L("frames 2"); L("stop"); L("select none");
         L("look at 118 40 -206 85 130 26"); L("frames 20"); L("shot before.png");
-        P("road", $"terrain road {terrain} along (62, -238) (96, -214) (126, -202) (172, -176) width 4 color #9C8058");
+        // the terrain's grass map named in its file (as Bards' GrassField reads it), so the road mows it
+        P("grass", $"terrain detail-map {terrain} \"Grass\" \"Assets/World/Generated/Grass.png\"");
+        P("road", $"terrain road {terrain} along (62, -238) (96, -214) (126, -202) (172, -176) width 4 color #9C8058 mask \"Assets/World/Generated/Road Mask.png\"");
         L("frames 20"); L("shot after.png");
         P("hide", $"terrain layer {terrain} \"Road\" hide"); L("frames 20"); L("shot hidden.png");
         P("show", $"terrain layer {terrain} \"Road\" show"); L("frames 2");
         L("look at 122 40 -212 95 130 75"); L("frames 20"); L("shot above.png");
-        L("undo"); L("undo"); L("undo");
+        L("look at 112 40 -208 18 250 24"); L("frames 20"); L("shot close.png");   // up close: the game's road surface
+        L("undo"); L("undo"); L("undo"); L("undo");
         L("frames 2");
         var s = Run(root, dir, lines);
         string A(string n) => s.Answers.TryGetValue(at[n], out var a) ? a : null;
-        Expect.That(A("road") is { } r && r.StartsWith('#'), "the road: " + A("road"));
+        Expect.That(A("road") is { } r && r.StartsWith('#') && r.Contains("grass mown") && r.Contains("its mask"), "the road, its grass mown and the game's road mask drawn: " + A("road"));
         Expect.Equal(before, File.ReadAllText(Path.Combine(root, file)), "undone, the terrain file byte for byte as before");
         double made = Differ(s.Pics["before"], s.Pics["after"]), hidden = Differ(s.Pics["before"], s.Pics["hidden"]);
         Expect.That(made > 0.005, $"the road shows: {made:P1} of the view changed");
         Expect.That(hidden < made / 3, $"its layer hidden, the ground as it was: {hidden:P2} differs (the road {made:P1})");
-        Keep(dir, "bards", "terrain-road-", "before", "after", "hidden", "above");
+        Keep(dir, "bards", "terrain-road-", "before", "after", "hidden", "above", "close");
         Note.Add($"a road across the Overworld: {made:P1} of the view, its layer hidden {hidden:P2}; undone, the file as before");
     }
 }

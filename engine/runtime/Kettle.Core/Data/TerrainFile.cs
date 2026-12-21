@@ -8,7 +8,7 @@ namespace Kettle.Terrain;
 // command that adds a line) without the Terrain module. The module works the heights out (TerrainData, HeightRaster).
 
 /// <summary>Brush tools. New ones go at the end (files store the names anyway).</summary>
-public enum TerrainTool { Raise, Lower, Smooth, Flatten, Paint, Scatter, Erase, Terrace, Roughen, Sharpen, Relax, Grab, Clone, Erode, Set, Detail }
+public enum TerrainTool { Raise, Lower, Smooth, Flatten, Paint, Scatter, Erase, Terrace, Roughen, Sharpen, Relax, Grab, Clone, Erode, Set, Detail, Road }
 
 /// <summary>One brush stamp: terrain-local metres (x, z from the terrain's corner) and pressure 0..1.</summary>
 public struct TerrainDab
@@ -32,13 +32,14 @@ public sealed class TerrainStroke
     public float Strength { get; set; } = 0.25f;
     /// <summary>0 = soft all the way from the centre, 1 = a hard disc (falloff is 1 − hardness).</summary>
     public float Hardness { get; set; } = 0.3f;
-    /// <summary>Flatten and set: the height (metres above the terrain origin). Detail: the density sought (0..1).</summary>
+    /// <summary>Flatten and set: the height (metres above the terrain origin). Detail: the density sought (0..1). Road: the
+    /// metres inside a road's edge its mask's 0 means (a road's dabs are its centre line, its radius half its width).</summary>
     public float Target { get; set; }
     /// <summary>Flatten to a slope (a plane through three points): the target rises this much per metre of x and of z
     /// from the stroke's first dab, where it is <see cref="Target"/>. Both 0 = level.</summary>
     public float PlaneX { get; set; }
     public float PlaneZ { get; set; }
-    /// <summary>Terrace: the height of a step (m). Roughen: the noise's feature size (m).</summary>
+    /// <summary>Terrace: the height of a step (m). Roughen: the noise's feature size (m). Road: the metres its mask's 0..1 spans.</summary>
     public float Step { get; set; }
     /// <summary>Clone: where the ground is copied from, as an offset from each dab (metres).</summary>
     public float OffsetX { get; set; }
@@ -46,7 +47,9 @@ public sealed class TerrainStroke
     /// <summary>Paint: a colour ("#rrggbb", sRGB), or the name of one of the terrain's paint layers.</summary>
     public string Color { get; set; }
     public string Paint { get; set; }
-    /// <summary>Scatter / erase: the kind of prop ("" or null = erase any). Detail: the detail map's name (null = the first).</summary>
+    /// <summary>Scatter / erase: the kind of prop ("" or null = erase any). Detail: the detail map's name (null = the first).
+    /// Road: the road mask's picture (a project path): red the distance to the nearest road's edge, green and blue its
+    /// style (stone, cobbles; a road drawn here is plain, 0), as a game's terrain shader reads them.</summary>
     public string Kind { get; set; }
     /// <summary>Scatter: props per 100 m² at full strength.</summary>
     public float Density { get; set; }

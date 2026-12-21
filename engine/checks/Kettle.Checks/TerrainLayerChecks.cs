@@ -166,4 +166,60 @@ static class TerrainLayerChecks
         Expect.That(!k.Run("terrain road Ground along (0, 0)", Who.Check).Ok, "one point is refused");
         Note.Add($"a road over two hills and a dip: {road.Strokes.Count - 1} set strokes and a paint stroke, one entry; level across within {worstAcross:F3} m, its steepest {worstStep:F2} against the ground's {groundSlope:F2}; hidden, faded, undone");
     }
+
+    /// <summary>A road drawn into a game's road mask too (the picture its terrain shader draws road surfaces from): red the
+    /// distance to the road's edge, the nearer kept; where the road is the nearest, its style plain. Hidden or undone,
+    /// the mask as it loaded.</summary>
+    [Check("terrain-road-mask", Order = 81)]
+    static void RoadMask()
+    {
+        string dir = Paths.Scratch("terrain-road-mask");
+        KernelChecks.CopyMeadow(dir);
+        new TerrainData { Resolution = 129, Size = new Vector3(128, 32, 128), BaseHeight = 2 }.Save(Path.Combine(dir, "ground.terrain.json"));
+        // a mask with no road anywhere (red 1: far from any), stone everywhere (green 1)
+        var px = new byte[129 * 129 * 4];
+        for (int i = 0; i < px.Length; i += 4) { px[i] = 255; px[i + 1] = 255; px[i + 2] = 0; px[i + 3] = 255; }
+        Kettle.Platform.GpuDevice.WritePng(Path.Combine(dir, "mask.png"), px, 129, 129);
+        using var k = Kernel.Kernel.Open(dir);
+        var r = new Runtime { Deterministic = true, Editing = true };
+        r.ReadFile = path => File.Exists(Path.Combine(dir, path)) ? File.ReadAllBytes(Path.Combine(dir, path)) : null;
+        RenderModule.Register(r.Types);
+        TerrainModule.Register(r, dir);
+        var live = new LiveBridge(k, r).Start();
+        Ok(k, "create Ground with Transform localPosition=(-64, 0, -64) Terrain data=\"ground.terrain.json\" collide=false");
+        string file = Path.Combine(dir, "ground.terrain.json");
+        string before = File.ReadAllText(file);
+        var mask = r.Asset<Texture2D>("mask.png");
+        Expect.That(mask != null && mask.width == 129, "the mask loads");
+        // texel (x, z) of the terrain's 128 m over 129 texels: a texel a metre, (0, 0) at the corner
+        (int red, int green) At(int x, int z) { var p = mask.Pixels; int k0 = (z * 129 + x) * 4; return (p[k0], p[k0 + 1]); }
+        // a straight road along z = 64 (local), 4 m wide: inside 4 m, over 12 m
+        string said = Ok(k, "terrain road Ground along (-50, 0) (50, 0) width 4 mask \"mask.png\"");
+        r.Step();
+        Expect.That(said.Contains("its mask"), "the road's mask stroke: " + said);
+        var f = TerrainFile.Parse(File.ReadAllText(file));
+        var stroke = f.Layers.Find(l => l.Name == "Road")?.Strokes.Find(x => x.Tool == TerrainTool.Road);
+        Expect.That(stroke != null && stroke.Kind == "mask.png" && stroke.Radius == 2 && stroke.Target == 4 && stroke.Step == 12, "a road stroke in the file: the mask, half the width, 4 m inside over 12");
+        var centre = At(64, 64); var edge = At(64, 66); var near = At(64, 70); var far = At(64, 90); var end = At(2, 64);
+        int Red(float metres) => (int)MathF.Round((metres + 4) / 12 * 255);
+        Expect.That(Math.Abs(centre.red - Red(-2)) <= 1 && Math.Abs(edge.red - Red(0)) <= 1 && Math.Abs(near.red - Red(4)) <= 1,
+            $"red the distance to the edge: {centre.red} at the middle, {edge.red} at the edge, {near.red} 4 m out (expected {Red(-2)}, {Red(0)}, {Red(4)})");
+        Expect.That(far.red == 255 && far.green == 255 && end.red == 255, $"far off and past its end, the mask as it was ({far.red}, {far.green}; {end.red})");
+        Expect.That(centre.green == 0 && near.green == 0, $"where the road is the nearest, plain: green {centre.green}, {near.green}");
+        // a second road crossing it: the nearer kept
+        Ok(k, "terrain road Ground along (0, -50) (0, 50) width 6 mask \"mask.png\"");
+        r.Step();
+        Expect.That(Math.Abs(At(64, 64).red - Red(-3)) <= 1 && Math.Abs(At(30, 64).red - Red(-2)) <= 1, $"two roads: the nearer edge wins ({At(64, 64).red} at the crossing, {At(30, 64).red} on the first)");
+        Ok(k, "terrain layer Ground \"Road\" hide");
+        Expect.That(At(30, 64).red == 255 && At(30, 64).green == 255, $"the first road hidden: its mask as it was ({At(30, 64).red}, {At(30, 64).green})");
+        Expect.That(Math.Abs(At(64, 64).red - Red(-3)) <= 1, "and the second still there");
+        Ok(k, "terrain layer Ground \"Road\" show");
+        Expect.That(Math.Abs(At(30, 64).red - Red(-2)) <= 1, "shown again");
+        Ok(k, "undo"); Ok(k, "undo"); Ok(k, "undo"); Ok(k, "undo");
+        Expect.Equal(before, File.ReadAllText(file), "undone, the file as before");
+        bool clean = true;
+        for (int i = 0; i < mask.Pixels.Length; i += 4) clean &= mask.Pixels[i] == 255 && mask.Pixels[i + 1] == 255;
+        Expect.That(clean, "undone, the mask as it loaded");
+        Note.Add($"a road into a road mask: red {centre.red} at its middle, {edge.red} at its edge, {near.red} 4 m out, plain where nearest; a crossing keeps the nearer; hidden and undone, the mask as loaded");
+    }
 }
