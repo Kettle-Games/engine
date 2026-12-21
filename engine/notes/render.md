@@ -855,3 +855,7 @@ whole program.
   - editor Session.cs passes `projectRoot: Project.Root` to Library.
   - The converter must copy engine/ports/bards/shaders/ into the project (engine lane).
 
+
+#### Check names (21 Dec)
+render-bards-sky → render-gradient-sky, render-glass-line → render-frosted-line, render-inspiration-glow →
+render-rim-glow (earlier names above are the old ones). Their pictures keep their file names.
