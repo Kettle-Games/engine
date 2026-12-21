@@ -33,6 +33,22 @@ public sealed class Texture2D : Texture
     public object gpu;
     public int gpuVersion = -1;
 
+    /// <summary>Destroyed (<c>Object.Destroy</c>): it reads as false, as Unity's does, draws as nothing, and the GPU
+    /// copies made of it are freed (each cache sweeps when <see cref="DestroyedCount"/> moves).</summary>
+    public bool destroyed { get; private set; }
+    internal override bool gone => destroyed;
+    static int destroyedCount;
+
+    /// <summary>Goes up each time a Texture2D is destroyed: a cache of GPU copies looks for destroyed ones only then.</summary>
+    public static int DestroyedCount => Volatile.Read(ref destroyedCount);
+
+    internal void Destroy()
+    {
+        if (destroyed) return;
+        destroyed = true;
+        Interlocked.Increment(ref destroyedCount);
+    }
+
     public Texture2D(int width, int height) : this(width, height, TextureFormat.RGBA32, true) { }
     public Texture2D(int width, int height, TextureFormat format, bool mipChain) : this(width, height, format, mipChain, false) { }
     public Texture2D(int width, int height, TextureFormat format, bool mipChain, bool linear)

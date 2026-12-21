@@ -32,6 +32,8 @@ public sealed partial class SceneRenderer
     /// <summary>How many renderers draw cameras into textures, and how many textures have pictures (checks).</summary>
     public int TextureRenderers => cameraRenderers.Count;
     public int TexturePictures => texturePictures.Count;
+    /// <summary>GPU copies this renderer keeps of scripts' Texture2Ds (as colour and as data): checks.</summary>
+    public int ScriptTextureCopies => madeTextures.Count + linearTextures.Count;
 
     /// <summary>How much of the depth range an overlay camera's draws are squeezed into, in front of the base
     /// camera's: Unity clears depth between them.</summary>

@@ -290,6 +290,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     GpuFrame DrawFrame(LiveScene scene)
     {
+        SweepDestroyedTextures();
         if (!forTexture)
         {
             lastScene = scene; drawThread = Environment.CurrentManagedThreadId;
