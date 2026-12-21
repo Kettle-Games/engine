@@ -2084,3 +2084,37 @@ Fixed on the way:
 - **A missing script keeps its fields** (A4, `missing-script-write`): a component with no type at all and a field its
   type no longer has stay byte for byte through edits elsewhere, save, play-mode edits kept, keep, reset, restart, a
   set on the missing component and its undo, remove and undo, stop, and reopening the project.
+
+## Goal 1, fast iteration: the editor loop in budgets (engine lane, 2026-12-22)
+
+- **Measured and budgeted** (`editor-loop`, Meadow, every push; `bards-editor-loop`, Bards' Overworld, slow). The editor
+  logs its open time by step ("editor: first frame N ms after the process started (runtime start, project and
+  scripts, renderer, shells, first frame)"); a script's `time LINE` runs the line and one frame and prints when the
+  game's frame ran and when it was drawn. The checks write a new script, put it on an object, edit its Update, make an
+  edit that doesn't compile, then Stop and Play, reading back which version runs after each step (1, 2, 2, 2). Budgets
+  count the game's frame run, not its picture: on this software GPU a Bards frame can wait seconds for llvmpipe.
+- **Script edits patch the running code** (.NET hot reload): an edit that changes only method bodies (statements,
+  lambdas, coroutines, property and accessor bodies) is compiled by Roslyn as a delta of just those methods
+  (`EmitDifference`) and applied to the running script assembly (`MetadataUpdater.ApplyUpdate`, which works in our
+  collectible load context). Nothing is swapped: every object, field, static, subscription and coroutine stays as it
+  was; new calls run the new code. A compile error in the edit keeps the running code. Play's fresh load of the
+  scripts takes the same patches again. Anything structural (a member, type or file added or removed, a signature, a
+  field initializer) takes the full reload, which now parses only the files that changed. The runtime allows patches
+  only in a process started with `DOTNET_MODIFIABLE_ASSEMBLIES=debug`, so opening a project starts the editor once
+  more with it set (set it to anything else to skip).
+- **Numbers** (this container: 4 cores, llvmpipe), before → now:
+
+  | | Meadow | Bards Overworld | target |
+  |---|---|---|---|
+  | Open to first frame | 4.5–5.3 s | 17–20 s (compile ~12 s of it) | 3 s |
+  | Script edit to new code running (with the 250 ms save wait) | 0.53 s → 0.42–0.51 s | 8–12 s → 0.47–0.53 s | 1 s |
+  | New script (full reload) | 0.38–0.40 s | 8.5–10 s | 1 s |
+  | Play to first frame run | 0.00–0.01 s | 1.3–1.4 s | 0.5 s |
+
+  Ceilings: Meadow open 8 s, edit 1 s, new script 1 s, Play 0.5 s; Bards open 30 s, edit 1 s, new script 16 s,
+  Play 3 s.
+- **Not yet:** open still compiles every script (a cache of the compiled scripts is next); new methods, fields and
+  types take the full reload (hot reload can add them; our type caches have to learn them); Bards' full reload doesn't
+  carry fields that hold its own types (`Atmosphere.profile`, lists of its own classes: 1220 notes), so a Bards
+  behaviour can throw after one (state beyond fields, goal 1's third item); the renderer's 1–2.5 s of the open is
+  the render lane's (llvmpipe pipelines).

@@ -199,6 +199,8 @@ sealed class ScriptRunner
                 // picture), timed from the line's start to that frame drawn: what someone waits after `play` or `reload`
                 string rest = line.TrimStart()[4..].Trim();
                 var clock = System.Diagnostics.Stopwatch.StartNew();
+                var paused = GC.GetTotalPauseDuration();
+                int full = GC.CollectionCount(2);
                 int wait = Host(rest);
                 if (wait < 0)
                 {
@@ -210,10 +212,12 @@ sealed class ScriptRunner
                 s.PumpSession();
                 s.FollowGame();
                 s.Runtime.Tick(0);
+                double ran = clock.Elapsed.TotalMilliseconds;
                 shells.Frame(new Kettle.Shells.ShellInput { Pointer = shells.Resting });
                 if (s.Renderer != null) s.RenderFrame();
                 Frames++;
-                Console.WriteLine(FormattableString.Invariant($"      time {rest}: {clock.Elapsed.TotalMilliseconds:0.0} ms to the next frame drawn (the line {command:0.0} ms)"));
+                // run: what the new code needs before it runs; drawn: the picture too (on a software GPU, mostly its wait)
+                Console.WriteLine(FormattableString.Invariant($"      time {rest}: {ran:0.0} ms to the game's next frame run (the line {command:0.0} ms), {clock.Elapsed.TotalMilliseconds:0.0} ms to it drawn (collector {(GC.GetTotalPauseDuration() - paused).TotalMilliseconds:0} ms, {GC.CollectionCount(2) - full} full, heap {GC.GetTotalMemory(false) >> 20} MB)"));
                 return wait > 0 ? wait : 0;
             }
             case "frames":
