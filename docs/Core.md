@@ -31,7 +31,7 @@ Counts below are from Bards' runtime scripts (`Assets/Scripts`, 449 files) on 20
 | 10 | **Animation** | Skinned meshes, imported clips, blending, state machines, events, root motion, IK, curves and tweens, procedural posing. Core, because most games need it (Bards happens to pose everything in code). | `Kettle.Animation` (to build) |
 | 11 | **Networking** | Ownership, replicated state (variables and lists), streams (RPCs) for voice and notes, server time, sessions and transport. | `Kettle.Net` |
 | 12 | **World** | Heightfield terrain, the plan-driven world generator and its edit layers (`docs/TerrainEditor.md`), streaming later. | compat Terrain + T1–T6 |
-| 13 | **Editor** | The game with tools on top: hierarchy, inspector, scene view and gizmos, the command layer, undo timeline, save, console, profiler, change feed (`docs/Goals.md`). No play mode. | `Kettle.Editor` |
+| 13 | **Editor** | The game with tools on top: hierarchy, inspector, scene view and gizmos, the command layer, undo timeline, save, console, profiler, change feed (`docs/Goals.md`). Play and Stop like Unity, without its costs (`engine/PLAN.md` §4). | `Kettle.Editor` |
 | 14 | **Diagnostics** | Logs, a profiler with markers, headless runs, screenshots, input record and replay, the query API. Kept agent-usable. | `Kettle.Core/Diagnostics` |
 | 15 | **Platform & build** | Window, GPU device and audio device per platform, packaging (Windows / Steam first; Mac, iOS, Switch later), XR runtime (OpenXR). | SDL3 + `hosts/` |
 

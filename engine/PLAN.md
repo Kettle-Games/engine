@@ -5,7 +5,9 @@
 - Layers, arrows only pointing down: **shells** → **kernel** → **runtime** → **platform layer** → SDL3, .NET 10, Jolt.
 - Two programs: `kettle-player` (runtime + platform, compiled ahead of time, ships) and `kettle` (the editor: all layers).
 - Commands write **saved (authored)** data; the **live** game derives from it; scripts change live state only.
-- No play mode: pause, step, slow motion, reset object, restart scene/game and bookmarks are kernel commands.
+- Play and Stop, like Unity (decided 20 Dec, replacing "no play mode"): kernel commands with the runtime's stopped and
+  running states, shared in sessions. Play is instant, edits made while running can be kept per object, and pause,
+  step, slow motion, reset object, restart and bookmarks are kernel commands too.
 - One project builds for every platform: `kettle build --target X` or build all, no "active target".
 - Milestone 5 is **Meadow**: a tiny game shaped live by a command script, proved headlessly on Linux (lavapipe).
 - Every module has the same shape (runtime / kernel / shell parts + `module.json` with checks and a size budget).
@@ -15,7 +17,7 @@
 ## 1. Goal
 
 The engine the 2026-12-18 direction describes (`docs/Goals.md`; the old engine's plan is in `docs/archive/old-engine/`): the command model first, saved
-and live separate by construction, no play mode, an API familiar to Unity developers but none of Unity's formats or
+and live separate by construction, Play and Stop without Unity's costs, an API familiar to Unity developers but none of Unity's formats or
 edge cases, libraries for the commodity parts, feel before parity, every platform reachable from day one.
 
 **Meadow done (milestone 5)** = `kettle --headless --project games/Meadow --script checks/shape.kcmd` on Linux
@@ -97,7 +99,22 @@ other threads (inbox watcher, network, file watcher) post into a queue the main 
 undo, redo and revert go through the feed. Shells hold no game state, so switching shells is one command and loses
 nothing, and two shells can run at once.
 
-## 4. Playing while editing (no play mode)
+## 4. Play and Stop, and playing while editing
+
+Decided 2026-12-20 by the user's editor design, replacing the first plan's "no play mode": Unity's proven model, which
+the user knows, with its order of execution. It's a runtime and kernel feature, not a shell one:
+- **Runtime:** two states. Stopped, the scene is its saved base, built live so it can be seen, with engine components
+  running and only `[ExecuteAlways]` scripts awake (Unity's edit mode). Play builds a fresh running copy and runs
+  Boot, Awake, OnEnable, Start and the loop in Unity's order; Stop throws the copy away and rebuilds the base. A built
+  game is always playing.
+- **Kernel:** `play`, `stop`, `pause`, `step` and the rest are commands, so agents, scripts and every person in a
+  session share them. "Save play mode edits" is per object: on, an edit made while running is a normal saved edit;
+  off, it lasts until Stop, which offers to keep it. Edits made while stopped are saved at once, as always.
+- **Shell:** only how it looks (the run pill, Editor | Game). A shell can hide it, for example by playing on open for
+  an always-running feel.
+- **Better than Unity:** Play is instant (no compile, domain reload or scene copy), a script's run-time changes are
+  never mistaken for edits, edits made while running aren't lost unless you choose, and Stop never touches saved work.
+
 
 Start-up sequence: **1 Boot** the game (`Game.Boot`) → **2 Load** the scene → **3 Awake, then Start** per object →
 **4 the loop**. Kernel commands, each with a headless check:

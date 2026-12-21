@@ -233,6 +233,10 @@ Not flagship goals, but rules every design keeps (from the 2026-12-18 vision, no
   recognition. The Unity converter is a bridge for bringing projects in, not the foundation.
 - **Saved and live are separate.** Commands change the saved data; the running game is derived from it and can be
   thrown away. This is what makes edits stick, undo and safe live edits simple.
+- **Play and Stop like Unity, without its costs.** The model the user knows, with Unity's order of execution: Play
+  is instant (goal 1), edits made while running can be kept per object (goal 6), and Stop never loses saved work.
+  It's part of the runtime and kernel, shared in sessions and usable by agents; shells only choose how it looks
+  (`engine/PLAN.md` §4). It replaces the first plan's "no play mode".
 - **VR as a way to work.** Sculpt and place in the running world with a headset on, writing straight into the data.
 - **An editor that feels good.** Modern, clean, quiet and obvious, with a little personality; the user's design is in
   `docs/EditorSpec.md` and `docs/EditorLook.md`.
