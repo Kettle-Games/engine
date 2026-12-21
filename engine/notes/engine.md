@@ -61,6 +61,10 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     "nothing" there. The check proves the caravan by the lute being heard: without it equipped, the trigger raises
     nothing (checked: peak 0).
 
+- **Destroyed textures (21 Dec):** `Object.Destroy(texture2D)` now does something: the texture reads false (as
+  Unity's), the game UI draws it as nothing, and the overlay frees its GPU copy at the next upload (it looks only when
+  `Texture2D.DestroyedCount` moves, so nothing a frame otherwise). Before, copies stayed until the overlay was
+  disposed. The renderer's own slot (`Texture2D.gpu`) is the render lane's to free on `destroyed`. Check: gameui-glass.
 - **A spawned object for the inspector (21 Dec, kernel side, R10Spawned):** `LiveBridge.LiveObject(id)` gives a
   running object of the active scene as an `ObjectData` (name, parent, children, components with ids, every
   authorable field's value now; live-only fields left out), or null when nothing runs or it's gone. Call it every
@@ -466,8 +470,6 @@ through `Runtime.AssetLoaders`.)
   0.5 to 1.
 - Bards' glass wedges on the radial menus (BardsGlassLine, drawn by an overlay camera in the world) aren't frosted
   yet: they're 3D meshes, not UI.
-- The game UI's texture copies stay until the overlay is disposed, even after their Texture2D is destroyed. Bards
-  makes few UI textures, so this is fine for now.
 - **Bards' map picture is upside down, in Unity too** (found 20 Dec, comparing with WorldPreview). The M screen shows
   the mountain's light contour bands south of the spawn, with the Babble (which runs north to the tarn) heading
   south from the moat, where the meadow and then the swamp are.

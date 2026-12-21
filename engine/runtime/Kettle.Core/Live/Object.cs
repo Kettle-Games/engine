@@ -51,6 +51,7 @@ public abstract class Object
             case Entity e: e.scene?.Destroy(e); break;
             case Behaviour b: b.entity?.scene?.Destroy(b); break;
             case ScriptableObject s: s.Destroy(); break;
+            case Texture2D t: t.Destroy(); break;
         }
     }
 
