@@ -298,6 +298,7 @@ public sealed partial class SceneRenderer : IDisposable
     GpuFrame DrawFrame(LiveScene scene)
     {
         SweepDestroyedTextures();
+        WatchFiles(scene?.runtime);
         if (!forTexture)
         {
             lastScene = scene; drawThread = Environment.CurrentManagedThreadId;
@@ -1100,6 +1101,7 @@ public sealed partial class SceneRenderer : IDisposable
 
     public void Dispose()
     {
+        WatchFiles(null);
         Device.WaitIdle();
         graph.Dispose();
         Output.Dispose();

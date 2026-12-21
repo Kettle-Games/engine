@@ -213,6 +213,7 @@ public sealed class Model : Renderer
     internal override bool CastsShadows { get => castShadows; set => castShadows = value; }
     internal string resolved;
     internal object loaded, resolvedBy;
+    internal int resolvedAt;   // the renderer's modelsForgotten when it resolved: a changed file's model is looked up again
     internal Bounds box;   // all its parts, in its own space: set by the renderer that loaded it
     /// <summary>The model's box once a renderer has drawn it, else none.</summary>
     private protected override Bounds OwnBounds => box;
@@ -469,6 +470,12 @@ public static class RenderModule
             if (!Runtime.AssetLoaders.Contains(MaterialFile.Load)) Runtime.AssetLoaders.Add(MaterialFile.Load);
             if (!Runtime.AssetLoaders.Contains(MeshAsset.Load)) Runtime.AssetLoaders.Add(MeshAsset.Load);
             if (!Runtime.AssetLoaders.Contains(LoadShader)) Runtime.AssetLoaders.Add(LoadShader);
+        }
+        lock (Runtime.AssetReloaders)
+        {
+            // a material or mesh asset changed outside Kettle: read again into the same object
+            if (!Runtime.AssetReloaders.Contains(MaterialFile.Reload)) Runtime.AssetReloaders.Add(MaterialFile.Reload);
+            if (!Runtime.AssetReloaders.Contains(MeshAsset.Reload)) Runtime.AssetReloaders.Add(MeshAsset.Reload);
         }
         lock (Runtime.AssetPreparers)
         {

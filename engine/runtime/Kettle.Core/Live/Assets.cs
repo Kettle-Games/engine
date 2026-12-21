@@ -58,17 +58,44 @@ public sealed partial class Runtime
 
     public T Asset<T>(string path) where T : class => Asset(path, typeof(T)) as T;
 
-    /// <summary>A project file's content changed on disk (saved in another program, or that change undone): the next
-    /// <see cref="Asset"/> loads it again, and <see cref="FileChanged"/> tells the modules that keep their own copies
-    /// (the renderer's models and textures, the audio's clips) to let theirs go.</summary>
+    /// <summary>Reads an asset already loaded again from its changed file into the same object (a picture into its
+    /// Texture2D, a material file into its Material), so everything holding it sees the change; false when it can't
+    /// (the next loader is asked, and with none the asset is let go: <see cref="Asset"/> loads a new one).</summary>
+    public delegate bool AssetReloader(Runtime runtime, string path, object asset);
+    public static readonly List<AssetReloader> AssetReloaders = [ReloadPicture];
+
+    /// <summary>A project file's content changed on disk (saved in another program, or that change undone): each asset
+    /// loaded from it is read again in place where a reloader can (<see cref="AssetReloaders"/>), else let go so the
+    /// next <see cref="Asset"/> loads it again; then <see cref="FileChanged"/> tells the modules that keep their own
+    /// copies (the renderer's models, the audio's clips) to let theirs go.</summary>
     public void ChangedOnDisk(string path)
     {
-        lock (assetsLock)
+        List<((string, Type) key, object asset)> had;
+        lock (assetsLock) had = assets.Where(kv => kv.Key.Item1 == path).Select(kv => (kv.Key, kv.Value)).ToList();
+        bool kept = false;
+        foreach (var (key, asset) in had)
         {
-            foreach (var key in assets.Keys.Where(k => k.Item1 == path).ToList()) assets.Remove(key);
-            assetPaths.Remove(path);
+            bool again = false;
+            if (asset != null)
+                try { foreach (var reload in AssetReloaders) if (again = reload(this, path, asset)) break; }
+                catch (Exception e) when (e is IOException or FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+                {
+                    Warn($"asset {path} read again: {e.Message}");
+                    again = false;
+                }
+            kept |= again;
+            if (!again) lock (assetsLock) assets.Remove(key);
         }
+        if (!kept) lock (assetsLock) assetPaths.Remove(path);
         FileChanged?.Invoke(path);
+    }
+
+    // a picture read again into the Texture2D made of it (its size may change): its version moves, renderers upload it again
+    static bool ReloadPicture(Runtime r, string path, object asset)
+    {
+        if (asset is not Texture2D t || !IsPicture(path) || r.Read(path) is not { } bytes) return false;
+        t.Take(Texture2D.Decode(bytes, t.name));
+        return true;
     }
 
     /// <summary>Raised by <see cref="ChangedOnDisk"/>, with the file's path in the project.</summary>

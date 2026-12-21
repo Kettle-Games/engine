@@ -119,4 +119,12 @@ public static class MaterialFile
             throw new FormatException(bytes.AsSpan().StartsWith("%YAML"u8) ? "a Unity .mat file (the converter writes Kettle material documents)" : "not a Kettle material document");
         return Read(bytes, Path.GetFileNameWithoutExtension(path), p => r.Asset(p, typeof(Texture2D)) as Texture);
     }
+
+    /// <summary>A material file changed on disk: read again into the Material made of it (Runtime.AssetReloaders).</summary>
+    internal static bool Reload(Runtime r, string path, object asset)
+    {
+        if (asset is not Material m || Load(r, path, typeof(Material)) is not Material fresh) return false;
+        m.Take(fresh);
+        return true;
+    }
 }

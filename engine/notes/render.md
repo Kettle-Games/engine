@@ -1100,3 +1100,24 @@ build is then a change the next Mesh rebuilds. Check: `terrain-build-race` (hill
 
 The darker patch in some river shots (terrain-river-meadow close) is not this: it stays with the fix, moves with the
 sun, and is a sun shadow (likely the shadow map's resolution at a low sun); still open.
+
+## Live reload of files changed outside Kettle (goal 6)
+
+Runtime.ChangedOnDisk (engine's) used to let every asset from the changed file go, but what held the old objects (a
+material's picture, a renderer's materials, a MeshFilter's mesh) kept drawing them. Now:
+- Core (hook, small): `Runtime.AssetReloaders`, tried for each cached asset of the file before it's let go. Core's own
+  one reads a picture again into the same Texture2D (`Texture2D.Take`: new size and pixels, a whole Apply), so every
+  GPU cache keyed by the texture and its version (ResolveTexture, LinearTexture, grass, terrain layers) uploads it again.
+  A file that won't read is warned about and the object kept as it was.
+- Render: MaterialFile.Reload (`Material.Take`: shader, queue, values, keywords, tags in place) and MeshAsset.Reload
+  (`Mesh.Take`: the arrays and the MeshData's lists, a new version).
+- SceneRenderer watches the drawn scene's runtime (FileChanged), and at the next frame lets go of a model read from the
+  file (ForgetModel) and bumps `modelsForgotten`, so Model and SkinnedMeshRenderer resolve it again. No allocation
+  while nothing changes.
+Check: render-outside-reload (ground picture red to blue at twice the size, a box's material green to magenta, a glb
+model yellow to cyan, a mesh asset cube to sphere; the same objects; 0 B a frame). Pictures:
+docs/status/render/outside-reload-{before,after}.png.
+
+Found on the way: SceneRenderer.GroundTexture had a lambda capturing its locals, so its closure was allocated on every
+call: 64 B a frame for any terrain with coarser chunks (terrain-scale measured its frames at every sample only). The
+lambda is in a method of its own now.
