@@ -163,6 +163,8 @@ sealed class Session : IDisposable
             var runtime = new Runtime { Deterministic = deterministic, Editing = true };   // the editor: OnValidate as things load and change
             if (host != null) runtime.FreshStatics = () => host.Fresh(runtime);   // Play starts the scripts' statics over
             RenderModule.Register(runtime.Types);
+            int aliased = ShaderMap.Load(project.Root);   // the game's shader and property names, as the player has them
+            if (aliased > 0) Log.Info($"shader map: {aliased} name{(aliased == 1 ? "" : "s")} aliased");
             Kettle.Physics.PhysicsModule.Register(runtime, projectRoot: project.Root);
             Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);
