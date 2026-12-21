@@ -11,12 +11,15 @@ IOS_MIN="${IOS_MIN:-15.0}"   # the same as hosts/PlayerIos (SupportedOSPlatformV
 mkdir -p "$WORK" "$OUT"
 source "$HERE/fetch-sources.sh"
 
+# JPH_SHARED_LIBRARY_BUILD only gives joltc's JPH_* functions default visibility (joltc.h): NativeAOT links them
+# directly either way, but a Mono build finds them with dlsym on the app itself, which needs them visible.
 build() {   # $1 = slice name, $2 = sysroot (iphoneos / iphonesimulator)
   local dir="$WORK/build-$1"
   cmake -S "$WORK/joltc" -B "$dir" -G Ninja \
     -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$2" -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MIN" \
     -DCMAKE_BUILD_TYPE=Distribution \
+    -DCMAKE_C_FLAGS=-DJPH_SHARED_LIBRARY_BUILD=1 -DCMAKE_CXX_FLAGS=-DJPH_SHARED_LIBRARY_BUILD=1 \
     -DJOLT_PHYSICS_ROOT="$WORK/JoltPhysics" \
     -DJPH_SAMPLES=OFF -DJPH_TESTS=OFF -DJPH_INSTALL=OFF \
     -DINTERPROCEDURAL_OPTIMIZATION=OFF \
