@@ -473,6 +473,9 @@ next frame; the check steps a frame between).
 under NetworkManager; the rewriter makes private nested types internal for ahead-of-time lists; render loads `.mat`
 through `Runtime.AssetLoaders`.)
 
+- Web (milestone 14, docs/Web.md): neither ppy.SDL3-CS nor JoltPhysics.Native ships `browser-wasm`, so a web build
+  needs SDL and joltc built with Emscripten in our own CI, outside the NuGet-only rule. Safer default until the user
+  says yes: no web build, research and desktop-checkable switches only.
 - A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
   Bards' only sheet is TextMesh Pro's emoji.
 - Data assets' own sub-objects (objects inside the same `.asset`) aren't brought over: their fields read null. Bards'
