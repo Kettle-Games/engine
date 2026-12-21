@@ -150,6 +150,7 @@ public sealed partial class Kernel : IDisposable
 
     Entry Apply(Command command, Who who, string label, EntryKind kind, long of, bool log)
     {
+        SaveBeforeMoving(command);
         var deltas = new List<Delta>();
         Command inverse;
         try { inverse = command.Apply(Workspace, deltas); }
@@ -176,6 +177,7 @@ public sealed partial class Kernel : IDisposable
     public Entry ApplyShared(Command command, Who who, string label, bool timeline = true)
     {
         NotInGroup();
+        SaveBeforeMoving(command);
         var deltas = new List<Delta>();
         var inverse = command.Apply(Workspace, deltas);
         var e = History.NewEntry(EntryKind.Shared, who, label);
@@ -213,6 +215,21 @@ public sealed partial class Kernel : IDisposable
         if (HasFileCommand(c)) SaveFiles();
     }
 
+    /// <summary>A file move of an open scene with unsaved edits writes the project first (and empties the log): the log
+    /// addresses those edits by the scene's old path, which a recovery after the move couldn't find. Only then: other
+    /// file commands leave the scenes unwritten. (Inside a group the earlier parts aren't logged yet: no save there.)</summary>
+    void SaveBeforeMoving(Command c)
+    {
+        if (group == null && Workspace.Root != null && MovesDirtyScene(c)) Save();
+    }
+
+    bool MovesDirtyScene(Command c) => c switch
+    {
+        MoveFile m => Workspace.Scenes.TryGetValue(m.From, out var d) && d.Dirty,
+        Group g => g.Commands.Any(MovesDirtyScene),
+        _ => false,
+    };
+
     /// <summary>Writes the file index if it changed (after a file command); the scenes stay as they are, saved or not.</summary>
     public void SaveFiles()
     {
@@ -235,6 +252,7 @@ public sealed partial class Kernel : IDisposable
         NotInGroup();
         if (!History.CanUndo) throw new CommandError("nothing to undo");
         var target = History.UndoStack[^1];
+        SaveBeforeMoving(target.Inverse);
         var deltas = new List<Delta>();
         var redoCommand = target.Inverse.Apply(Workspace, deltas);
         History.PopUndo();
@@ -254,6 +272,7 @@ public sealed partial class Kernel : IDisposable
         NotInGroup();
         if (!History.CanRedo) throw new CommandError("nothing to redo");
         var target = History.RedoStack[^1];
+        SaveBeforeMoving(target.Forward);
         var deltas = new List<Delta>();
         target.Inverse = target.Forward.Apply(Workspace, deltas);
         History.PopRedo();

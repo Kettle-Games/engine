@@ -1061,3 +1061,11 @@ three raises from two people.
 
 `live-sessions-host-killed` now recovers 3 edits (the oak's colour, the lamp, the well), not 1. The file edits between
 them no longer empty the log.
+
+## Windows log sharing and moves of dirty scenes (Dec 21)
+- The command log and people.log are opened FileShare.ReadWrite|Delete and read through `CommandLog.SharedLines`: Windows refuses a
+  reader (a check, a recovery) otherwise. Checks that reopen a project "after a kill" dispose the live kernel's log first, as a kill would.
+- A file move of an open scene with unsaved edits (do, shared, undo, redo) writes the project first: the log names those edits by the
+  old path, which recovery couldn't find. Other file commands still leave scenes unwritten. Inside an open group no save happens (the
+  group's earlier parts aren't logged yet). A delete needs the scene closed, and close already writes it.
+- session-file-edit-cost's pump bound is 500 ms (a loose guard; CI once took 200 ms): the scene's unchanged mtime is the proof.

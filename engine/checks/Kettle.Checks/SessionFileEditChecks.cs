@@ -93,12 +93,15 @@ static class SessionFileEditChecks
                 Expect.That(k.Run($"terrain strokes {Terrain}", Who.Check).Text.Contains("3 raise"), "three raises, everywhere");
             }
             double serverMax = serverPumps.Max(), clientMax = clientPumps.Max();
-            Expect.That(serverMax < 100, $"the server's pump with a file edit took {serverMax:0.0} ms at most (want under 100 ms; writing the scene took far longer)");
-            Expect.That(clientMax < 100, $"a client's pump with a file edit took {clientMax:0.0} ms at most (want under 100 ms)");
+            // the mtimes above are the proof; the times are a loose guard (CI runners stall now and then: a client's pump
+            // once took 200 ms there), well under the seconds writing the 4.8 MB scene on each raise used to cost
+            Expect.That(serverMax < 500, $"the server's pump with a file edit took {serverMax:0.0} ms at most (want under 500 ms; writing the scene took far longer)");
+            Expect.That(clientMax < 500, $"a client's pump with a file edit took {clientMax:0.0} ms at most (want under 500 ms)");
 
             // the server killed now: its log has the scene edit, not the file edits (they're on disk)
             string log = string.Join("\n", CommandLog.SharedLines(Path.Combine(serverDir, ".kettle", "session.log")));   // the server still writes it
             Expect.That(log.Contains("FF0000") && !log.Contains("file-"), "the server's log has the scene edit and no file edit");
+            server.Kernel.Log.Dispose();   // as a kill would: Windows won't let a second kernel open a log another still writes
             recovered = Kernel.Kernel.Open(serverDir);
             Expect.Equal(1, recovered.Recovered, "a server opened after a kill recovers the one scene edit");
             Expect.That(recovered.Run($"terrain strokes {Terrain}", Who.Check).Text.Contains("3 raise"), "and the raises once each (from disk, not replayed)");
