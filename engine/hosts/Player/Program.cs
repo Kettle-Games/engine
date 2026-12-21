@@ -64,15 +64,16 @@ static class Player
             else if (ArgValue(args, "--record-input") != null) recording = InputRecording.Record();
             int types = runtime.Types.Register(typeof(Player).Assembly);
             runtime.WatchStatics(typeof(Player).Assembly);
-            runtime.FindPrefab = path => File.Exists(Path.Combine(project.Root, path)) ? SceneFormat.Load(Path.Combine(project.Root, path)) : null;
             runtime.ReadFile = path => File.Exists(Path.Combine(project.Root, path)) ? File.ReadAllBytes(Path.Combine(project.Root, path)) : null;
             Resources.Loader = runtime.Resource;
             prefetch = new ModelPrefetch(project.Root);
+            var scenesAhead = new ScenesAhead(project.Root, runtime);
+            runtime.FindPrefab = scenesAhead.Prefab;   // parsed on a worker if a scene read ahead named it, else now
             runtime.FindScene = name =>
             {
                 string path = project.Scenes.FirstOrDefault(p => p == name || Runtime.SceneName(p) == name);
                 if (path == null) return null;
-                var data = SceneFormat.Load(Path.Combine(project.Root, path));
+                var data = scenesAhead.Load(path);   // read on a worker while the first scene played
                 prefetch.Start(data);   // its models read on workers while the scene is built
                 return (path, data);
             };
@@ -92,6 +93,7 @@ static class Player
                 prefetch.Start(data);
                 scene = runtime.Load(data, project.StartScene);
             }
+            scenesAhead.Start(project.Scenes, project.StartScene);   // the rest, on workers, ready for the game's LoadScene
             Log.Info($"startup: {sw.Elapsed.TotalMilliseconds:F1} ms ({types} script types, {scene?.Count ?? 0} objects)");
             if (!StartNetwork(args, net, project)) return 1;
 
