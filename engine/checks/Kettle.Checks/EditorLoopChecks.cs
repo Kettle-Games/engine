@@ -72,7 +72,9 @@ static class EditorLoopChecks
         var cold = Regex.Match(coldText, @"editor: first frame (\d+) ms after the process started \(([^)]*)\)");
         Expect.That(cold.Success && coldText.Contains("compiled "), "the first open: no open time or no compile\n" + coldText);
 
-        var lines = new List<string> { "wait 1", "settle" };
+        // the game runs a few frames before the first edit, as it has by the time anyone edits: the first ticks' JIT
+        // (Bards' second tick took 0.46 s) is the game warming up, not the reload
+        var lines = new List<string> { "wait 1", "settle", "wait 5" };
         var probes = new Dictionary<string, int>();
         void Write(string version, string extra = "")
         {

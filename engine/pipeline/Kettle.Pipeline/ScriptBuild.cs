@@ -43,6 +43,8 @@ sealed class ScriptBuild
         /// <summary>The fields added in place, by their type's full (metadata) name; existing objects get zeros, so
         /// those with an initializer (<see cref="AddedField.Initialized"/>) should be given its value.</summary>
         public readonly List<AddedField> AddedFields = new();
+        /// <summary>The metadata tokens of the types the delta adds or changes, for the update handlers.</summary>
+        public readonly List<int> ChangedTypes = new();
         internal CSharpCompilation Compilation;
         internal EmitBaseline Baseline;
         internal Dictionary<string, (string text, SyntaxTree tree)> Changed;
@@ -314,6 +316,7 @@ sealed class ScriptBuild
             return patch;
         }
         patch.Delta = new Delta(meta.ToArray(), il.ToArray(), pdb.ToArray());
+        foreach (var t in diff.ChangedTypes) patch.ChangedTypes.Add(System.Reflection.Metadata.Ecma335.MetadataTokens.GetToken(t));
         patch.Methods = plan.Bodies.Count;
         patch.AddedMethods = plan.Methods.Count;
         patch.AddedTypes = plan.Types.Count;

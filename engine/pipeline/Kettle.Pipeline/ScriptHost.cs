@@ -144,13 +144,15 @@ public sealed class ScriptHost : IDisposable
             }
         }
         build.Accept(p);
-        if (p.Delta != null) AfterUpdate();
+        double handlers = clock.Elapsed.TotalMilliseconds;
+        if (p.Delta != null) AfterUpdate(Changed(p.ChangedTypes));
+        handlers = clock.Elapsed.TotalMilliseconds - handlers;
         Errors = Array.Empty<string>();
         if (p.Delta != null) Patches++;
         if (p.AddedTypes > 0) runtime.Types.RegisterNew(Assembly);   // a new behaviour can be added at once
         if (p.AddedFields.Count > 0) runtime.FieldsAdded(Assembly, p.AddedFields.Select(f => (f.Type, f.Name, f.Initialized)));
         var report = new SwapReport { Patched = p.Methods, AddedMethods = p.AddedMethods, AddedTypes = p.AddedTypes, AddedFields = p.AddedFields.Count, InPlace = true };
-        Log.Info(FormattableString.Invariant($"{name}: generation {Generation} patched in {clock.Elapsed.TotalMilliseconds:0} ms — {report}"));
+        Log.Info(FormattableString.Invariant($"{name}: generation {Generation} patched in {clock.Elapsed.TotalMilliseconds:0} ms (update handlers {handlers:0}) — {report}"));
         return (p.Methods, report);
     }
 
@@ -159,20 +161,42 @@ public sealed class ScriptHost : IDisposable
     /// is seen by reflection (the inspector's field lists) at once.</summary>
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "editor only")]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "editor only")]
-    static void AfterUpdate()
+    static void AfterUpdate(Type[] changed)
     {
-        var handlers = new List<Type>();
-        foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+        var all = AppDomain.CurrentDomain.GetAssemblies();
+        if (all.Length != handlersSeen)   // assemblies only come; the handler list is kept until more load
         {
-            if (a.IsDynamic) continue;
-            try { foreach (var h in a.GetCustomAttributes<System.Reflection.Metadata.MetadataUpdateHandlerAttribute>()) handlers.Add(h.HandlerType); }
-            catch (Exception e) when (e is TypeLoadException or FileNotFoundException or CustomAttributeFormatException) { }
+            handlersSeen = all.Length;
+            handlerSteps.Clear();
+            var handlers = new List<Type>();
+            foreach (var a in all)
+            {
+                if (a.IsDynamic) continue;
+                try { foreach (var h in a.GetCustomAttributes<System.Reflection.Metadata.MetadataUpdateHandlerAttribute>()) handlers.Add(h.HandlerType); }
+                catch (Exception e) when (e is TypeLoadException or FileNotFoundException or CustomAttributeFormatException) { }
+            }
+            foreach (var step in new[] { "ClearCache", "UpdateApplication" })
+                foreach (var h in handlers)
+                    if (h.GetMethod(step, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, [typeof(Type[])]) is { } m)
+                        handlerSteps.Add(m);
         }
-        foreach (var step in new[] { "ClearCache", "UpdateApplication" })
-            foreach (var h in handlers)
-                if (h.GetMethod(step, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, [typeof(Type[])]) is { } m)
-                    try { m.Invoke(null, [null]); }
-                    catch (TargetInvocationException e) { Log.Warn($"hot reload: {h.Name}.{step} threw {e.InnerException?.Message}"); }
+        foreach (var m in handlerSteps)
+            try { m.Invoke(null, [changed]); }
+            catch (TargetInvocationException e) { Log.Warn($"hot reload: {m.DeclaringType?.Name}.{m.Name} threw {e.InnerException?.Message}"); }
+    }
+
+    static int handlersSeen = -1;
+    static readonly List<MethodInfo> handlerSteps = new();
+
+    /// <summary>The patch's changed types as the running assembly has them; null (every type) if one can't be found.</summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "editor only")]
+    Type[] Changed(List<int> tokens)
+    {
+        var types = new Type[tokens.Count];
+        for (int i = 0; i < tokens.Count; i++)
+            try { types[i] = Assembly.ManifestModule.ResolveType(tokens[i]); }
+            catch (ArgumentException) { return null; }
+        return types;
     }
 
     /// <summary>Unity's domain reload on entering Play: the same compiled code loaded afresh and swapped in, so every
