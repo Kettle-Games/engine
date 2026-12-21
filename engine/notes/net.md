@@ -1300,3 +1300,21 @@ different instance now resets it.
 - Not covered: rewinding an object deleted since then by name (it isn't in the scene to name; rewind the world, or
   restore). Rewind is refused past a later entry that changed files and the scene together (as restore is).
 
+### Goal 9: pictures of what changed (Dec 22)
+
+- `ChangesPictures.cs`: `ChangeView(Kind, Scene, Title, Before, After, Focus, Lines, BeforeName, AfterName)`.
+  - `ChangePictures.Since`: HEAD's version of each open scene against the data now.
+  - `ChangePictures.Incoming`: `git fetch`, then HEAD against `@{u}` for each scene changed between them. Nothing when
+    the branch has no upstream.
+  - `ChangePictures.Conflicts`: the scene as it is (the merged file keeps ours) against a copy with every conflict's
+    theirs applied at the data level, as `changes resolve … theirs` would. Parent and order conflicts aren't drawn
+    differently; the words say them.
+- `SceneDiff.ChangedObjects` moved from `kettle pictures` into the kernel. It finds objects added, removed or changed;
+  the parts of something changed as a whole are outlined with it.
+- `IViews.ChangePictures(view, folder)` is a default interface method (returns null). The editor's Session implements
+  it with `ScenePictures.Make` at 640×360, loading the two scenes into its runtime and unloading them after. During a
+  shell's frame it's held until the frame is drawn, as `shot` is.
+- `ScenePictures.Make` takes the two labels (MINE/THEIRS for conflicts) and has five more letters.
+- For the editor lane: the panel can send `changes pictures since|incoming|conflicts` and show
+  `build/changes/KIND/SCENE/compare.png` (or call `ChangePictures.*` and `IViews.ChangePictures` itself).
+

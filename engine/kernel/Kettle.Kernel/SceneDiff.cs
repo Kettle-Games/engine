@@ -1,3 +1,4 @@
+using System.Text;
 namespace Kettle.Kernel;
 
 /// <summary>
@@ -174,5 +175,31 @@ public static class SceneDiff
         foreach (var f in from.DepthFirst())
             if (!to.Contains(f.Id) && (f.Parent.IsNone || to.Contains(f.Parent))) lines.Add("removed " + from.PathOf(f.Id));
         return lines;
+    }
+
+    /// <summary>Objects added, removed, or changed in any way (name, parent, order of children, components, fields).</summary>
+    public static List<ObjectId> ChangedObjects(SceneData a, SceneData b)
+    {
+        string Sig(SceneData s, ObjectData o)
+        {
+            var sb = new StringBuilder(o.Name).Append('|').Append(o.Parent).Append('|');
+            foreach (var c in o.Components)
+            {
+                sb.Append(c.Type).Append(':').Append(c.Name).Append('{');
+                foreach (var (k, v) in c.Fields) sb.Append(k).Append('=').Append(v.ToJson()).Append(';');
+                sb.Append('}');
+            }
+            return sb.ToString();
+        }
+        var ids = new HashSet<ObjectId>(a.Objects.Select(o => o.Id));
+        ids.UnionWith(b.Objects.Select(o => o.Id));
+        var changed = ids.Where(id => a.Get(id) is not { } x || b.Get(id) is not { } y || Sig(a, x) != Sig(b, y)).ToHashSet();
+        // a part of something that changed as a whole (a placed prefab's pieces) is outlined with it, not on its own
+        bool UnderChanged(ObjectId id, SceneData s)
+        {
+            for (var o = s.Get(id); o != null && !o.Parent.IsNone; o = s.Get(o.Parent)) if (changed.Contains(o.Parent)) return true;
+            return false;
+        }
+        return changed.Where(id => !UnderChanged(id, b) && !UnderChanged(id, a)).ToList();
     }
 }

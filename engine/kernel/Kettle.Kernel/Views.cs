@@ -15,6 +15,10 @@ public interface IViews
     /// <summary>Saves the replay buffer's last seconds into <paramref name="folder"/> and renders them offline (in the
     /// background: its manifest.json says when it's done). A host with no replay buffer refuses.</summary>
     string Clip(string folder, ClipOptions options) => throw new CommandError("this host keeps no replay buffer");
+    /// <summary>Draws a change's before and after from one camera framing what changed (goal 9) into
+    /// <paramref name="folder"/>: before.png, after.png, compare.png. Returns compare.png's path, or null when this
+    /// host can't draw (the words are still given).</summary>
+    string ChangePictures(ChangeView view, string folder) => null;
 }
 
 /// <summary>A clip's choices: its last <see cref="Seconds"/> of play, a social preset's shape (vertical, square, wide;

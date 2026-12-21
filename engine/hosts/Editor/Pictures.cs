@@ -31,7 +31,7 @@ static class PicturesVerb
             string now = to == null ? (File.Exists(session.Project.PathOf(path)) ? File.ReadAllText(session.Project.PathOf(path)) : null) : git.Show(to, path);
             var before = was == null ? new SceneData() : SceneFormat.Read(was, path);
             var after = now == null ? new SceneData() : SceneFormat.Read(now, path);
-            var changed = Changed(before, after);
+            var changed = SceneDiff.ChangedObjects(before, after);
             var lines = SceneDiff.Describe(before, after);
             string name = Path.GetFileName(path).Replace(".scene.json", "");
             string dir = Path.Combine(outDir, name);
@@ -54,31 +54,5 @@ static class PicturesVerb
         File.WriteAllText(mdPath, md.ToString());
         Log.Info($"pictures: {Changes.Plural(scenes.Count, "scene")} → {outDir}; summary {mdPath}");
         return problems == 0 ? 0 : 1;
-    }
-
-    /// <summary>Objects added, removed, or changed in any way (name, parent, order of children, components, fields).</summary>
-    static List<ObjectId> Changed(SceneData a, SceneData b)
-    {
-        string Sig(SceneData s, ObjectData o)
-        {
-            var sb = new StringBuilder(o.Name).Append('|').Append(o.Parent).Append('|');
-            foreach (var c in o.Components)
-            {
-                sb.Append(c.Type).Append(':').Append(c.Name).Append('{');
-                foreach (var (k, v) in c.Fields) sb.Append(k).Append('=').Append(v.ToJson()).Append(';');
-                sb.Append('}');
-            }
-            return sb.ToString();
-        }
-        var ids = new HashSet<ObjectId>(a.Objects.Select(o => o.Id));
-        ids.UnionWith(b.Objects.Select(o => o.Id));
-        var changed = ids.Where(id => a.Get(id) is not { } x || b.Get(id) is not { } y || Sig(a, x) != Sig(b, y)).ToHashSet();
-        // a part of something that changed as a whole (a placed prefab's pieces) is outlined with it, not on its own
-        bool UnderChanged(ObjectId id, SceneData s)
-        {
-            for (var o = s.Get(id); o != null && !o.Parent.IsNone; o = s.Get(o.Parent)) if (changed.Contains(o.Parent)) return true;
-            return false;
-        }
-        return changed.Where(id => !UnderChanged(id, b) && !UnderChanged(id, a)).ToList();
     }
 }
