@@ -45,13 +45,13 @@ static class TerrainRoadChecks
             if (File.Exists(Path.Combine(dir, n + ".png"))) File.Copy(Path.Combine(dir, n + ".png"), Paths.Of($"docs/status/{folder}/{prefix}{n}.png"), overwrite: true);
     }
 
-    [Check("terrain-road-meadow", Order = 83, Slow = true)]
-    static void Meadow()
+    /// <summary>Meadow with a 128 m terrain put in (ground.terrain.json: two hills and a dip in a layer "Land", a ground
+    /// picture over it once, the flat terrain look) and a water material (water.material.json, "Kettle/Water").</summary>
+    static void MeadowProject(string root, float baseHeight)
     {
-        string root = Paths.Scratch("terrain-road-meadow-project");
         KernelChecks.CopyMeadow(root);
         // a terrain with a ground picture over it once (a road's paint goes on a picture), grass green with a little variation
-        var ground = new TerrainData { Resolution = 129, Size = new Vector3(128, 32, 128), BaseHeight = 0 };
+        var ground = new TerrainData { Resolution = 129, Size = new Vector3(128, 32, 128), BaseHeight = baseHeight };
         // rough ground, in the file already (a layer "Land"): two hills and a dip the road crosses
         TerrainStroke Brush(TerrainTool tool, float x, float z, float radius, float strength)
         {
@@ -72,6 +72,14 @@ static class TerrainRoadChecks
         Kettle.Platform.GpuDevice.WritePng(Path.Combine(root, "ground.png"), px, 512, 512);
         // drawn with the flat terrain look (its picture, lit), as a game sets it
         File.WriteAllText(Path.Combine(root, "ground.material.json"), """{"kettle": "material", "version": 1, "name": "Ground", "shader": "Kettle/Flat Terrain", "floats": {"_Faceted": 0}}""");
+        File.WriteAllText(Path.Combine(root, "water.material.json"), """{"kettle": "material", "version": 1, "name": "Water", "shader": "Kettle/Water", "colors": {"_Foam": [0.4, 0.8, 0.12, 0.15]}}""");
+    }
+
+    [Check("terrain-road-meadow", Order = 83, Slow = true)]
+    static void Meadow()
+    {
+        string root = Paths.Scratch("terrain-road-meadow-project");
+        MeadowProject(root, 0);
         string dir = Paths.Scratch("terrain-road-meadow");
         string before = File.ReadAllText(Path.Combine(root, "ground.terrain.json"));
         var lines = new List<string>();
@@ -100,6 +108,77 @@ static class TerrainRoadChecks
         Expect.That(hidden < made / 4, $"its layer hidden, the ground as it was: {hidden:P2} differs (the road {made:P1})");
         Keep(dir, "render", "terrain-road-meadow-", "before", "after", "hidden", "close");
         Note.Add($"a road over Meadow's hills: {made:P1} of the view, its layer hidden {hidden:P2}; undone, the file as before");
+    }
+
+    [Check("terrain-river-meadow", Order = 83, Slow = true)]
+    static void RiverMeadow()
+    {
+        string root = Paths.Scratch("terrain-river-meadow-project");
+        MeadowProject(root, 4);
+        string dir = Paths.Scratch("terrain-river-meadow");
+        string before = File.ReadAllText(Path.Combine(root, "ground.terrain.json"));
+        string scene = File.ReadAllText(Path.Combine(root, "scenes", "meadow.scene.json"));
+        var lines = new List<string>();
+        var at = new Dictionary<string, int>();
+        void L(string l) => lines.Add(l);
+        void P(string name, string l) { lines.Add(l); at[name] = lines.Count; }
+        L("shell studio"); L("panels focus"); L("open scenes/meadow.scene.json"); L("frames 2"); L("select none");
+        L("active World/Ground off"); L("active Player off"); L("active World/Oak off");
+        P("hills", "create Hills with Transform localPosition=(-64, 0, -64) Terrain data=\"ground.terrain.json\" material=\"ground.material.json\"");
+        L("look at 2 5 -2 58 35 40"); L("frames 20"); L("shot before.png");
+        P("river", "terrain river Hills along (-45, 25) (-20, -12) (4, -2) (30, 12) (55, 30) width 5 depth 1.2 water \"water.material.json\"");
+        L("frames 20"); L("shot after.png");
+        L("look at 2 4 -6 22 210 28"); L("frames 20"); L("shot close.png");
+        L("undo");
+        L("frames 2");
+        var s = Run(root, dir, lines);
+        string A(string n) => s.Answers.TryGetValue(at[n], out var a) ? a : null;
+        Expect.That(A("river") is { } r && r.StartsWith('#') && r.Contains("in layer \"River\"") && r.Contains("its water River"), "the river: " + A("river"));
+        Expect.Equal(before, File.ReadAllText(Path.Combine(root, "ground.terrain.json")), "undone, the terrain file byte for byte as before");
+        Expect.That(!File.ReadAllText(Path.Combine(root, "scenes", "meadow.scene.json")).Contains("\"River\""), "and the scene without its water");
+        double made = Differ(s.Pics["before"], s.Pics["after"]);
+        Expect.That(made > 0.01, $"the river shows: {made:P1} of the view changed");
+        Keep(dir, "render", "terrain-river-meadow-", "before", "after", "close");
+        Note.Add($"a river down through Meadow's hills: {made:P1} of the view; undone, the file as before and its water gone");
+    }
+
+    [Check("bards-terrain-river", Order = 67, Slow = true)]
+    static void BardsRiver()
+    {
+        string converted = Path.Combine(Path.GetTempPath(), "kettle-checks", "bards-converted");
+        if (!File.Exists(Path.Combine(converted, "kettle.project.json")) || !Directory.Exists(Path.Combine(converted, "scripts")))
+            throw new SkipCheck("no converted Bards (run bards-convert first)");
+        string root = Paths.Scratch("bards-terrain-river-project");
+        foreach (var d in Directory.GetDirectories(converted))
+        {
+            string name = Path.GetFileName(d), to = Path.Combine(root, name);
+            if (name is "models" or "StreamingAssets" or "collision" or ".kettle") Directory.CreateSymbolicLink(to, d);
+            else BardsStudioChecks.CopyTree(d, to);
+        }
+        foreach (var f in Directory.GetFiles(converted)) File.Copy(f, Path.Combine(root, Path.GetFileName(f)));
+        const string terrain = "\"Overworld Terrain\"", file = "terrains/overworld-terrain.terrain.json";
+        string before = File.ReadAllText(Path.Combine(root, file));
+        string dir = Paths.Scratch("bards-terrain-river");
+        var lines = new List<string>();
+        var at = new Dictionary<string, int>();
+        void L(string l) => lines.Add(l);
+        void P(string name, string l) { lines.Add(l); at[name] = lines.Count; }
+        L("shell studio"); L("panels focus"); L("open scenes/Overworld.scene.json"); L("frames 2"); L("stop"); L("select none");
+        L("look at 118 40 -206 85 130 26"); L("frames 20"); L("shot before.png");
+        P("grass", $"terrain detail-map {terrain} \"Grass\" \"Assets/World/Generated/Grass.png\"");
+        P("river", $"terrain river {terrain} along (64, -236) (98, -214) (128, -200) (174, -174) width 6 depth 1.5 water \"Assets/World/Generated/Materials/Water River.mat\"");
+        L("frames 20"); L("shot after.png");
+        L("look at 112 40 -208 22 250 24"); L("frames 20"); L("shot close.png");
+        L("undo"); L("undo");
+        L("frames 2");
+        var s = Run(root, dir, lines);
+        string A(string n) => s.Answers.TryGetValue(at[n], out var a) ? a : null;
+        Expect.That(A("river") is { } r && r.StartsWith('#') && r.Contains("grass mown") && r.Contains("its water"), "the river, its grass mown and its water: " + A("river"));
+        Expect.Equal(before, File.ReadAllText(Path.Combine(root, file)), "undone, the terrain file byte for byte as before");
+        double made = Differ(s.Pics["before"], s.Pics["after"]);
+        Expect.That(made > 0.005, $"the river shows: {made:P1} of the view changed");
+        Keep(dir, "bards", "terrain-river-", "before", "after", "close");
+        Note.Add($"a river across the Overworld in Bards' own river water: {made:P1} of the view; undone, the file as before");
     }
 
     [Check("bards-terrain-road", Order = 67, Slow = true)]

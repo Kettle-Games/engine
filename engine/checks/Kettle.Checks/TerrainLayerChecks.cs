@@ -222,4 +222,66 @@ static class TerrainLayerChecks
         Expect.That(clean, "undone, the mask as it loaded");
         Note.Add($"a road into a road mask: red {centre.red} at its middle, {edge.red} at its edge, {near.red} 4 m out, plain where nearest; a crossing keeps the nearer; hidden and undone, the mask as loaded");
     }
+
+    /// <summary>The second generator: a river from its source down, its surface only ever falling, a channel carved to its
+    /// depth under it in a layer of its own, and its water (a River ribbon at the surface) made with it: one entry.</summary>
+    [Check("terrain-river", Order = 81)]
+    static void River()
+    {
+        string dir = Paths.Scratch("terrain-river");
+        KernelChecks.CopyMeadow(dir);
+        new TerrainData { Resolution = 129, Size = new Vector3(128, 32, 128), BaseHeight = 4 }.Save(Path.Combine(dir, "ground.terrain.json"));
+        using var k = Kernel.Kernel.Open(dir);
+        var r = new Runtime { Deterministic = true, Editing = true };
+        r.ReadFile = path => File.Exists(Path.Combine(dir, path)) ? File.ReadAllBytes(Path.Combine(dir, path)) : null;
+        RenderModule.Register(r.Types);
+        TerrainModule.Register(r, dir);
+        var live = new LiveBridge(k, r).Start();
+        Ok(k, "create Ground with Transform localPosition=(-64, 0, -64) Terrain data=\"ground.terrain.json\" collide=false");
+        var terrain = live.Find("Ground").GetComponent<Kettle.Terrain.Terrain>();
+        string file = Path.Combine(dir, "ground.terrain.json");
+        float H(float x, float z) => terrain.SampleHeight(new Vector3(x, 0, z));
+        // a slope down to the east with a hump the river has to cut through
+        Ok(k, "terrain raise Ground at (-50, 0) radius 40 strength 6 falloff 1 in \"Land\"");
+        Ok(k, "terrain raise Ground at (20, 0) radius 10 strength 2 falloff 1 in \"Land\"");
+        string before = File.ReadAllText(file);
+        float hump = H(20, 0);
+        int entries = k.History.UndoStack.Count;
+
+        string said = Ok(k, "terrain river Ground along (-55, -10) (-20, 5) (20, 0) (55, 10) width 6 depth 1.5");
+        r.Step();
+        Expect.Equal(entries + 1, k.History.UndoStack.Count, "one History entry");
+        Expect.That(said.Contains("in layer \"River\"") && said.Contains("its water River"), "its own layer and its water: " + said);
+        var f = TerrainFile.Parse(File.ReadAllText(file));
+        var layer = f.Layers.Find(l => l.Name == "River");
+        Expect.That(layer != null && layer.Strokes.Count(x => x.Tool == TerrainTool.Set) > 5 && layer.Strokes.Any(x => x.Tool == TerrainTool.Paint), $"set strokes and a paint stroke ({layer?.Strokes.Count} strokes)");
+        var water = live.Find("River")?.GetComponent<Kettle.Render.River>();
+        Expect.That(water != null && water.points.Length > 10, $"a River object with its ribbon's points ({water?.points.Length})");
+        var pts = water.points;
+        bool falls = true;
+        for (int i = 1; i < pts.Length; i++) falls &= pts[i].Y <= pts[i - 1].Y + 1e-3f;
+        Expect.That(falls, "its surface never rises downstream");
+        Expect.That(pts[0].Y > pts[^1].Y + 1, $"and falls along the slope ({pts[0].Y:F2} m to {pts[^1].Y:F2} m)");
+        // the bed: under the surface by about the depth, mid-stream; the water under the ground either side
+        float worstBed = 0, dry = 0; int n = 0;
+        for (int i = 2; i < pts.Length - 2; i += 3)
+        {
+            var p = pts[i];
+            worstBed = Math.Max(worstBed, MathF.Abs(H(p.X, p.Z) - (p.Y - 1.5f)));
+            var q = pts[i + 1] - pts[i - 1];
+            var side = Vector3.Normalize(new Vector3(q.Z, 0, -q.X));
+            foreach (float off in new[] { 6f, 9f })   // the bank's middle and its top (6 m wide, banks of 6 m)
+                if (H(p.X + side.X * off, p.Z + side.Z * off) < p.Y || H(p.X - side.X * off, p.Z - side.Z * off) < p.Y) { dry++; break; }
+            n++;
+        }
+        Expect.That(worstBed < 0.35f, $"the bed {worstBed:F2} m off the surface less its depth at worst");
+        Expect.That(dry == 0, $"the banks hold the water: {dry} of {n} places spill");
+        Expect.That(H(20, 1) < hump - 2, $"cut through the hump ({hump:F2} m to {H(20, 1):F2} m)");
+        Expect.That(MathF.Abs(H(0, 40) - 4) < 0.01f, "away from it, the ground untouched");
+        Ok(k, "undo");
+        r.Step();
+        Expect.Equal(before, File.ReadAllText(file), "undone, the file as before");
+        Expect.That(live.Find("River") == null, "and its water gone");
+        Note.Add($"a river through a hump: {layer.Strokes.Count} strokes, one entry, {pts.Length} points of water falling {pts[0].Y - pts[^1].Y:F1} m and never rising; the bed within {worstBed:F2} m of its depth, the banks holding; undone, the file as before and the water gone");
+    }
 }
