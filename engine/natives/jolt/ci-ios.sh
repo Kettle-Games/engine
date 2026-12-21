@@ -10,9 +10,10 @@ rm -rf ~/.nuget/packages/kettle.jolt.native.ios out/feed/Kettle.Jolt.Native.iOS.
 dotnet pack packages/Kettle.Jolt.Native.iOS -c Release -o out/feed --nologo -v quiet
 dotnet run --project probe/Desktop -c Release --nologo -v quiet > out/osx.txt
 
-# published, so NativeAOT compiles it as it does the Kettle player on a device (a plain `dotnet build` for the simulator
-# runs Mono instead, where JoltPhysicsSharp's [LibraryImport("joltc")] would need "__Internal"); signed ad hoc below
-dotnet publish probe/Ios -c Release -r iossimulator-arm64 --nologo -v quiet -p:EnableCodeSigning=false -p:ValidateXcodeVersion=false
+# NativeAOT, as the Kettle player on a device. The iOS SDK refuses `dotnet publish` for a simulator, and a plain
+# `dotnet build` runs Mono, where JoltPhysicsSharp's [LibraryImport("joltc")] would need "__Internal" (DllNotFound).
+# _IsPublishing=true is what publish sets and what the SDK keys NativeAOT on (Xamarin.Shared.Sdk.props: _UseNativeAot).
+dotnet build probe/Ios -c Release -r iossimulator-arm64 --nologo -v quiet -p:_IsPublishing=true -p:EnableCodeSigning=false -p:ValidateXcodeVersion=false
 APP="$(find probe/Ios/bin/Release -name 'JoltProbe.Ios.app' -type d | head -1)"
 # as engine/pipeline's Builder does: drop each binary's linker signature, sign it ad hoc, then the bundle
 # (re-signing only the bundle over the linker's signature gets the app killed at launch: "Code Signature Invalid")
