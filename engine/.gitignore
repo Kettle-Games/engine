@@ -3,8 +3,5 @@ obj/
 .artifacts/
 .kettle/
 build/
-# converted Bards content stays out of git; its port plan (port.json, replacements/) is ours and tracked
-games/Bards/*
-!games/Bards/port.json
-!games/Bards/README.md
-!games/Bards/replacements/
+# converted Bards content stays out of git (an older layout converted into games/Bards); its port (ports/bards) is ours
+games/Bards/

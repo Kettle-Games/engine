@@ -151,7 +151,7 @@ static class TryBards
             }
             var sw = Stopwatch.StartNew();
             Console.WriteLine("1/2 converting Bards (a few minutes the first time)…");
-            int code = Cli.Run(["convert-unity", "--from", bards, "--out", project, "--name", "Bards", "--port", Path.Combine(engine, "games", "Bards")]);
+            int code = Cli.Run(["convert-unity", "--from", bards, "--out", project, "--name", "Bards", "--port", Path.Combine(engine, "ports", "bards")]);
             if (code != 0) return Fail("converting Bards failed (above)");
             if (before != null && GitStatus(bards) != before)
                 Console.WriteLine("warning: Bards' git status changed while converting. Kettle only reads it; was Unity or something else writing to it?");

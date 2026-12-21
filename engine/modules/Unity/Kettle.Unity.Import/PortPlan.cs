@@ -3,12 +3,22 @@ using System.Text.Json;
 namespace Kettle.Unity.Import;
 
 /// <summary>
-/// How one game's scripts come over beyond the rewrite rules: kept in the engine repository beside the game
-/// (games/&lt;Game&gt;/port.json), never in the game's own project.
-/// <code>{ "drop": ["Assets/Scripts/SoundGym/"], "replacements": "replacements" }</code>
-/// <c>drop</c>: script paths (or folders, ending in /) left out of the port. <c>replacements</c>: a folder of
-/// hand-written Kettle scripts. One named like a game script (same file name) stands in for it; one that matches none
-/// is added (a package's API the game uses, written for Kettle). Each choice is noted in QUESTIONS.md.
+/// One game's port: what it needs beyond the converter's general rules, kept in the engine repository in a port folder
+/// (ports/&lt;game&gt;/port.json), never in the game's own project. Every field is optional:
+/// <code>{
+///   "name": "Bards",
+///   "source": ["$KETTLE_BARDS", "../../bards", "C:/Projects/bards"],
+///   "drop": ["Assets/Scripts/SoundGym/"],
+///   "replacements": "replacements",
+///   "shaderMap": "shader-map.json"
+/// }</code>
+/// <c>name</c>: the converted project's name. <c>source</c>: where the Unity project is usually found (an environment
+/// variable as <c>$NAME</c>; a relative path from the engine folder, Kettle.slnx's), first one there wins; for tools such
+/// as <c>kettle try</c>. <c>drop</c>: script paths (or folders, ending in /) left out of the port. <c>replacements</c>:
+/// a folder of hand-written Kettle scripts. One named like a game script (same file name) stands in for it; one that
+/// matches none is added (a package's API the game uses, written for Kettle). <c>shaderMap</c>: the game's shader and
+/// property names → Kettle's (render's ShaderMap), copied to the converted project's root. Each choice is noted in
+/// QUESTIONS.md.
 /// </summary>
 public sealed class PortPlan
 {
@@ -16,14 +26,30 @@ public sealed class PortPlan
     /// <summary>Replacement file name → its text.</summary>
     public readonly SortedDictionary<string, string> Replacements = new(StringComparer.Ordinal);
     public int Dropped, Replaced, Added;
+    /// <summary>The port folder (null for none).</summary>
+    public string Dir { get; private set; }
+    public string Name { get; private set; }
+    public readonly List<string> Sources = new();
+    /// <summary>The shader map's file in the port folder, or null.</summary>
+    public string ShaderMap { get; private set; }
+
+    /// <summary>The file a converted project keeps the port's shader map in (render's ShaderMap reads it there).</summary>
+    public const string ShaderMapFile = "shader-map.json";
 
     public static PortPlan Load(string dir)
     {
         var plan = new PortPlan();
         if (dir == null) return plan;
+        plan.Dir = Path.GetFullPath(dir);
         string file = Path.Combine(dir, "port.json");
         if (!File.Exists(file)) return plan;
         using var doc = JsonDocument.Parse(File.ReadAllText(file));
+        if (doc.RootElement.TryGetProperty("name", out var name)) plan.Name = name.GetString();
+        if (doc.RootElement.TryGetProperty("source", out var source))
+            foreach (var d in source.EnumerateArray()) plan.Sources.Add(d.GetString());
+        if (doc.RootElement.TryGetProperty("shaderMap", out var map) && map.GetString() is { } mapFile)
+            plan.ShaderMap = File.Exists(Path.Combine(dir, mapFile)) ? Path.Combine(plan.Dir, mapFile)
+                : throw new FileNotFoundException($"{file}: no shader map {mapFile}", Path.Combine(dir, mapFile));
         if (doc.RootElement.TryGetProperty("drop", out var drop))
             foreach (var d in drop.EnumerateArray()) plan.Drop.Add(d.GetString());
         if (doc.RootElement.TryGetProperty("replacements", out var rep) && rep.GetString() is { } folder && Directory.Exists(Path.Combine(dir, folder)))
@@ -45,6 +71,24 @@ public sealed class PortPlan
             if (same.Count == 1) { scripts[same[0]] = text; Replaced++; }
             else { scripts["Assets/Kettle/" + rel] = text; Added++; }
         }
+    }
+
+    /// <summary>The first of <see cref="Sources"/> that is a Unity project (has an Assets folder), or null.
+    /// <paramref name="engine"/> (the folder of Kettle.slnx) is what relative ones are taken from.</summary>
+    public string FindSource(string engine)
+    {
+        foreach (var s in Sources)
+        {
+            string path = s.StartsWith('$') ? Environment.GetEnvironmentVariable(s[1..]) : Path.IsPathRooted(s) ? s : Path.Combine(engine, s);
+            if (!string.IsNullOrEmpty(path) && Directory.Exists(Path.Combine(path, "Assets"))) return Path.GetFullPath(path);
+        }
+        return null;
+    }
+
+    /// <summary>Puts the port's project files into a converted project: its shader map, at the root.</summary>
+    public void Install(string projectRoot)
+    {
+        if (ShaderMap != null) File.Copy(ShaderMap, Path.Combine(projectRoot, ShaderMapFile), overwrite: true);
     }
 
     public override string ToString() => $"{Dropped} dropped, {Replaced} replaced, {Added} added by the port plan";

@@ -315,7 +315,7 @@ From 19 Dec each lane writes its new notes in its own file in [notes/](notes/REA
   relies on the colour clamp (it can look soft while it moves). Motion vectors come with skinned animation.
 - FSR's RCAS sharpening defaults to 1 stop below the most, not AMD's 0.2: with 0.2 the upscaled picture came out
   half again as sharp as the full-size one (overshoot on soft, foggy scenes). `SceneRenderer.Sharpness` changes it.
-- Milestone 13: converted Bards content isn't committed. `engine/games/Bards/` is ignored by git (all but its port plan: port.json and replacements/), and the checks
+- Milestone 13: converted Bards content isn't committed. `engine/games/Bards/` is ignored by git (its port, port.json and replacements/, is in `engine/ports/bards/`), and the checks
   convert into a scratch folder. Bards' licence isn't written down, and the engine repository may be public. Pictures
   of the converted Bards are in `docs/status` (m13-overworld*.png), as for other milestones; they can come out if
   Bards should stay private.
@@ -459,7 +459,7 @@ The user's guidance (relayed 2026-12-19): keep the human decisions (gameplay rul
 numbers, names players see), not the "how". The visuals, the character controller, the horse, the caravan and most
 systems are the reference and port **faithfully**: the same numbers, timings, camera and look. Only dev tools,
 scaffolding, duplicated code and code that works around Unity are rewritten **cleanly**. The plan lives in
-`games/Bards/port.json`; replacements live in `games/Bards/replacements/`. Each choice is listed here to overrule.
+`ports/bards/port.json`; replacements live in `ports/bards/replacements/`. Each choice is listed here to overrule.
 
 - **SoundGym dropped** (`Assets/Scripts/SoundGym/`, 279 of the compiler errors): an IMGUI sound-testing tool for
   development. Kettle won't grow IMGUI for it. It can be rebuilt on GameUI if wanted.
@@ -537,7 +537,7 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   (as Unity always does). A Local/Global switch for rotate can come with the inspector work.
 - The Kettle.Shell module budget is now 96 KB (was 64): it's editor-only and never ships in a game.
 - **Input glyphs**: Kettle-Games/core's InputFamily, InputFamilies, InputGlyphs and InputGlyphsSO (Bards takes them
-  from the com.kettle.inputicons package) are replacements in `games/Bards/replacements/InputIcons/`, on Kettle's
+  from the com.kettle.inputicons package) are replacements in `ports/bards/replacements/InputIcons/`, on Kettle's
   input: the pad's make comes from SDL (`Gamepad.make`) instead of Unity layout names, and a pad's face buttons are
   named for its make ("Cross"). Quest is the family on Android. The glyph table (Resources/InputGlyphs.asset) and its
   sprites don't load yet: data assets and sprites are the converter's next piece, and until then prompts show the

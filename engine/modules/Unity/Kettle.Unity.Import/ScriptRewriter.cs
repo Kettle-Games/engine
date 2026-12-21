@@ -110,6 +110,7 @@ public sealed class ScriptRewriter
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, text);
         }
+        plan?.Install(outDir);
         string md = ErrorsMarkdown(errors, files, Applied);
         return plan == null ? md : md.Replace("## Rewritten for Kettle\n", $"## Rewritten for Kettle\n\nThe port plan: {plan}.\n");
     }
