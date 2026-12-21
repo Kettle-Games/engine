@@ -253,7 +253,7 @@ the boards and an edit-script check.
   Pause · Play · Step (Ctrl P; Pause F2, also before Play; Step F3; no Restart). Stopped, edits change the scene's
   base. Running, a scene object's inspector has **Save play mode edits** (Ctrl L; per object for the run, default in
   Preferences, off: changes last until Stop, whose toast offers *Keep them*; on: kept in the scene); spawned objects are
-  tagged and have Keep; edits never toast. **Editor | Game** (F4) starts
+  tagged and always go at Stop; edits never toast. **Editor | Game** (F4) starts
   the tool pill: Editor is a free fly camera with Unity's scene-view controls, picking, gizmos and panels, and the
   game gets no keyboard or mouse; Game is the game's camera and all input, and the rest of the editor hides (only
   the run pill and Editor | Game stay; a gamepad always drives the game). Play switches to Game, Stop to Editor. No full screen

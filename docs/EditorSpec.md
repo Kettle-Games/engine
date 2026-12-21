@@ -29,7 +29,7 @@ contrast) set the same keys.
 | Text on highlight | `#FFFFFF` | new `onAccent` | Never dark text on blue. |
 | Text | `#FFFFFF` | `text` | |
 | Text, secondary | white at .85–.88 | `textDim` (`#FFFFFFB0` today: raise to `#FFFFFFE0`) | Subtitles, counts, field labels. Never below .8 on glass: it must stay 4.5:1. |
-| Text on light | `#1D2623` | `textOnLight` | Dark text on near-white chips (keycaps, switches' knob, "Keep"). |
+| Text on light | `#1D2623` | `textOnLight` | Dark text on near-white chips (keycaps, strong buttons). |
 | Text shadow | `0 1px 2px rgba(0,0,0,.45)` | new `textShadow` | On all white text on glass; none on blue or white fills. |
 | Danger | `#D93A3F` | `danger` (today `#FF7A70`: change it) | Error badge, error icon tile. 4.5:1 with white. |
 | Warning | `#F2B84B` | `waiting` | Amber, warnings only. |
@@ -42,7 +42,7 @@ contrast) set the same keys.
 | Control fill | `rgba(255,255,255,.12)` (chips, inputs), `.14` (buttons) | `control` | |
 | Control hover | `rgba(255,255,255,.16)`, | `controlHover` | |
 | Control on (toggled, not the tool) | `rgba(255,255,255,.20)` | new `controlOn` | Panel toggles when open, grid/list. |
-| Near-white fill | `rgba(255,255,255,.92)` | `controlActive` | Strong buttons ("Keep", "Copy invite link"), the current option of a choice. |
+| Near-white fill | `rgba(255,255,255,.92)` | `controlActive` | Strong buttons ("Keep them", "Copy invite link") only. |
 | Separator | `rgba(255,255,255,.16)` (rules), `.28` (pill dividers) | `separator` + new `separatorStrong` | |
 | People | you `#2270E8` (follows `accent`), then `#D03A70`, `#0B7F6F`, agents `#7C4DEB` | new `people` (a list) | Each ≥ 4.5:1 with white. More people: `#B4532A`, then repeat. |
 | Highlight choices | `#2270E8`, `#7C4DEB`, `#D03A70`, `#0B7F6F`, `#B4532A` | new `accentChoices` | The kettle menu's swatches. |
@@ -162,7 +162,7 @@ is in the tool pill (4.9).
 
 **Row 1, always** (gap 2, never changes width, so Stop lands where Play was):
 1. **Pause** — 30 × 30, radius 9, `pause` 14 (stroke 2.6). A toggle that works **before Play
-   too**: pressed while stopped (near-white fill, dark icon), the run starts paused on its first
+   too**: pressed while stopped (`controlOn` fill `rgba(255,255,255,.2)`, white icon), the run starts paused on its first
    frame. F2.
 2. **Play / Stop** — `accent`, 30 high, radius 9, white 12/700. Stopped: padding 0 11, gap 7,
    `play` 10 (filled) + "Play". Running: padding 0 10, gap 7, a 9 × 9 white square (radius 2) and
@@ -175,7 +175,8 @@ is in the tool pill (4.9).
 
 **Choices** (Editor | Game in the tool pill): a row of buttons, gap 2, **no track
 or fill behind them**. Each: 30 high, padding 0 11, radius 11, gap 6, icon 14 (stroke 2.2),
-12/600. **The current one:** near-white `rgba(255,255,255,.92)` fill, dark `#1D2623` icon and text.
+12/600. **The current one:** `controlOn` fill `rgba(255,255,255,.2)`, white icon and text: the same
+soft fill as a panel toggle that is open (2026-12-21: no near-white highlight on choices).
 **The other:** plain white icon and text, no fill; hover `rgba(255,255,255,.14)`. Names say the
 state: never an on/off switch, never a crossed icon.
 
@@ -199,7 +200,7 @@ never a strip of reminders, never a key covering the control.
   with Pause pressed while stopped, "Starts paused · Step to advance a frame · F2".
 - *Pause on errors* is in the console window and on the error toast. Nothing needs a menu.
 
-### 4.3b People corner (top right) — boards R10Stopped, R8People
+### 4.3b People corner (top right) — boards R10Stopped, R10People
 
 Row (30 high, padding 0, gap 2): **Inspector toggle** (`panel-right` 16, I; `controlOn` while
 open) · **People**: avatars 24 × 24, overlapping by 7, 2 px border `rgba(20,26,24,.6)`, initials
@@ -208,7 +209,7 @@ open) · **People**: avatars 24 × 24, overlapping by 7, 2 px border `rgba(20,26
 radius 9, `rgba(255,255,255,.14)`, 12/600; opens *People and sharing* at its invite buttons).
 Opened (I, or selecting something), the corner grows into the inspector.
 
-### 4.4 People and sharing — board R8People
+### 4.4 People and sharing — board R10People
 
 Popover 300 wide. A row per person (padding 7 10, gap 10): a 28 px avatar, the name (13/600) over
 where they are and what they're doing (11, .88), and "Editing" / "Playing" (11) at the right.
@@ -233,8 +234,9 @@ The people corner, opened. Under its row: a rule, then:
     the horse. Every object starts each run with the default, **Preferences › Save play mode edits**
     (off unless changed). Ctrl L flips it for the selection.
   - No text around it. Tooltip "Save play mode edits · Ctrl L" (R10EditTip).
-- **Spawned object selected** (R10Spawned): no toggle; a strip in its place says it goes at Stop
-  with a near-white **Keep** button (10/700, radius 5) that adds it to the scene as it is now.
+- **Spawned object selected** (R10Spawned): no toggle and nothing in its place; the subtitle says it
+  was spawned ("Arrow.prefab · spawned at 01:52 by Bard"). **No Keep:** a spawned object always goes
+  at Stop (the user, 2026-12-21).
 - **Title row** — padding 2 10 0: the name 14/700 (ellipsis). **No switch:** the object's active
   state is in the hierarchy (4.1).
 - **Subtitle** — 11, .85, padding 2 10 6: "Bard.prefab · Overworld › Player".
@@ -417,7 +419,7 @@ expect changes.
   back when it isn't). Title = the brush (14/700), subtitle "Terrain brush · builds the ground up"
   (11, .85). Then:
   - A **segmented choice** where a brush has two modes: Scatter *Place · Erase*, Grass *Grow · Mow*
-    (2 px padding, 26-high segments, radius 7, the chosen one near-white with dark 600 text, icon 13).
+    (no track, 28-high segments, radius 9, the chosen one `controlOn` `rgba(255,255,255,.2)` with white 600 text, icon 13).
   - **Brush** section: *Size* (m), *Strength*, and *Falloff*. Sliders follow the field rule
     (label above): a 4 px track `rgba(255,255,255,.25)`, the filled part and a 12 px knob white
     (not blue: a slider's fill isn't a selection), the value chip at the right (26 high, mono 11,
@@ -432,7 +434,7 @@ expect changes.
   - **Strokes go into**: the edit layers (Landform, Finish, Paint, Scatter…) as rows (`eye` 13 to
     hide, name, stroke count 11 at the right); the layer strokes go into is `accent`; + New layer.
     Each brush remembers its layer (sculpt → Landform, Set height → Finish, Paint → Paint…).
-  - **Show**: chips Slope, Height, Contours (on = near-white with dark text).
+  - **Show**: chips Slope, Height, Contours (on = `controlOn` `rgba(255,255,255,.2)`, 600).
 - **The ring in the world** is white, never per-brush colours: the outer ellipse at the radius
   (2 px white over a 4 px `rgba(0,0,0,.35)` edge so it reads on snow), the falloff's start as a
   dashed inner ellipse (1.5 px, dash 4 4, .85), a 3 px centre dot, and a soft white wash inside
@@ -526,13 +528,13 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | R10RunTest | Running, the bard selected: Save play mode edits off |
 | R10RunEdit | Running: Save play mode edits on (blue) |
 | R10EditTip | Hovering Save play mode edits, its tooltip |
-| R10Spawned | A spawned object selected: its tag, dashed outline, the inspector strip with Keep |
+| R10Spawned | A spawned object selected: its tag and dashed outline; no toggle, no Keep |
 | R10Cameras | The camera tool's list |
 | R10Scenes | Dragging an object from Overworld into Caravan Camp |
 | R10ScenePick | The Scenes window: go to, + add, − remove, New scene |
 | R10KeysHold | Holding Alt: every control's key on it |
-| R8StartPaused | Pause pressed before Play (build its top pill as R10Stopped) |
-| R8People | People and sharing, from the avatars or Share |
+| R10StartPaused | Pause pressed before Play |
+| R10People | People and sharing, from the avatars or Share |
 | R3Rest | At rest, nothing selected (the hover outline) |
 | R3Both | Both corners open while stopped |
 | R3NothingSelected | The inspector showing the scene's settings |
@@ -548,7 +550,9 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | R7Paint, R7Scatter, R7Grass | Painting ground layers; scattering props; growing and mowing grass |
 | R7Wheel | The brush wheel (hold Tab) |
 
-Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, round
+The R3–R7 boards were redrawn on 2026-12-21 with today's top and tool pill (Scenes ▾, the run pill,
+History and Share, Editor | Game); their subject (library, console, menus, brushes, toasts) is what
+they show. Boards on the canvas but **not** here are superseded (Start/Now, Apply buttons, Restart, round
 2's pills, the ▾ run menu, round 6's run control in the right corner, round 8's Editor and Live
 toggles, round 9's Game toggle and full screen, round 10's first Edit | Test row): don't build them. **The top of the screen and the
 start of the tool pill are always as in the R10 boards:** older boards show History in the scene

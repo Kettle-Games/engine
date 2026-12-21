@@ -191,6 +191,8 @@ user settled on three separate places:
   back as you left it. Play switches to Game, Stop to Editor, and you can switch any time without
   stopping. A gamepad always drives the running game.
 - **No full screen button** (2026-12-21): Game already hides the editor.
+- **Choices and pressed toggles** (Editor | Game, Pause before Play, the brushes' Place | Erase)
+  show the current one with the same soft fill as an open panel toggle, never a near-white block.
 - **Keys are drawn on the controls:** a small dark badge on each control's bottom-right corner, no
   outline. **Hold Alt** to see every key; they show only then, in Game too (showing them by
   themselves in Game was too messy). A pair shows its key only on the option it switches to.
@@ -274,9 +276,9 @@ scene when Play was pressed, one at a time.
   **Preferences › Save play mode edits** (off unless you change it). Ctrl L flips it.
 - **No toast for edits** (the user, 2026-12-20: a callout with Keep on every edit "will just get
   distracting"); Stop's toast is the one place to keep what wasn't saved.
-- **Spawned objects** (made by the game while running) have no toggle: a plain **"spawned" tag** in
-  the hierarchy (never greyed: grey means inactive), a dashed outline in the world, and in the
-  inspector a strip with **Keep** to add one to the scene as it is now; otherwise they go at Stop.
+- **Spawned objects** (made by the game while running) have no toggle and **can't be kept**: they
+  always go at Stop. A plain **"spawned" tag** in the hierarchy (never greyed: grey means inactive)
+  and a dashed outline in the world.
 - **Active state is in the hierarchy,** not by the inspector's title: an inactive object's row is
   dimmed, and hovering a row shows the switch that turns it on or off.
 - **Nothing per value.** No Apply buttons, no counts in the top bar, no change list. What drives a
