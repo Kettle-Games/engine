@@ -35,8 +35,9 @@
   },
   "type": {
     "fonts": ["Inter-Regular.ttf", "Inter.ttf", "InterVariable.ttf", "Inter-Variable.ttf", "segoeui.ttf", "DejaVuSans.ttf"],
-    "size": 13,
-    "large": 18
+    "size": 12,
+    "large": 14,
+    "small": 11
   },
   "row": 26, "pad": 10, "gap": 4,
   "margin": 12, "radius": 16, "controlRadius": 10,
