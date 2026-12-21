@@ -24,6 +24,9 @@ static class McpChecks
         public byte[] Screenshot(bool ui, out string about) { about = "a picture"; return new byte[] { 0x89, 0x50, 0x4E, 0x47 }; }
         public string Open(string folder) => "opened " + folder;
         public string Help() => "help text";
+        public string Context(string person) => "context of " + (person.Length == 0 ? "everyone" : person);
+        public string ViewOf(string person) => "1 2 3 4 5 6";
+        public Ran Group(bool begin, string label) => Run(begin ? $"begin \"{label}\"" : "end");
     }
 
     static JsonObject Reply(McpServer s, string json) => (JsonObject)JsonNode.Parse(s.Handle(json) ?? throw new CheckFailed("no reply to " + json))!;
@@ -51,7 +54,7 @@ static class McpChecks
 
         var tools = Reply(s, """{"jsonrpc":"2.0","id":4,"method":"tools/list"}""")["result"]!["tools"]!.AsArray();
         var names = tools.Select(t => t!["name"]!.GetValue<string>()).ToHashSet();
-        foreach (var n in new[] { "run", "query", "objects", "select", "undo", "screenshot", "feed", "log", "game", "open", "help" })
+        foreach (var n in new[] { "run", "query", "objects", "select", "undo", "screenshot", "context", "group", "feed", "log", "game", "open", "help" })
             Expect.That(names.Contains(n), "the tool " + n);
         Expect.That(tools.All(t => t!["inputSchema"]!["type"]!.GetValue<string>() == "object" && t["description"]!.GetValue<string>().Length > 20), "every tool has a schema and a description");
 
@@ -70,6 +73,11 @@ static class McpChecks
         Call(s, 12, "game", new JsonObject { ["action"] = "step", ["frames"] = 3 });
         Expect.Equal("step 3", host.Lines[^1], "step three frames");
         Expect.That(Refused(Call(s, 13, "game", new JsonObject { ["action"] = "fly" })), "an unknown game action is refused");
+        Call(s, 16, "group", new JsonObject { ["action"] = "begin", ["label"] = "rounder" });
+        Expect.Equal("begin \"rounder\"", host.Lines[^1], "group begins with its label");
+        Call(s, 17, "group", new JsonObject { ["action"] = "end" });
+        Expect.Equal("end", host.Lines[^1], "group ends");
+        Expect.That(Refused(Call(s, 18, "group", new JsonObject { ["action"] = "later" })), "a group action other than begin or end is refused");
         var shot = Call(s, 14, "screenshot", new JsonObject());
         var image = shot["content"]!.AsArray().Single(c => c!["type"]!.GetValue<string>() == "image")!;
         Expect.That(image["mimeType"]!.GetValue<string>() == "image/png" && Convert.FromBase64String(image["data"]!.GetValue<string>())[1] == 0x50, "a screenshot comes back as a PNG image");
@@ -198,6 +206,20 @@ static class McpChecks
         Expect.That(saved.Contains("Agent Pine") && saved.Contains("[5, 0, -2]"), "the saved scene has the pine and the oak's new place");
         Expect.That(!File.Exists(Path.Combine(dir, ".kettle", "session.log")), "nothing left unsaved");
 
+        // a burst ("rounder… a bit more… no, back") grouped: one feed line, one undo
+        string scale = TextOf(server.Tool("query", new JsonObject { ["query"] = "get World/Oak.Transform.localScale" }));
+        Expect.That(!Refused(server.Tool("group", new JsonObject { ["action"] = "begin", ["label"] = "rounder oak" })), "a group begins");
+        foreach (var v in new[] { "1.2", "1.4", "1.3" })
+            Expect.That(!Refused(server.Tool("run", new JsonObject { ["lines"] = $"set World/Oak.Transform.localScale ({v}, {v}, {v})" })), "an edit in the group");
+        Expect.That(Refused(server.Tool("group", new JsonObject { ["action"] = "begin", ["label"] = "another" })), "a second group while one is open is refused");
+        var ended = server.Tool("group", new JsonObject { ["action"] = "end" });
+        Expect.That(!Refused(ended) && TextOf(ended).Contains("rounder oak"), "the group ends as one change: " + TextOf(ended));
+        string grouped = TextOf(server.Tool("feed", new JsonObject { ["count"] = 3 }));
+        Expect.That(grouped.Contains("rounder oak") && !grouped.Contains("1.4"), "the feed has the burst as one line: " + grouped);
+        var once = server.Tool("undo");
+        Expect.That(!Refused(once) && TextOf(server.Tool("query", new JsonObject { ["query"] = "get World/Oak.Transform.localScale" })) == scale,
+            "one undo takes the whole burst back: " + TextOf(once));
+
         // the game: run on, pause, step, the feed and the log
         Expect.That(TextOf(server.Tool("game", new JsonObject { ["action"] = "resume" })).Contains("running"), "running again");
         Expect.That(TextOf(server.Tool("game", new JsonObject { ["action"] = "advance", ["frames"] = 30 })).Contains("ran 30 frames"), "30 frames on");
@@ -245,7 +267,8 @@ static class McpChecks
         string dir = Paths.Scratch("mcp-attach");
         KernelChecks.CopyMeadow(dir);
         const string Scene = "scenes/meadow.scene.json";
-        File.WriteAllText(Path.Combine(dir, "person.kcmd"), "await 1 120\nget \"Agent Pine\"\nframes 5\n");
+        // the person: the studio, looking at the meadow, the Oak selected; then waiting for the tool's pine
+        File.WriteAllText(Path.Combine(dir, "person.kcmd"), "shell studio\npanels focus\nlook at 3 0 2 12 30 35\nselect World/Oak\nframes 30\nawait 1 120\nget \"Agent Pine\"\nframes 5\n");
         string dll = MeadowChecks.EditorPath();
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { dll, "share", "--project", dir, "--port", "0", "--name", "you", "--headless", "--script", "person.kcmd" }) psi.ArgumentList.Add(a);
@@ -267,10 +290,30 @@ static class McpChecks
             }
             for (int i = 0; i < 600 && !File.Exists(attach); i++) Thread.Sleep(100);
             Expect.That(File.Exists(attach), "the share says where tools attach, once your editor is in:\n" + said);
-            using var tool = new Server(dll, "--project", dir, "--attach", "--name", "voice", "--no-render");
+            using var tool = new Server(dll, "--project", dir, "--attach", "--name", "voice", "--size", "480x270");
+            // "this": what the person has selected, and what they see
+            string context = "";
+            for (int i = 0; i < 100 && !context.Contains("World/Oak"); i++) { context = TextOf(tool.Tool("context")); Thread.Sleep(100); }
+            Expect.That(context.Contains("you (owner") && context.Contains("selected: World/Oak (#") && context.Contains("camera on (3, 0, 2), 12 m away"),
+                "the tool reads the person's selection and camera:\n" + context);
+            var theirs = tool.Tool("screenshot", new JsonObject { ["view_of"] = "you" });
+            Expect.That(!Refused(theirs) && TextOf(theirs).Contains("the view on (3, 0, 2) 12 m away") && Image(theirs).Length > 1000, "a picture from the person's camera: " + TextOf(theirs));
+            File.WriteAllBytes(Path.Combine(dir, "mcp-their-view.png"), Image(theirs));
+            Expect.That(Refused(tool.Tool("context", new JsonObject { ["person"] = "nobody" })) == false && TextOf(tool.Tool("context", new JsonObject { ["person"] = "nobody" })).Contains("isn't in the session"),
+                "asking after someone who isn't there says so");
             var r = tool.Tool("run", new JsonObject { ["lines"] = "place prefabs/pine.prefab.json at (4, 0, 1) as \"Agent Pine\"\nsync" });
             Expect.That(!Refused(r) && TextOf(r).Contains("in sync at edit 1"), "the tool's edit went into the session: " + TextOf(r));
             Expect.That(TextOf(tool.Tool("query", new JsonObject { ["query"] = "history" })).Contains("Agent Pine"), "in its history as its own");
+            // a burst in the person's session, made one step there
+            string scale = TextOf(tool.Tool("query", new JsonObject { ["query"] = "get World/Oak.Transform.localScale" }));
+            Expect.That(!Refused(tool.Tool("group", new JsonObject { ["action"] = "begin", ["label"] = "rounder oak" })), "a group begins in the session");
+            foreach (var v in new[] { "1.2", "1.4", "1.3" })
+                tool.Tool("run", new JsonObject { ["lines"] = $"set World/Oak.Transform.localScale ({v}, {v}, {v})" });
+            var ended = tool.Tool("group", new JsonObject { ["action"] = "end" });
+            Expect.That(!Refused(ended) && TextOf(ended).Contains("3 edits are one step, \"rounder oak\""), "the session made the burst one step: " + TextOf(ended));
+            var once = tool.Tool("run", new JsonObject { ["lines"] = "undo\nsync" });
+            Expect.That(!Refused(once) && TextOf(tool.Tool("query", new JsonObject { ["query"] = "get World/Oak.Transform.localScale" }))== scale,
+                "one undo took the burst back: " + TextOf(once));
             Expect.Equal(0, tool.Close(), "the tool leaves");
             Expect.That(share.WaitForExit(120_000), "the person's editor saw the pine (its script waited for it) and the session ended:\n" + said);
             Expect.Equal(0, share.ExitCode, "kettle share's exit code:\n" + said);
@@ -281,6 +324,6 @@ static class McpChecks
         Expect.That(File.ReadAllText(Path.Combine(dir, Scene)).Contains("Agent Pine"), "and the person's project saved it");
         Expect.That(!File.Exists(attach), "the attach file goes with the share");
         Expect.That(Directory.Exists(Path.Combine(dir, ".kettle", "agent")), "the tool edited a copy of its own (.kettle/agent)");
-        Note.Add("a tool attached to the editor sharing the project (kettle share), placed a pine; the person's editor had it and saved it");
+        Note.Add("a tool attached to the editor sharing the project (kettle share): read the person's selection and camera, saw their view, placed a pine; the person's editor had it and saved it");
     }
 }

@@ -2006,3 +2006,19 @@ Fixed on the way:
   session as an agent on a mirrored copy (`.kettle/agent`). Check: `mcp-attach`, where a scripted user's editor
   receives and saves the tool's pine.
 - **Docs:** `docs/Agents.md` covers run, look, change, check, undo and save, with the Claude Code set-up.
+- **Goal 7, the rest:**
+  - **The user's context.** The `context` tool reads, for each person in the session, their selection (paths and
+    `#ids`), pointer point, camera, edited field, scene and mode. `screenshot view_of:"you"` shows what a person
+    sees. Fix: selecting no longer wiped the camera from a person's presence (`SessionClient.PresentSelection`).
+  - **Latency** (`agent-latency`, a fast check over loopback TLS with a serve loop): about 52 of 60 tool edits show
+    on the person's next 60 Hz frame, and the worst takes 2 frames. Transport is about 1.6 ms median and 3.4 ms at
+    the 95th percentile. Budget: median ≤ 1 frame, worst ≤ 3, 95th percentile under 8.3 ms. The serve loop now
+    waits on `StreamWire.Arrived` instead of `Thread.Sleep(1)`, which takes about 15 ms on Windows.
+  - **One undo for a burst.** The `group` tool (begin/end, labelled) makes a burst one step.
+    - Locally it is the kernel's own group: one feed line and one undo.
+    - In a session, the server's `squash` makes the person's edits since the start one op in their undo, and tells
+      everyone. Other people's edits made mid-burst stay theirs. A burst that contains an undo or redo is refused.
+    - Checks: `session-agent-group` (fast), with grouping added to `mcp-meadow` and `mcp-attach`.
+    - In a session, the feed still has one line per edit plus the "grouped" note; it isn't folded into one line yet.
+  - Gap for the editor lane: the Studio's "All" panels layout (the headless default) never shares presence. Only the
+    focus layout and the Game view do, so `mcp-attach`'s person runs `panels focus`.

@@ -58,6 +58,16 @@ have open, so its edits show in their view at once and sit in the same history.
 Everything below works the same attached: your edits appear in the user's editor and feed as an agent's. `undo`
 takes back only yours, and `run save` saves the shared project.
 
+**Reading the user's context.** The `context` tool tells you what "this", "that one" and "over there" mean. For each
+person it gives their selection (paths and `#ids`), the point under their pointer, their camera, the field they're
+editing, their scene, and whether they're editing or playing. It follows them live, so read it when you need it.
+`screenshot` with `view_of: "you"` shows exactly what that person sees, from their camera.
+
+**How soon they see it.** An edit from an attached tool reaches the person's editor in about 1.5 ms over loopback
+TLS. In the `agent-latency` check, about 52 of 60 edits showed on the person's next 60 Hz frame, and none took
+more than 2 frames. The check fails if the median is over 1 frame, the worst is over 3, or transport takes 8.3 ms or
+more at the 95th percentile.
+
 ## The loop: look, change, check, undo
 
 1. **Look.** Use `objects` (a path's children, or every object with a component) and `query` (`get World/Oak`,
@@ -76,6 +86,11 @@ takes back only yours, and `run save` saves the shared project.
    Read the `log` tool for script errors.
 4. **Undo.** `undo` takes back your last change (or `steps: N`), as Ctrl Z does. In a shared session it is your own
    undo: other people's edits stay.
+   **Group a burst into one step** with `group action:begin label:"rounder oak"`, then your edits (across as many
+   calls as you like), then `group action:end`. One undo takes the whole burst back and one redo puts it back.
+   Locally, the feed shows it as one line. In a session, everyone is told the burst is now one step ("voice: 3 edits
+   are one step, "rounder oak""), and edits other people made in the middle stay theirs. A burst that contains an
+   undo or redo of yours isn't grouped: you're told why, and its edits stay separate steps.
 5. **Save.** Nothing is written to the project's files until `run save`. Unsaved edits are kept in
    `.kettle/session.log`, so a killed server's work comes back when the project reopens.
 

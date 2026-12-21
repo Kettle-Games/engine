@@ -422,7 +422,7 @@ static class Cli
             if (n == 0) { idlePumps++; idleTicks += dt; idleBytes += db; }
             else { busyPumps++; busyTicks += dt; busyBytes += db; messages += n; if (dt > busyMax) busyMax = dt; }
             if (untilEmpty && server.People.Count > 0 && server.People.All(p => !p.Online)) break;
-            if (n == 0) Thread.Sleep(1);
+            if (n == 0) Kettle.Kernel.StreamWire.Arrived.WaitOne(5);   // woken by a line the moment it lands (new dialers within 5 ms)
         }
         if (stats)
         {

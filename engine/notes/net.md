@@ -1105,3 +1105,23 @@ Accepted though wrong (worse for an agent: nothing says so):
 12. `set World/Oak.Shape.color red`: a word into a colour.
 13. `add World/Oak Nope`: an unknown component type; `count Nope` and `get World/Oak.Shape.colour` answer 0 and
     "(default)" for unknown names.
+
+### Goal 7: context, latency, grouping (Dec 21)
+
+- **Presence:** `select` used to send presence with no camera, which wiped it. `PresentSelection` now resends the
+  last camera along with it.
+- **Studio "All" panels** never call `People.Share`, so a headless Studio with the default layout shares no
+  presence. Told editor. The check works around it with `panels focus`.
+- **Latency:** `StreamWire.Arrived` (an AutoResetEvent) is set on each line enqueued and when the reader ends. The
+  serve loop waits on it for up to 5 ms, instead of `Sleep(1)`, which takes about 15 ms on Windows. In
+  `agent-latency`, frames lost come from the probe's timing, not the transport.
+- **Squash design:**
+  - The client sends `squash {from, label}`, with `from` = `NextEdit` taken at begin.
+  - The server finds the burst's start by order: the person's first op with Id ≥ from, live or taken back. Redo
+    and undo ops have Id -1, so numbering alone would miss them.
+  - Everything in the person's undo stack from there on becomes one composite Op. Its forward is the parts in
+    order and its inverse the parts' inverses reversed, as kernel Groups. It is labelled, it clears their redo,
+    and a "grouped" broadcast tells everyone.
+  - Refused when an undo, redo or earlier group is inside the burst. A single edit is only renamed.
+  - Nothing is applied again, so everyone's order stays as it was.
+- **Not yet:** in a session, the feed isn't folded into one line. Each edit keeps its line, plus the grouped note.
