@@ -313,6 +313,12 @@ sealed class ScriptRunner
                 if (w.Length != 2) throw new FormatException("panels focus|all");
                 shells.Panels = Kettle.Shells.EditorSettings.ParsePanels(w[1]);
                 return 0;
+            case "save" when w.Length == 4 && w[1] == "edits" && w[2] == "default" && w[3] is "on" or "off":
+                // Preferences › Save play mode edits for this run of the script (not kept in the settings)
+                if (shells.Current is Kettle.Shells.Studio.StudioShell prefs) prefs.SaveEditsByDefault = w[3] == "on";
+                else throw new InvalidOperationException("save edits default: run `shell studio` first");
+                Console.WriteLine("      save edits default " + w[3]);
+                return 0;
             case "theme":
                 if (w.Length != 2) throw new FormatException("theme frost|dark|FILE");
                 shells.UseTheme(w[1].Trim('"'));
