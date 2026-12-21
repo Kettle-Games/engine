@@ -1109,6 +1109,7 @@ public sealed partial class SceneRenderer : IDisposable
         DisposeSkinning();
         DisposeFoliage();
         DisposeDetails();
+        DisposeGround();
         DisposeSky();
         DisposeGroundFog();
         DisposeWater();
