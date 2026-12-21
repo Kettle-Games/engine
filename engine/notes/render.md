@@ -870,6 +870,9 @@ drawn frames: about 80 full-screen marches, 60 of them only to move the sim alon
 every sixth sim step. The blits queue and run in order on the next drawn frame, which the check already relied on,
 so the cleared picture is pixel-identical (0 px off). Locally it takes 4.8 s. If the dropouts still happen, the next
 step is to split the check (picture / motion / late steps) so no single check holds the adapter that long.
+It dropped out a third time (editor's 4792cf9), so it is split now: `render-ground-fog` (the picture, none with no
+amount), `render-ground-fog-motion` (a body clears it; steps between drawn frames; a blit from before the step) and
+`render-ground-fog-late` (late steps keep their reset; 0 B a frame), each with its own renderer, about 2 s each here.
 
 ## Big terrains: chunks, culling and per-dab uploads (21 Dec, goal 11)
 
