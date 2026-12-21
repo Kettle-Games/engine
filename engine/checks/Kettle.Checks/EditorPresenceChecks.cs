@@ -103,6 +103,16 @@ static partial class EditorChecks
         Expect.That(mine.Get("camera").Get("pivot") is { Kind: ValueKind.Array }, "and your camera: " + mine.ToJson());
         Expect.That(mine.Get("mode")?.AsString == "edit" && mine.Get("scene")?.AsString == k.ActiveScene && mine.Get("camera").Get("pointer") == null,
             "through Present's own members (mode, scene), not inside the camera: " + mine.ToJson());
+        // the docked layout (every panel: a headless script's default) shares where you look, as the focus one does
+        studio.Panels = PanelMode.All;
+        var pivotWas = studio.Camera.Pivot;
+        studio.Camera.Pivot = new Vector3(7, 1, -5);
+        Run(20);
+        Expect.That(mira.Presence["Andrew"].Get("camera")?.Get("pivot") is { Kind: ValueKind.Array } dockedPivot && dockedPivot.TryVector3(out var dp) && Vector3.Distance(dp, new Vector3(7, 1, -5)) < 0.1f,
+            "docked: Mira sees where you look: " + mira.Presence["Andrew"].ToJson());
+        studio.Camera.Pivot = pivotWas;
+        studio.Panels = PanelMode.Focus;
+        Run(20);
 
         // ---- her change comes with Put back; History names her ----
         var before = Pos(k, oak);
