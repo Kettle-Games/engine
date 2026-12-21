@@ -5,6 +5,15 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 43 (past the kernel, Studio 8 → 5):** LiveRead grows `SpawnedTop` (what the game spawned outside the scene,
+top ones only, 0 B), `SpawnedChildren`, `Parent`, `Path`, `ActiveSelf`, `FieldsOf` (a type's card fields: switch,
+tooltip, range; no FieldBinding) and `CopyWith` (the scene's object with given values: the inspector's running copy).
+Studio's hierarchy rows, the spawned-children walk for a running object's box, the cards' field list and the inspector's
+running copy use them; past-the-kernel.txt drops FieldBinding, ObjectData::set_Active and ComponentData::Set. Left in
+Studio: a renderer's own box (LiveScene → Entity → Renderer.localBounds), which needs a renderer's local bounds by id;
+asked engine and render where that should live (the kernel can't see Kettle.Render). live-read covers the new members
+(0 B over 1000 rounds); editor-spawned, spawned-inspect and shell-contract pass.
+
 **Round 42 (the ~8 KB allocation flake):** engine saw ~8 KB once each in shell-director, ui-canvas and shell-template
 over 3 full runs (0 JIT, 0 GC, passes alone). Not reproduced here in 8 full runs. ui-canvas only draws into a canvas
 (no kernel, theme watch or feed), so it's below our code; a runtime pause from another thread
