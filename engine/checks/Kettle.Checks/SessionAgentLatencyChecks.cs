@@ -15,7 +15,8 @@ static class SessionAgentLatencyChecks
     {
         string dir = KernelChecks.Meadow("agent-latency-server");
         using var cert = SessionCertificate.LoadOrMake(dir);
-        using var server = new SessionServer(Kernel.Kernel.Open(dir)) { Invites = new SessionInvites(dir, SessionCertificate.Pin(cert)) };
+        using var serverKernel = Kernel.Kernel.Open(dir);
+        using var server = new SessionServer(serverKernel) { Invites = new SessionInvites(dir, SessionCertificate.Pin(cert)) };
         using var listener = new SessionListener(new IPEndPoint(IPAddress.Loopback, 0), cert);
         string address = "127.0.0.1:" + listener.Port.ToString(CultureInfo.InvariantCulture);
         string youToken = server.Invites.Make(Role.Owner, "you"), toolToken = server.Invites.Make(Role.Agent, "voice");
@@ -33,14 +34,17 @@ static class SessionAgentLatencyChecks
         }) { IsBackground = true, Name = "serve" };
         serving.Start();
 
-        using var you = new SessionClient(Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-you")), SessionDial.Connect(address, youToken), "you", Role.Owner, null, youToken);
-        using var tool = new SessionClient(Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-tool")), SessionDial.Connect(address, toolToken), "voice", Role.Agent, null, toolToken);
+        using var youKernel = Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-you"));
+        using var you = new SessionClient(youKernel, SessionDial.Connect(address, youToken), "you", Role.Owner, null, youToken);
+        using var toolKernel = Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-tool"));
+        using var tool = new SessionClient(toolKernel, SessionDial.Connect(address, toolToken), "voice", Role.Agent, null, toolToken);
         var clock = Stopwatch.StartNew();
         while (!(you.Welcomed && tool.Welcomed) && clock.Elapsed.TotalSeconds < 20) { you.Pump(); tool.Pump(); Thread.Sleep(2); }
         Expect.That(you.Welcomed && tool.Welcomed, "both welcomed");
 
         string probeToken = server.Invites.Make(Role.Viewer, "probe");
-        using var probe = new SessionClient(Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-probe")), SessionDial.Connect(address, probeToken), "probe", Role.Viewer, null, probeToken);
+        using var probeKernel = Kernel.Kernel.Open(KernelChecks.Meadow("agent-latency-probe"));
+        using var probe = new SessionClient(probeKernel, SessionDial.Connect(address, probeToken), "probe", Role.Viewer, null, probeToken);
         while (!probe.Welcomed && clock.Elapsed.TotalSeconds < 30) { probe.Pump(); Thread.Sleep(2); }
         Expect.That(probe.Welcomed, "the probe welcomed");
 

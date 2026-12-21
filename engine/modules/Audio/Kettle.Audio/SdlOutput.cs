@@ -42,6 +42,7 @@ internal sealed unsafe class SdlOutput : IDisposable
                 SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
                 return null;
             }
+            Alive.Made();
             o.Driver = SDL_GetCurrentAudioDriver();
             o.Device = SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(o.stream));
             SDL_ResumeAudioStreamDevice(o.stream);
@@ -88,6 +89,8 @@ internal sealed unsafe class SdlOutput : IDisposable
         }
     }
 
+    static readonly Kettle.Platform.Leaks.Kind Alive = Kettle.Platform.Leaks.Of("audio output");
+
     public void Dispose()
     {
         if (stream != null)
@@ -95,6 +98,7 @@ internal sealed unsafe class SdlOutput : IDisposable
             SDL_DestroyAudioStream(stream);   // stops the callback before returning
             stream = null;
             SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_AUDIO);
+            Alive.Freed();
         }
         if (self.IsAllocated) self.Free();
     }

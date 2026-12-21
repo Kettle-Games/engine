@@ -1168,12 +1168,12 @@ public sealed partial class StudioShell : IShell
     /// isn't one or has nothing drawn.</summary>
     Rect? SpawnedBox(ObjectId id)
     {
-        if (!Running || k.Scene.Contains(id) || LiveNow?.Find(id) is not { spawned: true } e) return null;
+        if (!Running || k.Scene.Contains(id) || k.Live?.Spawned(id) != true) return null;
         Rect sb;
         if (RendererBox(id) is { } box && ScreenBoxOf(box) is { } fits) sb = fits;
-        else if (e.transform != null && ScreenOf(e.transform.position) is { } p) sb = new Rect(p.X - 14, p.Y - 14, 28, 28);   // nothing drawn to box (a particle effect): a small box at its place
+        else if (k.Live.TryWorld(id, out var at) && ScreenOf(at.Translation) is { } p) sb = new Rect(p.X - 14, p.Y - 14, 28, 28);   // nothing drawn to box (a particle effect): a small box at its place
         else return null;
-        if (id != spawnedTagOf) { spawnedTagOf = id; spawnedTag = e.name + " · spawned"; }
+        if (id != spawnedTagOf) { spawnedTagOf = id; spawnedTag = k.Live.Name(id) + " · spawned"; }
         return sb;
     }
 
@@ -1191,7 +1191,8 @@ public sealed partial class StudioShell : IShell
         // a flat thing (a plane, a quad) still gets a thin box
         var size = Vector3.Max(b.size, new Vector3(0.01f));
         // where it is: the scene's place for its own objects (as edited), the running game's for what it spawned
-        var world = k.Scene.Contains(id) || e.transform == null ? Placement.World(k.Scene, id) : e.transform.localToWorldMatrix;
+        var world = Placement.World(k.Scene, id);
+        if (!k.Scene.Contains(id) && k.Live is { } lv && lv.TryWorld(id, out var w)) world = w;
         return Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(b.center) * world;
     }
 
@@ -1503,10 +1504,8 @@ public sealed partial class StudioShell : IShell
                 dragOrigin = HandleWorld(id).Translation;
                 var t = k.Scene.Get(id).GetComponent("Transform");
                 dragEuler = Vector3.Zero; dragScaleFrom = Vector3.One; dragScale = Vector3.One; dragTurn = 0;
-                var running = HandleLive(id);
-                dragNow = running != null;
-                if (dragNow) { dragEuler = running.transform.localEulerAngles; dragScaleFrom = running.transform.localScale; }
-                else
+                dragNow = HandleLive(id) && k.Live.TryLocal(id, out dragEuler, out dragScaleFrom);
+                if (!dragNow)
                 {
                     t?.Get("localRotation")?.TryVector3(out dragEuler);
                     if (t?.Get("localScale") is { } sv) sv.TryVector3(out dragScaleFrom);
@@ -2985,17 +2984,8 @@ public sealed partial class StudioShell : IShell
         ("localPosition", Value.Of(Vector3.Zero)), ("localRotation", Value.Of(Vector3.Zero)), ("localScale", Value.Of(Vector3.One)),
     };
 
-    static readonly System.Reflection.Assembly[] EngineAssemblies = { typeof(Behaviour).Assembly, typeof(Kettle.Render.Renderer).Assembly };
-
-    /// <summary>Whether a component's field comes from one of the engine's base classes rather than the component's own
-    /// type (a game script's own base classes count as its own).</summary>
-    static bool InheritedFromEngine(Type type, string name)
-    {
-        var members = type.GetMember(name, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        if (members.Length == 0) return false;
-        var declaring = members[0].DeclaringType;
-        return declaring != null && declaring != type && Array.IndexOf(EngineAssemblies, declaring.Assembly) >= 0;
-    }
+    // the renderer's base classes count as the engine's too (a renderer's sorting layers)
+    static readonly System.Reflection.Assembly[] RenderAssembly = { typeof(Kettle.Render.SceneRenderer).Assembly };
 
     /// <summary>A card's fields: every field its type has (in the code's order, with the code's default where the file
     /// doesn't set one), then any the file has that the type doesn't know. Transform always shows position, rotation
@@ -3021,11 +3011,9 @@ public sealed partial class StudioShell : IShell
                 if (v is { Kind: ValueKind.Number } && b.FieldType == typeof(bool)) v = Value.Of(v.AsNumber != 0);
                 // the engine's base classes' Unity-compatible settings (a renderer's sorting layers, probes...) only
                 // when the file sets them: they are rarely what a card is about
-                if (v == null && InheritedFromEngine(type.Type, b.Name)) continue;
-                Value d;
-                try { d = FieldBinding.ToValue(type.Default(b.Name), b.FieldType); }
-                catch (Exception e) when (e is InvalidCastException or ArgumentException or NotSupportedException) { d = null; }
-                bool changed = v != null && (d == null || !Value.Same(v, d) && !FieldBinding.Same(v, d));
+                if (v == null && k.Live.FromEngine(comp.Type, b.Name, RenderAssembly)) continue;
+                var d = k.Live.DefaultOf(comp.Type, b.Name);
+                bool changed = v != null && (d == null || !Value.Same(v, d) && !LiveBridge.SameAsHeld(v, d));
                 list.Add(new CardField(b.Name, v, d, changed, b.Tooltip, b.Min is not null && b.Max is not null, b.Min ?? 0, b.Max ?? 0));
             }
         }

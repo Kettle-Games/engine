@@ -20,6 +20,8 @@ public sealed partial class StudioShell
 
     /// <summary>The scene's cameras, then the running game's own (its player's follow camera, spawned): read while the
     /// list is open, again on an edit or every quarter second of the game.</summary>
+    readonly List<ObjectId> liveCameras = new();
+
     void RefreshCameraRows()
     {
         int seen = k.History.Timeline.Count * 7919 + (int)((k.Live?.Frame ?? 0) / 15);
@@ -29,9 +31,12 @@ public sealed partial class StudioShell
         if (k.ActiveScene == null) return;
         foreach (var o in k.Scene.DepthFirst())
             if (o.GetComponent("Camera") != null) cameraRows.Add((o.Id, o.Name, "camera " + o.Name));
-        if (k.Live?.Active is { } live)
-            foreach (var e in live.Entities)
-                if (!e.destroyed && !k.Scene.Contains(e.id) && e.GetComponent<Camera>() != null) cameraRows.Add((e.id, e.name, "camera " + e.name));
+        if (k.Live is { } lv)
+        {
+            lv.ObjectsWith("Camera", liveCameras);
+            foreach (var id in liveCameras)
+                if (!k.Scene.Contains(id) && lv.Name(id) is { } name) cameraRows.Add((id, name, "camera " + name));
+        }
     }
 
     /// <summary>The list above the camera button: Free camera, a rule, then every camera in the open scene by name, a
@@ -81,7 +86,7 @@ public sealed partial class StudioShell
         if (!renderer.TryCameraView(LookThrough, aspect, out var view, out var proj, out var eye))
         {
             // gone, or not a camera; before the first frame drawn the renderer knows no scene yet: keep it for the next
-            if (k.Live?.Active?.Find(LookThrough) is not { destroyed: false }) LookThrough = ObjectId.None;
+            if (k.Live?.Exists(LookThrough) != true) LookThrough = ObjectId.None;
             return false;
         }
         renderer.SetView(view, proj, eye);

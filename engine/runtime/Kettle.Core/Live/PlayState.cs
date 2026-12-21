@@ -58,6 +58,18 @@ public sealed partial class Runtime
         if (Game != null) Boot(Game);
     }
 
+    /// <summary>Done with this runtime (a host closing, a check ending): every scene is unloaded and it stops being
+    /// <see cref="Current"/>, so nothing static keeps the game's objects, and through them its script types, alive
+    /// (an unloaded script context can then be collected). Its systems are their owners' to dispose.</summary>
+    public void Dispose()
+    {
+        UnloadAll();
+        Playing = false;
+        if (Current == this) Current = null;
+        if (Resources.Loader?.Target == this) Resources.Loader = null;
+        ScriptHandlers.Forget();   // the game's scripts' handlers on static events
+    }
+
     void UnloadAll()
     {
         PutBackForNow();   // asset fields set for now (Live edit off) last until Stop

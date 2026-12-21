@@ -60,7 +60,7 @@ static class Cli
                [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>] [--panels focus|all]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end;
-                                                 on a project in a git checkout it works on a copy (--write: in place).
+                                                 on a project in the engine's games/ it works on a copy (--write: in place).
                                                  The UI follows the display's scale unless --ui-scale or "uiScale"
                                                  in the user's editor.json (see EditorSettings) says otherwise; the
                                                  theme is Frost unless --theme or "theme" in editor.json names another;
@@ -551,12 +551,23 @@ static class Cli
         string script = Arg(args, "--script");
         if (headless && script == null) throw new ArgumentException("--headless needs --script <file.kcmd> (it decides when to stop)");
         string project = Path.GetFullPath(Arg(args, "--project") ?? ".");
-        // a headless run on a project in a git checkout (the engine's own games/, a game's repository) works on a
-        // copy, so a script or a check can't change tracked files by accident; --write edits it in place
-        string copy = headless && !args.Contains("--write") && Arg(args, "--join") == null && InGitCheckout(project) ? ScratchCopy(project) : null;
+        // a headless run on a project in the engine's own checkout (its games/) works on a copy, so a script or a check
+        // can't change the engine's tracked files by accident; --write edits it in place
+        string copy = headless && !args.Contains("--write") && Arg(args, "--join") == null && InEngineCheckout(project) ? ScratchCopy(project) : null;
         if (copy != null) Log.Info($"headless: working on a copy of {project} (--write to edit it in place)");
         try { return Open(args, headless, script, project, copy); }
         finally { if (copy != null) try { Directory.Delete(copy, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    /// <summary>A project inside the engine's own git checkout (its games/): a headless run there mustn't dirty the
+    /// engine's repo. A game's own repo is edited in place, as an agent's script means to.</summary>
+    static bool InEngineCheckout(string project)
+    {
+        string engine;
+        try { engine = Path.GetFullPath(Builder.EngineRoot()); }
+        catch (InvalidOperationException) { return false; }   // an installed editor, no engine folder beside it
+        string full = Path.GetFullPath(project);
+        return full.StartsWith(engine.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal) && InGitCheckout(engine);
     }
 
     /// <summary>Inside a git working tree: a .git folder (or file, in a worktree) here or above.</summary>

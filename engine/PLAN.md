@@ -305,7 +305,10 @@ Numbers are the study's: L = "What to learn", B = "Where Kettle can do better". 
 
 **Part A: robustness, now (engine lane).**
 - A1. **Done for errors and crashes** (22 Dec): checks fail on any error log line or crash in the check process unless
-  the check allow-lists it (`[Check(Errors = [...])]`, `ExpectLog.Error`); a leak report is still to come (L21, B21).
+  the check allow-lists it (`[Check(Errors = [...])]`, `ExpectLog.Error`). **Leak report done** (L21): `Leaks` in
+  platform Diagnostics counts native things alive (physics worlds, audio outputs, open command logs; GPU objects are
+  render's to hook) and unloaded script contexts still held; a check fails when it ends with more alive than it began,
+  the runner fails on anything alive at exit, and the player logs "leak report: …" as an error at exit.
 - A2. **Done**: warnings as errors in engine/ (a player built with a game's scripts keeps them as warnings).
 - A3. An exception guard on every component callback: logged once with its stack, that component disabled, the game
   keeps running (L20). The editor host writes a crash file (version, GPU, recent log) and offers it next launch (B22).

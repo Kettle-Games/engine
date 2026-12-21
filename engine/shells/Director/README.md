@@ -14,9 +14,9 @@ A pinch (`pinch 80 200 by 0 60`), before and after: ![pinch](../../docs/status/e
 
 ## Where the contract wasn't enough
 
-- ~~**Capture isn't in the contract.**~~ Fixed: `shot` and `capture start|stop` are the host's lines
-  (`CommandSender.Host`, row 8 of the contract); the editor runs them, so Record clip and Screenshot write to the
-  project's `build/captures` (check `editor-shell-capture`, slow). The kernel still has no capture command.
+- ~~**Capture isn't in the contract.**~~ Fixed: `shot` and `capture start|stop` are kernel commands now (engine's
+  `k.Views`); Director sends them like Play, and in the editor Record clip and Screenshot write to the project's
+  `build/captures` and `build/shots` (check `editor-shell-capture`, slow).
 - ~~**Touch.**~~ Fixed in the toolkit: `ShellInput.Fingers` / `Finger2`, and `SceneCamera.Style = Touch` orbits with
   one finger and pinches and pans with two; Director says `Form => ShellForm.Phone`, so `scene-camera` lays it out at
   390 × 844 and tries touch gestures, not desktop ones. The window reports fingers once the platform does.

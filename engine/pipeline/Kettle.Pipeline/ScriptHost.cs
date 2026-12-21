@@ -100,7 +100,9 @@ public sealed class ScriptHost : IDisposable
     {
         if (c == null) return null;
         c.Unload();
-        return new WeakReference(c);
+        var gone = new WeakReference(c);
+        Kettle.Platform.Leaks.Unloading("script context " + c.Name, gone);
+        return gone;
     }
 
     /// <summary>Whether the previous generation has been collected (runs the collector a few times).</summary>
@@ -117,7 +119,8 @@ public sealed class ScriptHost : IDisposable
 
     public void Dispose()
     {
-        context?.Unload();
+        if (context != null) foreach (var a in context.Assemblies) ScriptHandlers.Forget(a);   // its handlers on static events
+        if (context != null) Previous = Unload(context);
         context = null;
     }
 }

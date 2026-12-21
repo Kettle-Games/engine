@@ -74,9 +74,10 @@ static class SessionChecks
 
         public void Dispose()
         {
-            foreach (var c in People.Values) { c.Kernel.Dispose(); c.Dispose(); }
-            Server.Kernel.Dispose();
+            // the sessions first: leaving writes to their kernels' logs, which a disposed kernel would open again
+            foreach (var c in People.Values) { c.Dispose(); c.Kernel.Dispose(); }
             Server.Dispose();
+            Server.Kernel.Dispose();
         }
     }
 

@@ -623,6 +623,13 @@ public static class InputSystem
     public static event Action<InputDevice, InputDeviceChange> onDeviceChange;
     public static event Action<object, InputActionChange> onActionChange;
 
+    static InputSystem() => ScriptHandlers.Owner(a =>
+    {
+        onEvent = ScriptHandlers.Without(onEvent, a);
+        onDeviceChange = ScriptHandlers.Without(onDeviceChange, a);
+        onActionChange = ScriptHandlers.Without(onActionChange, a);
+    });
+
     public static IReadOnlyList<InputDevice> devices => Gamepad.current != null
         ? new InputDevice[] { Keyboard.current, Mouse.current, Gamepad.current } : new InputDevice[] { Keyboard.current, Mouse.current };
 

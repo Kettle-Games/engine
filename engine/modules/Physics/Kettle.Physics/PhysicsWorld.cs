@@ -73,6 +73,7 @@ namespace Kettle.Physics
             }
             MaxBodies = maxBodies;
             owners = new object[maxBodies];
+            Alive.Made();
             shapes = new Shape[maxBodies];
 
             broadPhaseLayers = new BroadPhaseLayerInterfaceTable(Layers.Count, 2);
@@ -219,11 +220,17 @@ namespace Kettle.Physics
             return System.Update(dt, collisionSteps, temp, jobs);
         }
 
+        static readonly Kettle.Platform.Leaks.Kind Alive = Kettle.Platform.Leaks.Of("physics world");
+        bool disposed;
+
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             System.Dispose();
             jobs.Dispose();
             temp.Dispose();
+            Alive.Freed();
         }
     }
 }

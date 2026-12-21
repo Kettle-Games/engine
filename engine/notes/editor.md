@@ -5,6 +5,22 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 41 (LiveRead):** `kernel/Kettle.Kernel/LiveRead.cs` (partial LiveBridge, engine OK'd): the running game by
+id — Exists, Name, Spawned, TryWorld / TryParentWorld / TryLocal, Has (type or base, or a data component's name),
+HasComponent, ObjectsWith, TryRaw (plain fields as a Vector4, 0 B), Read, StartFields (fields + code defaults),
+DefaultOf, SameAsHeld, FromEngine, MovedBy (reflection cached per type), EditedForNow, FieldObject (for LookOf).
+Studio's Now view, handles, drag start, cards' defaults, camera menu and scatter looks use it: Transform,
+DataComponent and Render.Camera are off past-the-kernel.txt (34 → 31). Check `live-read` (0 B over 1000 rounds).
+Found: `ComponentType.Field` boxes its enumerator (40 B a call; LiveRead indexes instead; told engine).
+bards-studio-frame "running, horse selected" 95 → 34 B a frame. Still direct: hierarchy's spawned rows, a spawned
+object's drawn box (children's renderers), the cards' FieldBinding list, the Keep copy.
+
+**Round 40:** `shot` / `capture` are kernel commands now (engine's `k.Views`, Session implements it): Director sends
+them as plain lines; `CommandSender.Host` and ShellHost's host lines are gone. A shot sent during a shell's frame is
+held (`Session.InShellFrame`) and taken after it, so the shell's UI is whole. shell-director uses a fake `IViews`.
+The flaky 7856 B at rest (engine's full run once, not reproduced here in 2 full runs and 6 loaded ones): 120 frames of
+warm-up and a failure message naming the frames that allocated, whether the feed changed and the theme.
+
 **Round 39 (past the kernel: the renderer's overlay):** Studio draws the scatter item's drag ghost with
 `SceneRenderer.DrawInView`, reads a kind's look with `LookOf` (bounds and hull from `ViewLook`), and looks through a
 scene camera with `TryCameraView`. Graphics, RenderParams, Material and Mesh are off past-the-kernel.txt (38 → 34).
