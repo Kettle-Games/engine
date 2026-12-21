@@ -18,7 +18,7 @@ only in their notes. Below it, the judgement calls taken while working unattende
    at Bellow Woods 1; a nameplate in the hat (optional).
 
 **Only you can do**
-7. **Try Bards on your PC** (`.\engine\try-bards.ps1`, [docs/TryBards.md](docs/TryBards.md)). Ultra (milestone 15)
+7. **Try Bards on your PC** (`.\engine\ports\bards\try-bards.ps1`, [ports/bards/TryBards.md](ports/bards/TryBards.md)). Ultra (milestone 15)
    waits for this.
 8. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
    places, a sunset at a known hour.
