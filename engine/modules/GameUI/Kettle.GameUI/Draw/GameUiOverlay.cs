@@ -67,6 +67,7 @@ namespace Kettle.GameUI
 
         public void Upload(GpuFrame frame)
         {
+            FreeDestroyed();
             var c = Canvas;
             if (c != null && c.Count > 0)
             {
@@ -174,7 +175,7 @@ namespace Kettle.GameUI
         /// Rows are flipped (Unity's row 0 is the bottom) and the values read as sRGB.</summary>
         public GpuTexture Resolve(Texture2D t)
         {
-            if (t == null) return null;
+            if (t == null || t.destroyed) return null;
             if (made.TryGetValue(t, out var had))
             {
                 if (had.version == t.version) return had.tex;
@@ -188,6 +189,26 @@ namespace Kettle.GameUI
             var tex = device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped, string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name);
             made[t] = (tex, t.version);
             return tex;
+        }
+
+        /// <summary>How many textures the overlay holds GPU copies of.</summary>
+        public int TextureCopies => made.Count;
+
+        int destroyedSeen;
+        readonly List<Texture2D> freeing = new();
+
+        /// <summary>Frees the copies of textures the game destroyed: looked for only when one was (nothing a frame
+        /// otherwise).</summary>
+        void FreeDestroyed()
+        {
+            int n = Texture2D.DestroyedCount;
+            if (n == destroyedSeen) return;
+            destroyedSeen = n;
+            foreach (var t in made.Keys) if (t.destroyed) freeing.Add(t);
+            if (freeing.Count == 0) return;
+            device.WaitIdle();   // the last frame may still read them
+            foreach (var t in freeing) { made[t].tex.Dispose(); made.Remove(t); }
+            freeing.Clear();
         }
 
         public void Dispose()

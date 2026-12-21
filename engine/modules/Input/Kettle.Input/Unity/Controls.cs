@@ -175,9 +175,9 @@ public abstract class InputDevice : InputControl
         return s;
     }
 
-    private protected Vector2Control Pair(string name, Source source)
+    private protected Vector2Control Pair(string name, string display, Source source)
     {
-        var v = Add(new Vector2Control(name));
+        var v = Add(new Vector2Control(name, display));
         v.x = Axis(v, "x", source, 0, 0);
         v.y = Axis(v, "y", source, 0, 1);
         return v;
@@ -257,9 +257,9 @@ public sealed class Mouse : InputDevice
 
     Mouse() : base("Mouse")
     {
-        position = Pair("position", Source.MousePosition);
-        delta = Pair("delta", Source.MouseDelta);
-        scroll = Pair("scroll", Source.MouseScroll);
+        position = Pair("position", "Position", Source.MousePosition);
+        delta = Pair("delta", "Delta", Source.MouseDelta);
+        scroll = Pair("scroll", "Scroll", Source.MouseScroll);
         leftButton = Button("leftButton", "Left Button", Source.MouseButton, 0);
         rightButton = Button("rightButton", "Right Button", Source.MouseButton, 2);
         middleButton = Button("middleButton", "Middle Button", Source.MouseButton, 1);

@@ -50,10 +50,11 @@ public sealed class Toasts : IDisposable
         public float Age;
         public Action Action; public string ActionLabel;   // a button of its own (Keep them)
         public string Key;        // toasts with one key update one another (edits in quick succession)
+        public string Bold;       // the key words in Text, drawn 700 ("3 changes": EditorSpec 4.10)
         public Icon Icon;         // its kind's icon (Stop, Live edit off: EditorSpec 4.10); None: the dot of whoever made it
     }
 
-    public const float Life = 3.5f;
+    public const float Life = 4f;   // EditorSpec 4.10: a toast fades after 4 s
     public const int Shown = 2;
     readonly K k;
     readonly Toast[] ring = new Toast[8];
@@ -101,7 +102,19 @@ public sealed class Toasts : IDisposable
     public int Count { get { lock (gate) return count; } }
 
     /// <summary>The newest toast's text (checks read it), or null.</summary>
-    public string Latest { get { lock (gate) return count == 0 ? null : ring[(next - 1 + ring.Length) % ring.Length].Text; } }
+    public string Latest
+    {
+        get
+        {
+            lock (gate)
+                for (int i = 0; i < count; i++)
+                {
+                    ref var t = ref ring[(next - 1 - i + ring.Length * 2) % ring.Length];
+                    if (t.Age <= Life) return t.Text;   // not one already gone (a toast whose button was used)
+                }
+            return null;
+        }
+    }
 
     public void Refused(string why) => Add(new Toast { Text = Lines.Short(why.Replace('\n', ' '), 90), Who = Who.Mouse, Refusal = true });
 
@@ -110,8 +123,8 @@ public sealed class Toasts : IDisposable
 
     /// <summary>A toast with a button of its own: <paramref name="label"/> runs <paramref name="act"/> (while it's
     /// the newest).</summary>
-    public void Offer(string text, string label, Action act, Who who = Who.Mouse, Icon icon = Icon.None) =>
-        Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label, Icon = icon });
+    public void Offer(string text, string label, Action act, Who who = Who.Mouse, Icon icon = Icon.None, string bold = null) =>
+        Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label, Icon = icon, Bold = bold });
 
     /// <summary>Like <see cref="Offer"/>, but while the newest toast has the same <paramref name="key"/> it is updated
     /// in place (edits in quick succession update one toast) and starts its life again.</summary>
@@ -201,9 +214,12 @@ public sealed class Toasts : IDisposable
                 if (alpha <= 0) continue;
                 bool canUndo = i == 0 && t.Seq != 0 && k.History.UndoStack.Count > 0 && k.History.UndoStack[^1].Seq == t.Seq;
                 // EditorSpec 4.10: padding 8 8 8 12, an icon 13 (or the dot), gap 10, the text, 26-high buttons
-                float actionW = i == 0 && t.Action != null ? MathF.Ceiling(c.Measure(t.ActionLabel, TextSize.Small)) + 18 : 0;
+                float actionW = i == 0 && t.Action != null ? MathF.Ceiling(c.Measure(t.ActionLabel, TextSize.Bold)) + 18 : 0;
+                int bold = string.IsNullOrEmpty(t.Bold) ? -1 : t.Text.IndexOf(t.Bold, StringComparison.Ordinal);
                 float lead = t.Icon != Icon.None ? 35 : 26;
-                float w = lead + c.Measure(t.Text) + 12 + (canUndo ? 62 : 0) + (actionW > 0 ? actionW + 2 : 0);
+                float textW = bold < 0 ? c.Measure(t.Text)
+                    : c.Measure(t.Text.AsSpan(0, bold)) + c.Measure(t.Bold, TextSize.Bold) + c.Measure(t.Text.AsSpan(bold + t.Bold.Length));
+                float w = lead + textW + 12 + (canUndo ? 62 : 0) + (actionW > 0 ? actionW + 2 : 0);
                 float h = MathF.Max(Theme.Row + 6, 26 + 2 * 5);
                 y -= h;
                 var r = new Rect(MathF.Round(centreX - w / 2), y, w, h);
@@ -218,7 +234,15 @@ public sealed class Toasts : IDisposable
                     var dot = t.Refusal ? Theme.Warn : Source(t.Who);
                     c.RoundFill(new Rect(r.X + 12, r.Y + h / 2 - 4, 8, 8), 4, dot with { a = dot.a * alpha });
                 }
-                c.Text(r.X + lead, ui.TextY(r), t.Text, (t.Refusal ? Theme.Warn : Theme.Text) with { a = alpha });
+                var ink = (t.Refusal ? Theme.Warn : Theme.Text) with { a = alpha };
+                if (bold < 0) c.Text(r.X + lead, ui.TextY(r), t.Text, ink);
+                else
+                {
+                    float tx = r.X + lead, ty = ui.TextY(r);
+                    tx += c.Text(tx, ty, t.Text.AsSpan(0, bold), ink);
+                    tx += c.Text(tx, ty, t.Bold, ink, TextSize.Bold);
+                    c.Text(tx, ty, t.Text.AsSpan(bold + t.Bold.Length), ink);
+                }
                 var bar = new Rect(0, MathF.Round(r.Center.Y - 13), 0, 26);
                 if (canUndo && ui.Button(new Rect(r.Right - 8 - 56 - (actionW > 0 ? actionW + 6 : 0), bar.Y, 56, 26), "Undo", id: "toast undo")) undo = true;
                 if (actionW > 0)
@@ -228,8 +252,8 @@ public sealed class Toasts : IDisposable
                     ui.Place("toast action", b);
                     bool over = b.Contains(ui.Input.Pointer);
                     c.RoundFill(b, 8, new Color(1, 1, 1, (over ? 1f : 0.92f) * alpha));
-                    c.Text(b.X + 9, ui.TextY(b, TextSize.Small), t.ActionLabel, new Color(0.08f, 0.09f, 0.1f, alpha), TextSize.Small);
-                    if (ui.Clicked(b)) Chosen = t.Action;
+                    c.Text(b.X + 9, ui.TextY(b, TextSize.Bold), t.ActionLabel, new Color(0.08f, 0.09f, 0.1f, alpha), TextSize.Bold);
+                    if (ui.Clicked(b)) { Chosen = t.Action; t.Age = Life + 1; }   // done: it goes (Keep them kept them)
                 }
                 ui.Over(r);
             }

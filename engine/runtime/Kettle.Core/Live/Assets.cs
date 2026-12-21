@@ -28,6 +28,7 @@ public sealed partial class Runtime
     public static readonly List<Type> AssetTypes = [];
 
     readonly Dictionary<(string, Type), object> assets = new();
+    readonly HashSet<string> assetPaths = new(StringComparer.Ordinal);   // every path in assets, as any type (the read-ahead asks)
     readonly object assetsLock = new();   // written on the main thread only; held there, and by ReadAhead on a worker
     /// <summary>The runtime whose data asset is having its fields set (they have no scene to say).</summary>
     [ThreadStatic] internal static Runtime loading;
@@ -51,7 +52,7 @@ public sealed partial class Runtime
         }
         if (found == null) Warn($"no {type.Name} at {path}" + (ReadFile == null ? " (this host reads no assets)" : ""));
         else if (found is Object o) o.assetPath ??= path;
-        lock (assetsLock) assets[(path, type)] = found;
+        lock (assetsLock) { assets[(path, type)] = found; assetPaths.Add(path); }
         return found;
     }
 
@@ -89,9 +90,14 @@ public sealed partial class Runtime
     {
         if (!type.IsAssignableFrom(typeof(Texture2D)) || !IsPicture(path)) return null;
         // read ahead on a worker as the scene was being built: taken once (a failed one is read again here, with its warning)
-        if (r.picturesAhead.TryRemove(path, out var ahead) && ahead.GetAwaiter().GetResult() is { } early) return early;
+        if (r.picturesAhead.TryRemove(path, out var ahead))
+            using (pictureWaitZone.Begin()) if (ahead.GetAwaiter().GetResult() is { } early) return early;
+        using var zone = pictureZone.Begin();
         return r.Read(path) is { } bytes ? Texture2D.Decode(bytes, Path.GetFileNameWithoutExtension(path)) : null;
     }
+
+    static readonly Kettle.Platform.Zone pictureZone = Kettle.Platform.Profiler.Zone("picture decoded"),
+        pictureWaitZone = Kettle.Platform.Profiler.Zone("picture waited for");
 
     // "Assets/UI/icons.png" (the picture's one sprite) or "Assets/UI/icons.png#leaf" (one of a sheet's)
     static object LoadSprite(Runtime r, string path, Type type)
@@ -158,7 +164,7 @@ public sealed partial class Runtime
         asset.name = data.Get("name")?.AsString ?? Path.GetFileNameWithoutExtension(path);
         asset.assetPath = path;
         // registered before its fields load, so an asset that names itself (or a loop of them) gets this one
-        lock (r.assetsLock) r.assets[(path, type)] = asset;
+        lock (r.assetsLock) { r.assets[(path, type)] = asset; r.assetPaths.Add(path); }
         var outer = loading;
         loading = r;   // the assets its fields name come from this runtime
         try

@@ -95,6 +95,12 @@ static class GameUiGlassChecks
             // the overlay's own copy of a texture leaves the renderer's slot alone
             var t = new Texture2D(4, 4) { name = "slot" };
             Expect.That(overlay.Resolve(t) != null && t.gpu == null, "the game UI's texture copy isn't put in Texture2D.gpu");
+            // destroyed, it reads false, draws as nothing, and its copy is freed at the next upload
+            int copies = overlay.TextureCopies;
+            Kettle.Object.Destroy(t);
+            Expect.That(!t && t.destroyed && overlay.Resolve(t) == null, "a destroyed texture reads false and resolves to nothing");
+            r.Step(); overlay.Canvas = ui.Canvas; rr.Render(scene);
+            Expect.Equal(copies - 1, overlay.TextureCopies, "its GPU copy is freed at the next frame, not at the overlay's end");
             Note.Add($"frosted pane over Meadow (detail {detailGlass:F1} against {detailPlain:F1}); RawImage shows a camera's texture; underlay");
         }
         rtex.Release();

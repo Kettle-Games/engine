@@ -64,7 +64,9 @@ public sealed class ThemeData
 
     /// <summary>Panel colour as drawn: see-through by <see cref="Glass"/>, or opaque when the person chose solid panels
     /// (<see cref="Theme.SolidPanels"/>).</summary>
-    public Color PanelFill => Panel with { a = Panel.a * (Glassy ? Glass : 1) };
+    public Color PanelFill => Glassy ? Panel with { a = Panel.a * Glass } : Glass < 1 && PanelSolid.a > 0 ? PanelSolid : Panel;
+    /// <summary>A glass theme's panel when solid panels are chosen (Frost: #1E2422); unset, the panel colour opaque.</summary>
+    public Color PanelSolid;
     /// <summary>Whether panels are see-through glass over the blurred scene: the theme's glass, unless solid was chosen.</summary>
     public bool Glassy => Glass < 1 && !Theme.SolidPanels;
 
@@ -112,6 +114,7 @@ public sealed class ThemeData
                 {
                     case "panel": Panel = c; break;
                     case "panelEdge": PanelEdge = c; break;
+                    case "panelSolid": PanelSolid = c; break;
                     case "highlight": Highlight = c; break;
                     case "shadow": Shadow = c; break;
                     case "button": Button = c; break;
@@ -232,7 +235,20 @@ public static class Theme
     public static float TextLarge => Current.TextLarge;
 
     /// <summary>Bakes the theme's font (its files first, then the system's) at a UI scale.</summary>
-    public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths), Current.TextSmall, Icons.Sprites);
+    public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths), Current.TextSmall, Icons.Sprites,
+                                                                    editorFaces: true, mono: GoMono());
+
+    static byte[] goMono;
+
+    /// <summary>Go Mono (BSD-3-Clause), shipped beside the editor (Fonts/GoMono.ttf): the editor's values, the same on
+    /// every machine. Null without it (the regular face stands in).</summary>
+    public static byte[] GoMono()
+    {
+        if (goMono != null) return goMono;
+        string path = Path.Combine(AppContext.BaseDirectory, "Fonts", "GoMono.ttf");
+        try { return goMono = File.Exists(path) ? File.ReadAllBytes(path) : null; }
+        catch (IOException) { return null; }
+    }
 
     /// <summary>Where a font file named in a theme might be: as given, then in the system's and the user's font folders.</summary>
     static IEnumerable<string> FontPaths(string file)

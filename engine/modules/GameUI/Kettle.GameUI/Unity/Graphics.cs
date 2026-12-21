@@ -108,7 +108,11 @@ public sealed partial class Image : Graphic
         var tex = s?.texture != null ? drawer.Texture(s.texture) : null;
         if (tex == null)
         {
-            if (s == null) canvas.Rect(r, tint);   // no sprite: the colour alone, as in Unity
+            if (s == null)   // no sprite: the colour alone, as in Unity
+            {
+                if (drawer.Spin != 0) Turned(canvas, null, r, tint, Vector4.Zero, drawer);
+                else canvas.Rect(r, tint);
+            }
             return;
         }
         float tw = s.texture.width, th = s.texture.height;
@@ -164,7 +168,19 @@ public sealed partial class Image : Graphic
             }
             // radial fills are drawn whole (see QUESTIONS.md)
         }
-        canvas.Image(tex, r, tint, default, new Vector4(u0, v0, u1, v1));
+        if (drawer.Spin != 0) Turned(canvas, tex, r, tint, new Vector4(u0, v0, u1, v1), drawer);
+        else canvas.Image(tex, r, tint, default, new Vector4(u0, v0, u1, v1));
+    }
+
+    /// <summary>A turned image (Bards' diamonds are squares on their corners) as a parallelogram: its top-left, top-right
+    /// and bottom-left corners turned about the pivot. (A sliced one is drawn unturned: Bards turns none.)</summary>
+    static void Turned(UiCanvas canvas, GpuTexture tex, UiRect r, UiColor tint, Vector4 uv, CanvasDrawer drawer)
+    {
+        var mode = tex != null && tex.Format == GpuFormat.Rgba8 ? UiMeshMode.TextureDecodeSrgb : UiMeshMode.Texture;
+        canvas.MeshParallelogram(tex,
+            new UiVertex(drawer.Spun(r.X, r.Y), new Vector2(uv.X, uv.Y), tint),
+            new UiVertex(drawer.Spun(r.Right, r.Y), new Vector2(uv.Z, uv.Y), tint),
+            new UiVertex(drawer.Spun(r.X, r.Bottom), new Vector2(uv.X, uv.W), tint), mode);
     }
 }
 

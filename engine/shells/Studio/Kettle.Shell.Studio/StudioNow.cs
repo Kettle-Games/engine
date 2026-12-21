@@ -329,7 +329,7 @@ public sealed partial class StudioShell
             Commands.Send("end");
         };
         Toasts.Offer(lines.Length == 1 ? "Stopped · 1 change from this run wasn't kept" : $"Stopped · {lines.Length} changes from this run weren't kept",
-            lines.Length == 1 ? "Keep it" : "Keep them", keepThem, Who.Mouse, Icon.Stop);
+            lines.Length == 1 ? "Keep it" : "Keep them", keepThem, Who.Mouse, Icon.Stop, lines.Length == 1 ? "1 change" : $"{lines.Length} changes");
         unkept.Clear();
     }
 

@@ -330,7 +330,7 @@ public sealed partial class FocusChrome
             string mode = p.Playing ? "Playing" : "Editing";
             float modeW = MathF.Ceiling(c.Measure(mode, TextSize.Small));
             var was = c.ClipWithin(new Rect(tx, row.Y, row.Right - 10 - modeW - 8 - tx, row.H));
-            c.Text(tx, row.Y + 5, p.You ? YouLabel(p.Name) : p.Name, Theme.Text);
+            c.Text(tx, row.Y + 5, p.You ? YouLabel(p.Name) : p.Name, Theme.Text, TextSize.Bold);
             c.Text(tx, row.Y + 23, people.LineOf(p), Theme.Dim, TextSize.Small);
             c.Clip(was);
             c.Text(row.Right - 10 - modeW, row.Y + 7, mode, Theme.Dim, TextSize.Small);
@@ -345,9 +345,12 @@ public sealed partial class FocusChrome
         c.Fill(new Rect(panel.X + 14, y + 3, w - 28, 1), Separator);
         y += 9;
         // Copy invite link (strong), Invite by name, Follow…
-        // each as wide as its words (13 either side), from the left, 6 apart; Invite by name grows into its field
+        // each as wide as its words (9 either side), from the left, 6 apart; Invite by name grows into its field
         float bx = panel.X + pad;
-        float Fit(string label) => MathF.Ceiling(c.Measure(label, TextSize.Small)) + 26;
+        // padding 0 9, squeezed so the three fit the popover's width
+        float words = MathF.Ceiling(c.Measure("Copy invite link", TextSize.Bold)) + MathF.Ceiling(c.Measure("Invite by name", TextSize.Small)) + MathF.Ceiling(c.Measure("Follow…", TextSize.Small));
+        float side = Math.Clamp((w - 2 * pad - 12 - words) / 3, 8, 18);
+        float Fit(string label) => MathF.Ceiling(c.Measure(label, label == "Copy invite link" ? TextSize.Bold : TextSize.Small)) + side;
         var copy = new Rect(bx, y, Fit("Copy invite link"), 26);
         if (SmallButton(ui, copy, "Copy invite link", "copy link", strong: true)) act = PersonAction.CopyLink;
         bx = copy.Right + 6;
@@ -375,10 +378,9 @@ public sealed partial class FocusChrome
         c.RoundFill(r, 8, strong ? (hover ? new Color(1, 1, 1, 1) : On) : hover ? Theme.ButtonHover : Theme.Button);
         var shadow = c.TextShadow;
         if (strong) c.TextShadow = default;
-        float tw = c.Measure(label, TextSize.Small), tx = r.X + (r.W - tw) / 2, ty = ui.TextY(r, TextSize.Small);
-        c.Text(tx, ty, label, strong ? OnInk : Theme.Text, TextSize.Small);
-        // dark words on white blend thin (the overlay blends in linear light): two more passes give them the board's weight
-        if (strong) { c.Text(tx, ty, label, OnInk, TextSize.Small); c.Text(tx, ty, label, OnInk, TextSize.Small); }
+        var size = strong ? TextSize.Bold : TextSize.Small;   // strong: dark 700 words
+        float tw = c.Measure(label, size), tx = MathF.Round(r.X + (r.W - tw) / 2), ty = ui.TextY(r, size);
+        c.Text(tx, ty, label, strong ? OnInk : Theme.Text, size);
         c.TextShadow = shadow;
         return ui.Clicked(r);
     }
@@ -402,18 +404,18 @@ public sealed partial class FocusChrome
     public static Rect Tag(UiCanvas c, float x, float y, string text, Color colour, Icon icon = Icon.None)
     {
         float w = TagWidth(c, text, icon);
-        var r = new Rect(x, y, w, 20);
+        var r = new Rect(x, y, w, 19);   // EditorSpec 4.8: radius 6, padding 2 7, 600 white
         c.RoundFill(r, 6, colour);
         var shadow = c.TextShadow;
         c.TextShadow = default;
         var ink = new Color(1, 1, 1, 1);
-        float tw = c.Text(r.X + 7, r.Y + (r.H - c.LineHeight()) / 2, text, ink);
+        float tw = c.Text(r.X + 7, MathF.Round(r.Y + (r.H - c.LineHeight(TextSize.Bold)) / 2), text, ink, TextSize.Bold);
         if (icon != Icon.None) Icons.Draw(c, icon, new Vector2(r.X + 7 + tw + 9, r.Center.Y), 11, ink);
         c.TextShadow = shadow;
         return r;
     }
 
-    public static float TagWidth(UiCanvas c, string text, Icon icon = Icon.None) => MathF.Ceiling(c.Measure(text)) + 14 + (icon != Icon.None ? 16 : 0);
+    public static float TagWidth(UiCanvas c, string text, Icon icon = Icon.None) => MathF.Ceiling(c.Measure(text, TextSize.Bold)) + 14 + (icon != Icon.None ? 16 : 0);
 
     /// <summary>Someone's pointer: an arrow in their colour with their name tag.</summary>
     public static void Cursor(UiCanvas c, Vector2 at, Person p)

@@ -233,6 +233,32 @@ public sealed class UiCanvas
         }
     }
 
+    /// <summary>A rounded rectangle's edge, <paramref name="thickness"/> wide, inside <paramref name="r"/>
+    /// (a ring: someone's field highlight, the selection's outline).</summary>
+    public void RoundOutline(Rect r, float radius, Color color, float thickness = 1)
+    {
+        radius = MathF.Max(thickness, MathF.Min(radius, MathF.Min(r.W, r.H) / 2));
+        float t = thickness;
+        Fill(new Rect(r.X + radius, r.Y, r.W - 2 * radius, t), color);
+        Fill(new Rect(r.X + radius, r.Bottom - t, r.W - 2 * radius, t), color);
+        Fill(new Rect(r.X, r.Y + radius, t, r.H - 2 * radius), color);
+        Fill(new Rect(r.Right - t, r.Y + radius, t, r.H - 2 * radius), color);
+        var w = WhitePoint;
+        var solid = V(color);
+        Span<Vector2> centres = stackalloc Vector2[4];
+        centres[0] = new(r.X + radius, r.Y + radius); centres[1] = new(r.Right - radius, r.Y + radius);
+        centres[2] = new(r.Right - radius, r.Bottom - radius); centres[3] = new(r.X + radius, r.Bottom - radius);
+        for (int corner = 0; corner < 4; corner++)
+        {
+            var c = centres[corner];
+            for (int i = 0; i < CornerSteps; i++)
+            {
+                var d0 = Turn(Arc[i], corner); var d1 = Turn(Arc[i + 1], corner);
+                Quad(c + d0 * radius, c + d1 * radius, c + d1 * (radius - t), c + d0 * (radius - t), w, w, w, w, solid);
+            }
+        }
+    }
+
     /// <summary>A direction of the top-left corner's arc turned to corner 0..3 (clockwise from top left).</summary>
     static Vector2 Turn(Vector2 d, int corner) => corner switch
     {
@@ -355,6 +381,18 @@ public sealed class UiCanvas
         float w = Font.Measure(text, size), h = Font.LineHeight(size);
         if (w > r.W + 0.5f) Overflow(text);
         Text(r.X + (r.W - w) / 2, r.Y + (r.H - h) / 2, text, color, size);
+    }
+
+    /// <summary>Text cut to <paramref name="maxW"/> with an ellipsis when it doesn't fit ("Atmosphere Gr…"). Returns its width.</summary>
+    public float TextFit(float x, float y, float maxW, ReadOnlySpan<char> text, Color color, TextSize size = TextSize.Normal)
+    {
+        if (Measure(text, size) <= maxW) return Text(x, y, text, color, size);
+        float dots = Measure("…", size);
+        int n = text.Length;
+        while (n > 0 && Measure(text[..n], size) + dots > maxW) n--;
+        while (n > 0 && text[n - 1] == ' ') n--;
+        float w = Text(x, y, text[..n], color, size);
+        return w + Text(x + w, y, "…", color, size);
     }
 
     public float Measure(ReadOnlySpan<char> text, TextSize size = TextSize.Normal) => Font?.Measure(text, size) ?? text.Length * 8;

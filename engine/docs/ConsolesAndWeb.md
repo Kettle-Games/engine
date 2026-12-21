@@ -30,6 +30,8 @@ registration above. No console work is scheduled before Bards ships on PC.
 
 ## Web
 
+**Update (21 Dec):** SDL 3.6 brings a WebGPU back end to SDL GPU; see [Web.md](Web.md) for milestone 14's research and plan.
+
 **What exists.**
 - SDL3 GPU has no WebGPU (or WebGL) back end; the SDL team's direction is native D3D12, Vulkan and Metal, and no
   timeline for the browser was found. Community bindings (sdl3webgpu) pair SDL3 with WebGPU under Emscripten.

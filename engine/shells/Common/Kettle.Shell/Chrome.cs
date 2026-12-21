@@ -54,6 +54,15 @@ public sealed partial class FocusChrome
     /// <summary>A pressed toggle or the current choice (an open panel, Editor or Game): a soft white fill.</summary>
     public static readonly Color ControlOn = new(1, 1, 1, 0.2f);
 
+    /// <summary>A twisty: a small filled triangle, ▾ open or ▸ folded (EditorSpec 4.1: "▸/▾ at 10 px"), centred on
+    /// <paramref name="at"/>.</summary>
+    public static void Twisty(UiCanvas c, Vector2 at, bool open, Color color)
+    {
+        at = new Vector2(MathF.Round(at.X), MathF.Round(at.Y));
+        if (open) c.FillQuad(at + new Vector2(-4, -2.5f), at + new Vector2(4, -2.5f), at + new Vector2(0, 3), at + new Vector2(0, 3), color);
+        else c.FillQuad(at + new Vector2(-2.5f, -4), at + new Vector2(3, 0), at + new Vector2(3, 0), at + new Vector2(-2.5f, 4), color);
+    }
+
     /// <summary>A square icon button: the highlight (blue, white ink) while <paramref name="active"/>, white with dark
     /// ink while <paramref name="on"/>, a faint fill under the pointer or while <paramref name="lit"/> (its menu or
     /// panel is open).</summary>
@@ -103,10 +112,10 @@ public sealed partial class FocusChrome
     {
         float w = ChipW(c, key);
         var r = new Rect(x, cy - 8, w, 16);
-        c.RoundFill(r, 4, fill);
+        c.RoundFill(r, 5, fill);
         var shadow = c.TextShadow;
         c.TextShadow = default;
-        c.Text(r.X + 5, r.Y + MathF.Round((r.H - c.LineHeight(TextSize.Small)) / 2), key, ink, TextSize.Small);
+        c.Text(r.X + 5, r.Y + MathF.Round((r.H - c.LineHeight(TextSize.Mono)) / 2), key, ink, TextSize.Mono);
         c.TextShadow = shadow;
         return w;
     }
@@ -156,8 +165,7 @@ public sealed partial class FocusChrome
         if (hover && !scenesOpen) c.RoundFill(name, BtnRadius, HoverFill);
         if (hover) ui.Over(name);
         float tx = name.X + 8;
-        c.Text(tx + 0.6f, ui.TextY(name), "Scenes", Theme.Text);   // 700: drawn twice, a hair apart
-        tx += c.Text(tx, ui.TextY(name), "Scenes", Theme.Text) + 6;
+        tx += c.Text(tx, ui.TextY(name), "Scenes", Theme.Text, TextSize.Bold) + 6;   // 700
         Icons.Draw(c, Icon.ChevronDown, new Vector2(tx + 5.5f, name.Center.Y), 11, Theme.Text);
         if (ui.Clicked(name)) act = SceneAction.Scenes;
         if (IconButton(ui, toggle, Icon.PanelLeft, "scene panel", lit: open, radius: EndRadius, iconSize: 16)) act = SceneAction.Panel;
@@ -325,11 +333,11 @@ public sealed partial class FocusChrome
         for (int i = 0; i < keys; i++)
         {
             var r = keyAt[i];
-            float w = MathF.Ceiling(c.Measure(keyName[i], TextSize.Small)) + 8;
+            float w = MathF.Ceiling(c.Measure(keyName[i], TextSize.Mono)) + 8;
             var b = new Rect(r.Right + 3 - w, r.Bottom + 5 - 14, w, 14);
             c.RoundFill(new Rect(b.X, b.Y + 1, b.W, b.H), 4, new Color(0, 0, 0, 0.3f));
             c.RoundFill(b, 4, new Color(22 / 255f, 28 / 255f, 26 / 255f, 0.94f));
-            c.Text(b.X + 4, b.Y + MathF.Round((b.H - c.LineHeight(TextSize.Small)) / 2), keyName[i], Color.white, TextSize.Small);
+            c.Text(b.X + 4, b.Y + MathF.Round((b.H - c.LineHeight(TextSize.Mono)) / 2), keyName[i], Color.white, TextSize.Mono);
         }
         c.TextShadow = shadow;
         keys = 0;
@@ -409,7 +417,7 @@ public sealed partial class FocusChrome
         }
     }
 
-    public static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Small)) + 10;
+    public static float ChipW(UiCanvas c, string key) => MathF.Ceiling(c.Measure(key, TextSize.Mono)) + 10;   // EditorSpec 4.3: mono, padding 0 5
 
     // ---- the Scenes window (EditorSpec 4.1, R10ScenePick) ----
 
@@ -499,7 +507,7 @@ public sealed partial class FocusChrome
         else if (hover) c.RoundFill(r, 10, HoverFill);
         if (icon != Icon.None) Icons.Draw(c, icon, new Vector2(r.X + 18, r.Center.Y), 15, Theme.Text);
         c.Text(r.X + (icon != Icon.None ? 36 : 12), ui.TextY(r), label, Theme.Text);
-        if (note != null) c.Text(r.Right - 10 - c.Measure(note), ui.TextY(r), note, Theme.Dim);
+        if (note != null) c.Text(r.Right - 10 - c.Measure(note, TextSize.Small), ui.TextY(r, TextSize.Small), note, Theme.Dim, TextSize.Small);
         return ui.Clicked(r);
     }
 
@@ -655,7 +663,7 @@ public sealed partial class FocusChrome
         alwaysTools ??= Array.Empty<PillTools.Tool>();
         if (alwaysTools.Length > 0) tail += 4 + 7 + alwaysTools.Length * (ToolBtn + 2);
         foreach (var t in alwaysTools) if (t.Id == "camera") tail += CameraBtnW - ToolBtn + 4 + 7;
-        tail += 6 + 1 + 6 + 30 + BarPad;
+        tail += 24 + BarPad;   // ▾ right after the last tool: no divider before it (EditorSpec 4.9)
         float w = lead + toolsW - 2 + tail;
         // the View tools, when added, take a second row above (EditorSpec 4.9)
         bool extra = ExtraRowW > 0;
@@ -757,8 +765,7 @@ public sealed partial class FocusChrome
                 x += ToolBtn + 2;
             }
         }
-        x += 4; Rule(c, x, row); x += 7;
-        if (IconButton(ui, new Rect(x, y, 30, ToolBtn), menuOpen ? Icon.ChevronUp : Icon.ChevronDown, "tool more", lit: menuOpen)) clicked = "more";
+        if (IconButton(ui, new Rect(x, y, 24, ToolBtn), menuOpen ? Icon.ChevronUp : Icon.ChevronDown, "tool more", lit: menuOpen)) clicked = "more";
         return clicked;
     }
 
@@ -767,7 +774,7 @@ public sealed partial class FocusChrome
     public static bool Section(Widgets ui, Rect row, string title, string plusId = null, bool plusLit = false)
     {
         var c = ui.Canvas;
-        c.Text(row.X + 10, ui.TextY(row), title, Theme.Text);
+        c.Text(row.X + 10, ui.TextY(row), title, Theme.Text, TextSize.Bold);
         return plusId != null && IconButton(ui, new Rect(row.Right - 4 - 26, row.Center.Y - 13, 26, 26), Icon.Add, plusId, lit: plusLit);
     }
 }

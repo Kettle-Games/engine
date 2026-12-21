@@ -26,18 +26,29 @@ public sealed partial class StudioShell
     public bool ShortcutsOpen;
     string projectSize;
 
-    static readonly (Icon icon, string label, string id, string key)[] KettleRows =
+    // EditorSpec 4.13: three groups with rules between them; a key or › at the right
+    static readonly (Icon icon, string label, string id, string key)[][] KettleGroups =
     {
-        (Icon.SwitchProject, "Switch project...", "kettle switch project", null),
-        (Icon.Settings, "Project settings", "kettle project settings", null),
-        (Icon.Build, "Build and publish...", "kettle build", null),
-        (Icon.Profile, "Preferences", "kettle preferences", null),
+        new[]
+        {
+            (Icon.SwitchProject, "Switch project…", "kettle switch project", "Ctrl O"),
+            (Icon.Settings, "Project settings", "kettle project settings", "›"),
+            (Icon.Build, "Build and publish…", "kettle build", "Ctrl B"),
+        },
+        new[]
+        {
+            (Icon.Profile, "Preferences", "kettle preferences", "Ctrl ,"),
+            (Icon.Theme, "Theme", "kettle theme", "›"),
+            (Icon.Keyboard, "Keyboard shortcuts", "kettle shortcuts", "Ctrl /"),
+        },
+        new[]
+        {
+            (Icon.Help, "Help and docs", "kettle help", "F12"),
+            (Icon.Quit, "Quit Kettle", "kettle quit", "Ctrl Q"),
+        },
     };
-    static readonly (Icon icon, string label, string id, string key)[] KettleRowsAfter =
-    {
-        (Icon.Keyboard, "Keyboard shortcuts", "kettle shortcuts", null),
-        (Icon.Help, "Help and docs", "kettle help", null),
-    };
+    /// <summary>The kettle menu's Theme › submenu is open.</summary>
+    bool themeMenuOpen;
     static readonly (string name, string label)[] ThemeChoices = { ("frost", "Frost"), ("dark", "Solid dark") };
 
     void OpenKettleMenu()
@@ -54,7 +65,8 @@ public sealed partial class StudioShell
                 try { var info = new FileInfo(k.Workspace.Abs(f.Path)); if (info.Exists) bytes += info.Length; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
             }
-        projectSize = $"{files.ToString("N0", CultureInfo.InvariantCulture)} files · {Bytes(bytes)}";
+        projectSize = $"Kettle project · {files.ToString("N0", CultureInfo.InvariantCulture)} assets";
+        themeMenuOpen = false;
     }
 
     static string Bytes(long n) => n switch
@@ -65,98 +77,137 @@ public sealed partial class StudioShell
         _ => string.Create(CultureInfo.InvariantCulture, $"{n / (1024.0 * 1024 * 1024):0.##} GB"),
     };
 
+    /// <summary>The kettle menu (EditorSpec 4.13, R4Menu): 280 wide; the project's tile, name and size; three groups
+    /// of rows 32 high (icon 15, key or › at the right); Theme › opens its submenu beside it.</summary>
     void KettleMenu(Rect under)
     {
         var c = ui.Canvas;
-        const float w = 300, rowH = 34;
-        float h = 12 + 28 + 20 + 10 + KettleRows.Length * rowH + 9 + 30 + 34 + 34 + (Theme.Current.Glass < 1 ? 34 : 0) + 9 + KettleRowsAfter.Length * rowH + 9 + rowH + 10;
+        const float w = 280, rowH = 32, pad = 6;
+        float h = pad + 8 + 34 + 10 + 1 + pad + pad;
+        foreach (var g in KettleGroups) h += g.Length * rowH;
+        h += (KettleGroups.Length - 1) * 9;
         var panel = new Rect(under.X, under.Y, w, h);
-        ui.Panel(panel, 20);
+        ui.Panel(panel, 14);
         ui.Place("kettle panel", panel);
-        float x = panel.X + 18, y = panel.Y + 12;
-        c.Text(x, y, k.Project?.Name ?? "Project", Theme.Text, TextSize.Large);
-        y += 28;
-        c.Text(x, y, projectSize ?? "", Theme.Dim, TextSize.Small);
-        y += 20 + 10;
-        foreach (var (icon, label, id, key) in KettleRows)
+        // the header: the project's tile (its colour, its initial), its name over "Kettle project · N assets"
+        string name = k.Project?.Name ?? "Project";
+        var tile = new Rect(panel.X + pad + 10, panel.Y + pad + 8, 34, 34);
+        c.RoundFill(tile, 9, ProjectColour(name));
+        var shadow = c.TextShadow;
+        c.TextShadow = default;
+        string initial = name.Length > 0 ? name[..1].ToUpperInvariant() : "?";
+        c.Text(tile.X + MathF.Round((tile.W - c.Measure(initial, TextSize.LargeBold)) / 2), tile.Y + MathF.Round((tile.H - c.LineHeight(TextSize.LargeBold)) / 2), initial, Color.white, TextSize.LargeBold);
+        c.TextShadow = shadow;
+        float tx = tile.Right + 10, nameH = c.LineHeight(TextSize.Bold), subH = c.LineHeight(TextSize.Small);
+        float ty = tile.Y + MathF.Round((tile.H - nameH - 1 - subH) / 2);
+        c.Text(tx, ty, name, Theme.Text, TextSize.Bold);
+        c.Text(tx, ty + nameH + 1, projectSize ?? "", Theme.Dim, TextSize.Small);
+        float y = tile.Bottom + 10;
+        c.Fill(new Rect(panel.X + 10, y, w - 20, 1), new Color(1, 1, 1, 0.16f));
+        y += 1 + pad;
+        Rect themeRow = default;
+        for (int gi = 0; gi < KettleGroups.Length; gi++)
         {
-            if (FocusChrome.ItemRow(ui, new Rect(panel.X + 8, y, w - 16, rowH - 2), icon, label, key, id)) KettleAction(id);
-            y += rowH;
+            if (gi > 0) Separator(panel, ref y);
+            foreach (var (icon, label, id, key) in KettleGroups[gi])
+            {
+                var row = new Rect(panel.X + pad, y, w - 2 * pad, rowH);
+                bool theme = id == "kettle theme";
+                if (theme) themeRow = row;
+                if (theme && themeMenuOpen) c.RoundFill(row, 9, Theme.Accent);   // the row whose submenu is open (R4Menu)
+                if (FocusChrome.ItemRow(ui, row, icon, label, key, id)) KettleAction(id);
+                if (theme && row.Contains(ui.Input.Pointer)) themeMenuOpen = true;
+                y += rowH;
+            }
         }
-        Separator(panel, ref y);
-        // Theme: the built-in looks, the one in use lit
-        c.Text(x, y + 6, "Theme", Theme.Text);
-        y += 30;
-        float tx = x;
+        if (themeMenuOpen) ThemeMenu(new Rect(panel.Right + 4, themeRow.Y - pad, 0, 0));
+    }
+
+    /// <summary>A project's colour for its tile: one of the highlights, by its name.</summary>
+    static Color ProjectColour(string name)
+    {
+        int hash = 0;
+        foreach (char ch in name) hash = hash * 31 + ch;
+        return HighlightColours[(int)((uint)hash % (uint)HighlightColours.Length)];
+    }
+
+    /// <summary>Theme › (EditorSpec 4.13): 250 wide; a check by the theme in use; a rule; Highlight with five 18 px
+    /// swatches (the current one ringed 2 px white); Panels Glass · Solid.</summary>
+    void ThemeMenu(Rect at)
+    {
+        var c = ui.Canvas;
+        const float w = 250, rowH = 32, pad = 6;
+        bool glass = Theme.Current.Glass < 1 || Theme.SolidPanels;
+        float h = pad + ThemeChoices.Length * rowH + 9 + rowH + (glass ? rowH : 0) + pad;
+        var panel = new Rect(at.X, at.Y, w, h);
+        ui.Panel(panel, 14);
+        ui.Place("kettle theme panel", panel);
+        float y = panel.Y + pad;
         foreach (var (name, label) in ThemeChoices)
         {
-            float tw = c.Measure(label, TextSize.Small) + 22;
-            var chip = new Rect(tx, y, tw, 26);
+            var row = new Rect(panel.X + pad, y, w - 2 * pad, rowH);
             bool current = Theme.Current.Source == "builtin:" + name;
-            ui.Place("theme " + name, chip);
-            bool hover = chip.Contains(ui.Input.Pointer);
-            c.RoundFill(chip, 9, current ? Theme.Accent : new Color(1, 1, 1, hover ? 0.16f : 0.08f));
-            c.Text(chip.X + 11, ui.TextY(chip, TextSize.Small), label, current ? Theme.OnAccent : Theme.Text, TextSize.Small);
-            if (ui.Clicked(chip) && !current)
+            ui.Place("theme " + name, row);
+            bool hover = row.Contains(ui.Input.Pointer);
+            if (hover) { ui.Over(row); c.RoundFill(row, 8, FocusChrome.HoverFill); }
+            if (current) Icons.Draw(c, Icon.Check, new Vector2(row.X + 16, row.Center.Y), 13, Theme.Text);
+            c.Text(row.X + 32, ui.TextY(row), label, Theme.Text);
+            if (ui.Clicked(row) && !current)
             {
                 Theme.Use(ThemeData.Load(name));
                 ThemeChosen?.Invoke(name);
             }
-            tx += tw + 6;
+            y += rowH;
         }
-        y += 34;
+        Separator(panel, ref y);
         // Highlight: five colours, each with white on it at 4.5:1 or more
-        c.Text(x, ui.TextY(new Rect(x, y, 0, 26), TextSize.Small), "Highlight", Theme.Dim, TextSize.Small);
-        tx = x + 64;
+        var hl = new Rect(panel.X + pad, y, w - 2 * pad, rowH);
+        c.Text(hl.X + 10, ui.TextY(hl), "Highlight", Theme.Text);
+        float sx = hl.Right - 10 - HighlightColours.Length * 18 - (HighlightColours.Length - 1) * 8;
         for (int i = 0; i < HighlightColours.Length; i++)
         {
-            var dot = new Rect(tx, y + 1, 24, 24);
+            var dot = new Rect(sx, hl.Center.Y - 9, 18, 18);
             var col = HighlightColours[i];
             bool current = Theme.Accent == col;
             ui.Place(HighlightIds[i], dot);
-            if (current) c.RoundFill(new Rect(dot.X - 3, dot.Y - 3, dot.W + 6, dot.H + 6), 15, Theme.Text with { a = 0.9f });
-            c.RoundFill(dot, 12, col);
+            if (current) c.RoundFill(new Rect(dot.X - 2, dot.Y - 2, dot.W + 4, dot.H + 4), 11, Color.white);
+            c.RoundFill(dot, 9, col);
             if (ui.Clicked(dot) && !current)
             {
                 Theme.HighlightChosen = col;
                 HighlightChosen?.Invoke(Theme.Highlights[i].hex);
             }
-            tx += 32;
+            sx += 26;
         }
-        y += 34;
-        // Panels: Glass · Solid (for a theme with glass)
-        if (Theme.Current.Glass < 1)
+        y += rowH;
+        // Panels: Glass · Solid (for a theme with glass), a choice
+        if (glass)
         {
-            c.Text(x, ui.TextY(new Rect(x, y, 0, 26), TextSize.Small), "Panels", Theme.Dim, TextSize.Small);
-            tx = x + 64;
-            for (int i = 0; i < 2; i++)
+            var pr = new Rect(panel.X + pad, y, w - 2 * pad, rowH);
+            c.Text(pr.X + 10, ui.TextY(pr), "Panels", Theme.Text);
+            float cx = pr.Right - 4;
+            for (int i = 1; i >= 0; i--)
             {
                 bool solid = i == 1;
                 string label = solid ? "Solid" : "Glass";
-                float tw = c.Measure(label, TextSize.Small) + 22;
-                var chip = new Rect(tx, y, tw, 26);
+                float cw = MathF.Ceiling(c.Measure(label)) + 22;
+                cx -= cw;
+                var chip = new Rect(cx, pr.Center.Y - 13, cw, 26);
+                cx -= 2;
                 bool current = Theme.SolidPanels == solid;
                 ui.Place(solid ? "panels solid" : "panels glass", chip);
                 bool hover = chip.Contains(ui.Input.Pointer);
-                c.RoundFill(chip, 9, current ? Theme.Accent : new Color(1, 1, 1, hover ? 0.16f : 0.08f));
-                c.Text(chip.X + 11, ui.TextY(chip, TextSize.Small), label, current ? Theme.OnAccent : Theme.Text, TextSize.Small);
+                if (hover) ui.Over(chip);
+                if (current) c.RoundFill(chip, 9, FocusChrome.ControlOn);
+                else if (hover) c.RoundFill(chip, 9, FocusChrome.HoverFill);
+                c.Text(chip.X + 11, ui.TextY(chip), label, Theme.Text);
                 if (ui.Clicked(chip) && !current)
                 {
                     Theme.SolidPanels = solid;
                     PanelsChosen?.Invoke(solid);
                 }
-                tx += tw + 6;
             }
-            y += 34;
         }
-        Separator(panel, ref y);
-        foreach (var (icon, label, id, key) in KettleRowsAfter)
-        {
-            if (FocusChrome.ItemRow(ui, new Rect(panel.X + 8, y, w - 16, rowH - 2), icon, label, key, id)) KettleAction(id);
-            y += rowH;
-        }
-        Separator(panel, ref y);
-        if (FocusChrome.ItemRow(ui, new Rect(panel.X + 8, y, w - 16, rowH - 2), Icon.Quit, "Quit", "Ctrl Q", "kettle quit")) KettleAction("kettle quit");
     }
 
     /// <summary>Preferences (from the kettle menu): yours, kept on this computer, not the project's. One so far:
@@ -189,6 +240,7 @@ public sealed partial class StudioShell
 
     void KettleAction(string id)
     {
+        if (id == "kettle theme") { themeMenuOpen = !themeMenuOpen; return; }
         Showing = Menu.None;
         switch (id)
         {

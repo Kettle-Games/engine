@@ -141,6 +141,10 @@ static class SaveEditsChecks
         Ok(k, $"now #{spark.id}.Walker.speed 9");
         Expect.Equal("9", live.LiveObject(spark.id).GetComponent("Walker").Get("speed")?.ToJson(), "a now edit shows at once");
         Expect.That(!k.Run($"set #{spark.id}.Walker.speed 2", Who.Check).Ok, "set: refused (not in the scene)");
+        Ok(k, "select \"Camera/Spark\"");
+        Expect.That(k.Selection.Selected.Count == 1 && k.Selection.Selected[0] == spark.id, "selected by its path while it runs");
+        Ok(k, "now \"Camera/Spark\".Walker.speed 4");
+        Expect.Equal("4", live.LiveObject(spark.id).GetComponent("Walker").Get("speed")?.ToJson(), "and edited by its path, for now");
 
         // gone: null
         live.Stop(Who.Check);

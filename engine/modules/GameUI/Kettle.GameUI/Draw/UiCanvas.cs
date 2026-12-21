@@ -431,14 +431,19 @@ namespace Kettle.GameUI
         internal float ToScreenX(float x) => TX(x);
         internal float ToScreenY(float y) => TY(y);
 
-        /// <summary>Emits one glyph quad in screen (transformed) coordinates (called by the text engine).</summary>
+        /// <summary>Emits one glyph quad in screen (transformed) coordinates (called by the text engine). param.w is the
+        /// glyph's baseline; a <paramref name="slant"/> shears it right above that (italic).</summary>
         internal void GlyphScreen(float x0, float y0, float x1, float y1, Vector4 uv, uint color, bool sdf, Vector4 param,
-            float outline, uint outlineColor, float soft)
+            float outline, uint outlineColor, float soft, float slant = 0)
         {
-            ref var d = ref Add(x0, y0, x1, y1, ShapeKind.Glyph | (sdf ? ShapeKind.GlyphSdf : 0), out bool culled);
+            // a slanted glyph's quad reaches as far as its shear: the vertex shader shears the glyph's own box (A), so a
+            // trim by the clip is undone there and the clip is kept per pixel
+            float lean0 = slant * (param.W - y1), lean1 = slant * (param.W - y0);
+            ref var d = ref Add(x0 + MathF.Min(lean0, 0), y0, x1 + MathF.Max(lean1, 0), y1, ShapeKind.Glyph | (sdf ? ShapeKind.GlyphSdf : 0), out bool culled);
             if (culled) return;
             // the quad may be trimmed by the clip: keep the glyph's own box in A to map uvs
             d.A = new Vector4(x0, y0, x1, y1);
+            d.Extra = BitConverter.SingleToUInt32Bits(slant);
             d.C = uv;
             d.B = param;
             d.Col0 = xf.Opacity >= 1f ? color : new UiColor(color).MulAlpha(xf.Opacity).Packed;

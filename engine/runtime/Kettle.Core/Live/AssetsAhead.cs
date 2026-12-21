@@ -71,21 +71,38 @@ public sealed partial class Runtime
             return n;
         }
         if (v.Kind != ValueKind.String || v.AsString is not { Length: > 4 } path || generation != Volatile.Read(ref aheadGeneration)) return 0;
-        var read = ReadFile;
         if (IsPicture(path))
         {
             if (Known(path, typeof(Texture2D)) || picturesAhead.ContainsKey(path)) return 0;
-            var task = new Task<Texture2D>(() => Decoded(read, path));
-            if (!picturesAhead.TryAdd(path, task)) return 0;
-            task.Start();
-            return 1;
+            return StartPicture(ReadFile, path);
         }
-        int dot = path.LastIndexOf('.');
-        if (dot < 0 || !PreparedExtensions.Contains(path[dot..]) || KnownAny(path) || preparedAhead.ContainsKey(path)) return 0;
-        var prepare = new Task<object>(() => Prepared(read, path, generation, depth));
-        if (!preparedAhead.TryAdd(path, prepare)) return 0;
-        prepare.Start();
+        if (!Prepares(path) || KnownAny(path) || preparedAhead.ContainsKey(path)) return 0;
+        return StartPrepared(ReadFile, path, generation, depth);
+    }
+
+    // the workers' lambdas are made here, not in Ahead: a closure there is made on every call (every value of a scene)
+    int StartPicture(Func<string, byte[]> read, string path)
+    {
+        var task = new Task<Texture2D>(() => Decoded(read, path));
+        if (!picturesAhead.TryAdd(path, task)) return 0;
+        task.Start();
         return 1;
+    }
+
+    int StartPrepared(Func<string, byte[]> read, string path, int generation, int depth)
+    {
+        var task = new Task<object>(() => Prepared(read, path, generation, depth));
+        if (!preparedAhead.TryAdd(path, task)) return 0;
+        task.Start();
+        return 1;
+    }
+
+    /// <summary>Whether a path ends in one of <see cref="PreparedExtensions"/> (without cutting its extension out: a
+    /// scene's every string is asked).</summary>
+    static bool Prepares(string path)
+    {
+        foreach (var extension in PreparedExtensions) if (path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     object Prepared(Func<string, byte[]> read, string path, int generation, int depth)
@@ -118,12 +135,7 @@ public sealed partial class Runtime
 
     bool Known(string path, Type type) { lock (assetsLock) return assets.ContainsKey((path, type)); }
 
-    bool KnownAny(string path)
-    {
-        lock (assetsLock)
-            foreach (var key in assets.Keys) if (key.Item1 == path) return true;
-        return false;
-    }
+    bool KnownAny(string path) { lock (assetsLock) return assetPaths.Contains(path); }
 
     static Texture2D Decoded(Func<string, byte[]> read, string path)
     {

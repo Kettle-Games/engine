@@ -65,13 +65,20 @@ On Linux or macOS: `./engine/try-bards.sh` (same options with two dashes: `--pla
   a 6-letter room code. In the other, press **Join Game**, type the code and press **Join**. Each sees the other's
   bard. Two machines, the firewall prompt and editing together in the Studio: [TrySession.md](TrySession.md).
 - **The Studio editor** (`s`, or `-Studio`): the converted Bards in Kettle's editor, on its first scene (the menu).
-  The scene's name at the top left opens the scene list: pick **Overworld**. Opening a scene starts it; **Play** at
-  the top right (or **Ctrl+P**) stops and starts it. **F1** hides the editor to see the running game through its own
-  camera, and F1 again brings it back; **F2** pauses; **Ctrl+Z** undoes. **T** takes up the terrain brushes (raise,
-  set height, paint); each stroke shows as a toast and undoes on its own. **C** opens the console, where `help` lists
-  the commands; `terrain raise "Overworld Terrain" at (112, -200) radius 26 strength 2.5` raises a hill north-west of
-  the spawn (Ctrl+Z takes it back out). There's no Save: every change is kept as you make it, in the converted
-  project, never in Bards (the next `try-bards` run converts afresh and replaces it).
+  **Scenes ▾** at the top left lists the scenes: click **Overworld** to go there (it opens running), **+** to open
+  one beside the others, **−** to take one out. The run pill at the top centre is **Pause · Stop/Play · Step**
+  (**F2**, **Ctrl+P**, **F3**), with **Editor | Game** (**F4**) under it: Play goes to Game (the game's own camera,
+  only the pill showing), Editor brings the panels back while it runs. **H** shows the hierarchy, **I** the
+  inspector, **Ctrl+Z** undoes.
+  While it runs, edits are for that run only unless the object's **Save play mode edits** switch (top of the
+  inspector, or **Ctrl+L**) is on; the default is in the kettle menu's Preferences. At Stop, a toast offers **Keep
+  them** for the run-only edits. What the game made while running (your bard) is listed and outlined as *spawned*,
+  and its inspector says when and by what it was spawned; it goes at Stop.
+  **T** takes up the terrain brushes (raise, set height, paint); each stroke shows as a toast and undoes on its own.
+  **C** opens the console, where `help` lists the commands; `terrain raise "Overworld Terrain" at (112, -200) radius
+  26 strength 2.5` raises a hill north-west of the spawn (Ctrl+Z takes it back out). There's no Save: every change is
+  kept as you make it, in the converted project, never in Bards (the next `try-bards` run converts afresh and replaces
+  it).
 - **Windows Firewall** asks about `Bards.exe` the first time you host: allow it on private networks for rooms on your
   network.
 
