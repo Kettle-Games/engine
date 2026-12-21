@@ -93,16 +93,17 @@ Everything floats over the full-screen game as frost, 12 px from the edges; the 
 256 px wide.
 
 - **Two anchored corners, no separate top bar.** There is no mode pill in the middle any more.
-  - **Top left: the scene corner.** A panel toggle, the open scene's name with a chevron (the
-    scene list: the build list, then other scenes, then *New scene…*, with a filter), **search**
-    (Ctrl K: the command bar; results grouped Objects in this scene, Assets, Do) and **History**.
-    Nothing under it (no project name or object count). (History moved to the right corner in
-    round 8.) Opened (H, or its toggle), the corner
-    grows down into the full-height **scene panel**: the open scenes (with + for a new scene)
-    and the **hierarchy** under them (filter, tree, + to add an object), and what the game keeps
-    between scenes at the bottom.
+  - **Top left: the scene corner** (round 10, 2026-12-21). The Kettle menu, **Scenes ▾** and the
+    panel toggle; no search button (the hierarchy has its filter; Ctrl K still opens the command
+    bar) and no History (it moved to the right corner in round 8). **Scenes** opens a small window
+    listing the project's scenes, the open ones first: **click a name to go to that scene** (it
+    opens alone), **+ to add it** to the scenes already open, **− to take an open one out**, and
+    *New scene*. Opened (H, or its toggle), the corner grows down into the full-height
+    **hierarchy**: a filter and **one long list of every open scene**, each a header with its
+    objects under it, then what the game keeps between scenes; drag objects between scenes and see
+    them all at once.
   - **Top right: the people corner** (round 8). A panel toggle, the people here (overlapping
-    avatars; an invite circle while you're alone), **Full screen** (F1, round 10), **History** and **Share**. The run is in its own
+    avatars; an invite circle while you're alone), **History** and **Share**. The run is in its own
     pill at the top centre (see *Running or stopped*).
     Nothing under it. Opened (I, its toggle, or selecting something), it grows down into the
     full-height **inspector**; with nothing selected the inspector shows the scene's own settings
@@ -155,7 +156,7 @@ them is allowed:
   same window, with no build and no boot screen; *Stop* (Ctrl P again) ends the run and the scene
   is back exactly as it starts. While running there is also **Pause** (F2). No Restart button
   (the user, 2026-12-20): Stop then Play does it.
-- **The editor is shown or hidden** (F1), whether running or not. Hidden while running is
+- **The editor is shown or hidden** (round 10: **Editor | Game**, F4; there is no separate F1), whether running or not. Hidden while running is
   "playing": the game's camera, its HUD, and all of the mouse, keys and pad. Shown while running
   is the editor over the running game: the free camera (right-drag look, WASD/QE fly, Alt-drag
   orbit, F frame, scroll dolly; Unity's scene-view keys), picking, gizmos, panels, and the game
@@ -163,9 +164,9 @@ them is allowed:
   doesn't pause the game; F2 does.
 - **Stopped, edits change the scene itself** (its base state). Nothing to save, as before: every
   change is kept as it's made, with History.
-- **Running, the Live edit switch decides** whether your edits are kept (below). Values the game
+- **Running, each object's *Save play mode edits* decides** whether your edits to it are kept (below). Values the game
   itself changes are shown live in the inspector.
-- **Keys:** Ctrl P Play/Stop, F1 editor shown/hidden, F2 Pause, Ctrl L Live. F1 rather than the
+- **Keys:** Ctrl P Play/Stop, F4 Editor/Game, F2 Pause, F3 Step, Ctrl L Save play mode edits. No
   key left of 1: on Japanese keyboards that key switches the input method. Remappable; no editor
   buttons on a gamepad by default (an optional Select + Start chord and a VR button).
 - **Editing together.** There is one world, so running or stopped, paused or not, is the
@@ -181,28 +182,23 @@ user settled on three separate places:
 - **The run pill holds only the run: Pause · Play · Step.** It never changes width, so Stop lands
   where Play was. **Pause** works before Play too (the run starts paused on its first frame);
   **Step** (F3) advances one frame. Play is blue; running, it becomes the blue Stop with the run time.
-- **While the game runs in Editor, the run pill grows a second row: Edit | Test.** Both named, the
-  current one filled, the pair filling the pill's width; it folds away at Stop and in Game, where
-  nothing is being edited. **Every run starts in
-  Test** (changes last until Stop, like Unity's play mode); **Edit** keeps what you change in the
-  scene. Ctrl L.
+- **The run pill stays one row.** What happens to your changes at Stop is set per object, in the
+  inspector: *Save play mode edits* (below).
 - **Editor | Game starts the tool pill** (F4), like Unity's Scene and Game windows. **Game:** you
   see and control the game: its camera, your keyboard and mouse, and the rest of the editor (the
   corners, hierarchy, inspector, tools) hides; only Pause · Stop · Step and Editor | Game stay.
   **Editor:** you control the camera and edit with the hierarchy and inspector; everything comes
   back as you left it. Play switches to Game, Stop to Editor, and you can switch any time without
   stopping. A gamepad always drives the running game.
-- **Full screen** (F1, in the people corner beside History) hides all of the editor; F1 again
-  brings back exactly what you had.
+- **No full screen button** (2026-12-21): Game already hides the editor.
 - **Keys are drawn on the controls:** a small dark badge on each control's bottom-right corner, no
   outline. **Hold Alt** to see every key; they show only then, in Game too (showing them by
   themselves in Game was too messy). A pair shows its key only on the option it switches to.
   Tooltips on hover still name each control and its key. No strip of reminders.
-- **The people corner** (top right): the inspector toggle, the avatars, Full screen, History and
-  Share. Avatars and Share open *People and sharing*: who is here, where, what they're doing,
+- **The people corner** (top right): the inspector toggle, the avatars, History and Share. Avatars and Share open *People and sharing*: who is here, where, what they're doing,
   editing or playing; *Copy invite link*, *Invite by name*, *Follow…*.
 
-The top left is *where* (scene, search), the top centre *the run*, the top right *who and when*
+The top left is *where* (scenes), the top centre *the run*, the top right *who and when*
 (people, History, Share), the bottom pill *what you do* (library, tools, console).
 
 ## Show only what's needed
@@ -261,30 +257,32 @@ The top left is *where* (scene, search), the top centre *the run*, the top right
 - **Add component** is a search grouped Engine / This game, plus "New component…". That writes a
   C# file from a template and adds it at once, live through hot reload.
 
-## Edit and Test while running (replaces "Start and Now", the Apply buttons and the Live switch)
+## Save play mode edits (round 10, 2026-12-21; replaces Edit | Test, "Start and Now", the Apply buttons and the Live switch)
 
-The user found per-value Apply buttons, Apply counts and an Apply all bar too busy (2026-12-20).
-Instead there is one switch.
+The user found per-value Apply buttons, counts and an Apply all bar too busy (2026-12-20), then
+moved the run's Edit | Test into the inspector (2026-12-21): **we can't guarantee the hierarchy at
+runtime** (things get spawned and destroyed), so the choice belongs to the objects that were in the
+scene when Play was pressed, one at a time.
 
-- **Stopped, edits change the scene,** whatever the switch says; nothing to save, with History.
-- **Running, Edit or Test is a setting of the run**, the second row of the run pill (Ctrl L; round
-  10 renamed Live on/off to Edit/Test). It covers every edit (the inspector, the hierarchy,
-  placing, the library), so it belongs with the run, not in the inspector. **Every run starts in
-  Test** (the user, 2026-12-20).
-- **You can always tell which it is:** the run pill's second row names it while the game runs.
-  **No toast for edits** either way (the user, 2026-12-20: a callout with Keep on every edit "will
-  just get distracting"); Stop's toast is the one place to keep what you changed in Test.
-- **Edit:** what you change while running is changed in the running game *and* kept in
-  the scene, exactly as if you had made it while stopped (History records it). Only your edits
-  are kept, never what the game itself did (the bard walking doesn't move where it starts).
-- **Test:** what you change lasts until Stop, like Unity's play mode. At Stop, one toast
-  offers the only rescue: "3 changes from this run weren't kept · Keep them".
+- **Stopped, edits change the scene,** as always; nothing to save, with History.
+- **Running, a scene object shows *Save play mode edits*** at the top of the inspector: one
+  toggle in its own container, faint when off and blue when on. **On:** what you change on that
+  object is kept in the scene at Stop, exactly as if you had made it stopped (History records it);
+  only your edits, never what the game did. **Off:** your changes last until Stop, like Unity's
+  play mode.
+- **Each object remembers its own setting for the run;** every object starts with the default,
+  **Preferences › Save play mode edits** (off unless you change it). Ctrl L flips it.
+- **No toast for edits** (the user, 2026-12-20: a callout with Keep on every edit "will just get
+  distracting"); Stop's toast is the one place to keep what wasn't saved.
+- **Spawned objects** (made by the game while running) have no toggle: a plain **"spawned" tag** in
+  the hierarchy (never greyed: grey means inactive), a dashed outline in the world, and in the
+  inspector a strip with **Keep** to add one to the scene as it is now; otherwise they go at Stop.
+- **Active state is in the hierarchy,** not by the inspector's title: an inactive object's row is
+  dimmed, and hovering a row shows the switch that turns it on or off.
 - **Nothing per value.** No Apply buttons, no counts in the top bar, no change list. What drives a
   value is still written under it (gear, "Player Controller"), and folded components show only
-  their title and switch.
-- **Objects the game spawned while running** are grey italic rows marked *runtime* in the
-  hierarchy, with **Keep** to add one to the scene as it is now; they go at Stop.
-- **Assets edited while running** (profiles, materials in the library) follow the same switch.
+  their title and switch. All switches are one small, quiet size.
+- **Assets edited while running** (profiles, materials in the library) follow the default.
 
 ## Terrain brushes (round 7, 2026-12-20; drawn before the user has seen it)
 
@@ -422,7 +420,9 @@ Undo that too?").
     switch on it; keys shown on hover and floating under the hidden pill, never on the buttons;
     people and sharing from the avatars; no toast for edits either way (on: your edits are kept;
     off: they last until Stop, with *Keep them* in Stop's toast); what drives a value written under it; no previews under folded components.
-    Round 10 (replaces rounds 8 and 9's run pill): Pause · Play · Step only; while running a
-    second row Edit | Test (Test by default); Editor | Game first in the tool pill (F4; Game hides the
-    rest of the editor); Full screen (F1) in the people corner; keys as small badges on the controls, shown
-    only while Alt is held.
+    Round 10 (replaces rounds 8 and 9's run pill): Pause · Play · Step only; Editor | Game first in
+    the tool pill (F4; Game hides the rest of the editor); keys as small badges on the controls, shown
+    only while Alt is held; then (2026-12-21) *Save play mode edits* per object in the inspector
+    (default in Preferences), spawned objects tagged, active state in the hierarchy (dimmed rows, a
+    switch on hover), one small quiet switch, the optional camera tool, Scenes ▾ (go to / + add /
+    − remove) and the hierarchy as one list of open scenes; no search button, no full screen.

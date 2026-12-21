@@ -61,7 +61,7 @@ Written 2026-12-17, before a long unattended run. The user is out for ~8 hours a
    `UNITY_*` macros, instancing). Bards' `.shader` / `.hlsl` files compile as they are.
 6. **Play and Stop in the same window, no boot.** (Was "no play mode" until 2026-12-20.) One
    process: Play (Ctrl P) runs the scene from its base state, Stop returns to it; edits while
-   running stay live until applied (docs/EditorLook.md). F1 shows or hides the in-game editor: hierarchy, inspector, gizmos, free camera, pause / step / slow-mo, undo,
+   running stay live until applied (docs/EditorLook.md). Editor | Game (F4) shows or hides the in-game editor: hierarchy, inspector, gizmos, free camera, pause / step / slow-mo, undo,
    save. Assets on disk are watched: a changed `.asset` / `.json` / `.shader` / `.png` reloads live
    (and fires `TuningProfile.Edited` the way the editor's OnValidate did). Code: .NET hot reload
    (`MetadataUpdateHandler`) for method-body edits; structural changes rebuild the game assembly
@@ -251,20 +251,21 @@ https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutra
 the boards and an edit-script check.
 - **E1 Running or stopped; Scene or Game** (revised 2026-12-20, round 10). The run pill at the top centre is
   Pause · Play · Step (Ctrl P; Pause F2, also before Play; Step F3; no Restart). Stopped, edits change the scene's
-  base. While running in Editor it grows a second row **Edit | Test** (Ctrl L; every run starts in Test: changes last until
-  Stop, whose toast offers *Keep them*; Edit keeps them in the scene); edits never toast. **Editor | Game** (F4) starts
+  base. Running, a scene object's inspector has **Save play mode edits** (Ctrl L; per object for the run, default in
+  Preferences, off: changes last until Stop, whose toast offers *Keep them*; on: kept in the scene); spawned objects are
+  tagged and have Keep; edits never toast. **Editor | Game** (F4) starts
   the tool pill: Editor is a free fly camera with Unity's scene-view controls, picking, gizmos and panels, and the
   game gets no keyboard or mouse; Game is the game's camera and all input, and the rest of the editor hides (only
-  the run pill and Editor | Game stay; a gamepad always drives the game). Play switches to Game, Stop to Editor. **Full screen** (F1, people corner) hides
-  the editor. Keys are small badges on the controls, shown only while Alt is held.
+  the run pill and Editor | Game stay; a gamepad always drives the game). Play switches to Game, Stop to Editor. No full screen
+  button (Game does it). Keys are small badges on the controls, shown only while Alt is held.
 - **E2 The theme file and tokens.** Measurements, tokens, states and icons for every piece: `docs/EditorSpec.md` (target screens in `docs/editor-look/boards/`, SVG icons in `docs/editor-look/icons/`). One theme data file (colours, radii, spacing, type, glass strength, motion), live
   reloaded; Frost (default), Solid Dark, Daylight, High Contrast. Frost panels are the game blurred by the renderer
   under a light tint that darkens over bright scenes; no hard borders; one highlight (blue, a theme value) for selected/active/yours,
   otherwise neutral (monochrome switches, no live green); amber and red for warnings only. The current panels move onto it. This step gets most of the look.
 - **E3 Show only what's needed.** (Third round of the shell, 2026-12-19:
   https://claude.ai/artifact/Ug9ywm8X6wtJhYnFur7kpR, docs/EditorLook.md "The shell".) Two anchored corners and,
-  since round 8, the run pill at the top centre (round 10: Pause · Play · Step, Edit | Test while running): the scene corner at the top left (scene name and list, search Ctrl K) grows down into
-  the scene panel and hierarchy (H); the people corner at the top right (people, History, Share) grows down
+  since round 8, the run pill at the top centre (round 10: Pause · Play · Step): the scene corner at the top left (Scenes ▾: go to, + add, − remove scenes) grows down into
+  the hierarchy, one list of every open scene with drag between them (H); the people corner at the top right (people, History, Share) grows down
   into the inspector (I, or on selection). No edge tabs and no text under the corners. A slim tool pill at the
   bottom: Library (P), Select, Move, Rotate, Scale, then a ▾ for *Tools in the pill*. The project is the **library**,
   an overlay: browse, click an asset to edit it in place (profiles, materials, other data), drag it into the world
