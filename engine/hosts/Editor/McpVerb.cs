@@ -75,7 +75,7 @@ static class McpVerb
             output = Path.Combine(s.Project.Root, "build", "mcp");
             Directory.CreateDirectory(output);
             var (w, h) = Cli.Size(Cli.Arg(args, "--size") ?? "1280x720");
-            if (!args.Contains("--no-render")) s.OpenRenderer(true, w, h);
+            if (!args.Contains("--no-render")) { s.OpenRenderer(true, w, h); s.KeepReplay(); }   // KeepReplay: `capture clip`
             if (join != null)
                 s.Join(join, Cli.Arg(args, "--name") ?? "agent", Enum.Parse<Role>(Cli.Arg(args, "--role") ?? "agent", true),
                     Cli.Arg(args, "--folders")?.Split(',', StringSplitOptions.RemoveEmptyEntries), token);

@@ -11,5 +11,6 @@
     <ProjectReference Include="../../../platform/Kettle.Platform/Kettle.Platform.csproj" />
     <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
     <ProjectReference Include="../../Audio/Kettle.Audio/Kettle.Audio.csproj" />
+    <ProjectReference Include="../../Input/Kettle.Input/Kettle.Input.csproj" />
   </ItemGroup>
 </Project>

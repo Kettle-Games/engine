@@ -911,6 +911,20 @@ edge is a vertex of both chunks, so they meet without seams).
 - A stroke's end: the terrain keeps the heights its chunks were built from and rebuilds only the chunks whose
   samples (or a neighbour's, for normals) moved, and those the stroke patched; each chunk's levels build side by
   side, each triangle judged flat once a level. Overworld: 327 ms (everything again) to 62 ms, a frame of it drawing.
+- Spread over frames (21 Dec; macOS CI's 3 cores went over terrain-scale's budget): Mesh() lists the chunk levels
+  to build, every chunk's level 0 first, and Draw builds `Environment.ProcessorCount` of them a frame (`Continue`);
+  a chunk stays Stale (drawn at level 0, as during the stroke) until its levels are done and no stroke has moved it
+  since. `Settling` / `Settle()` for tools and checks; `ChunkMesh` settles first. A first build, or a new shape,
+  is still all at once. While `SceneRenderer.Still` (a picture drawn to be read: `RenderAndRead`, the scripts' shot)
+  the terrain settles first, so shots are the settled ground.
+- The ground texture no longer comes back whole at a stroke's end (50 ms on 1025²): the renderer keeps the heights
+  it was made from and its texels, compares row by row, makes only the changed rectangle's texels (one sample
+  around, for the normals) and sends those rows with the frame (`UploadGroundRows`). Whole again only when the
+  resolution, steps or the terrain's height change. The first frame after a stroke's end went from about 140 ms to
+  75 ms on lavapipe (stroking 50); terrain-scale's budget is the machine's own stroking frame x2 + 15 ms. Its kept
+  flatten stroke mid-view checks the rows against a whole ground (43 px differ; 4135 with the rows not sent).
+- Not yet: bards-terrain-brush's "undone, the view differs from before in 2.80 %" (local, Bards only) fails without
+  these changes too; to look at.
 - Not yet: a sculpt dab still re-sends whole
   rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
   Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.
@@ -931,3 +945,37 @@ gives them:
   through a scene camera with its own projection (FOV or orthographic, near, far).
 Checked by `render-view-overlay` (drawn only in the view and only that frame; tinted; boxes with children and views
 by id; 0 B a frame).
+
+## Capture: clips and social presets (goal 4, 21 Dec)
+
+- `ReplayBuffer` (Kettle.Capture): always on once attached (`Attach(runtime)`): the runtime's input feed (passing
+  another feed's input through) and a system. From Play (PutBackForNow resets it) it keeps every frame's input
+  changes and step (unscaled seconds and speed) in arrays made at start: 1 h at 60 fps and 262144 changes, about
+  5 MB; 0 B a frame. Past that it stops and warns; Play starts a new run.
+- Exact replay needs the run's start (a bookmark resets private fields), so a clip re-runs the whole run, undrawn,
+  and draws its last seconds. The live editor runs at its own frame steps, so a clip carries them: `FrameSteps`
+  (kettle-steps 1, a line a run of equal frames). OfflineRender with `Steps` runs those frames and takes a picture
+  each fixed step (1/60 s) of game time (a long frame shows twice, short ones are skipped undrawn); the sound
+  follows game time, so it stays a frame's worth a picture. `StartFrame` draws from there (also at the fixed step).
+- `kettle render` takes `--steps`, `--start FRAME|MARK`, `--seconds S` (the last S s, or S s from --start),
+  `--social vertical|square|wide`, `--framed-aspect W:H`, `--lufs L`, `--scene` (refuses a run from another scene).
+- Social presets (`SocialPreset`): vertical 1080x1920 (60 s), square 1080x1080 (60 s), wide 1920x1080 (140 s). Scene
+  cameras are reframed, not cropped: `SceneRenderer.FramedAspect` (the shape the game was framed for, 16:9 by
+  default) makes Camera.Projection keep the area seen (tan of the vertical half-angle times sqrt(framed / shape)),
+  centred where the camera looks. Sound is brought to -14 LUFS: a gain and a look-ahead limiter (each frame's gain the
+  least any frame within 2.5 ms needs, averaged over the same span, so it's down before a peak and never past it),
+  measured again and nudged (up to 8 passes); a note when it can't get within 0.5 LU.
+- Kernel commands (engine's IViews route, Kettle.Kernel/Views.cs): `capture clip [seconds] [no-ui] [mp4] [as NAME]`
+  (30 s) and `capture social vertical|square|wide [seconds] [no-ui] [mp4] [as NAME]` (the preset's longest), into
+  build/clips/NAME. IViews.Clip has a default that refuses (a host without a buffer). The editor's Session keeps the
+  buffer (KeepReplay: the window, scripts with a renderer, kettle mcp), writes clip.input and clip.steps and starts
+  `kettle render` for them in the background (render.log while the editor runs; manifest.json when done). The render
+  refuses a run from a scene other than the project's start (`--scene`): clips are of the start scene for now.
+- Cost of a clip (Bards' Overworld, lavapipe box, idle player): opening the session 17 s, then 1.2 ms a frame of
+  play re-run undrawn: about 45 s after 10 minutes of play, about 4.5 minutes after an hour, then the drawn
+  seconds. Follow-up, not built: periodic full snapshots off the frame path, so a clip re-runs from the last one.
+- Checks: `capture-clip-lines` (the kernel lines, a fake host), `capture-clip-command` (slow: a headless editor's
+  script plays, then `capture clip 1` and `capture social vertical 1 no-ui`; both renders pass their checks),
+  `capture-clip` (a live run at uneven steps with a speed change; the clip ends exactly where the live run did;
+  180 pictures and 144000 samples for 3 s; 0 B a frame), `capture-social` (vertical sees 1.86x as high as a crop,
+  1.78 expected; -14.0 LUFS from -32.9; square).

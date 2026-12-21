@@ -12,7 +12,14 @@ public interface IViews
     string StopCapture();
     /// <summary>Marks the current frame of the running capture.</summary>
     string Mark(string label);
+    /// <summary>Saves the replay buffer's last seconds into <paramref name="folder"/> and renders them offline (in the
+    /// background: its manifest.json says when it's done). A host with no replay buffer refuses.</summary>
+    string Clip(string folder, ClipOptions options) => throw new CommandError("this host keeps no replay buffer");
 }
+
+/// <summary>A clip's choices: its last <see cref="Seconds"/> of play, a social preset's shape (vertical, square, wide;
+/// null for the view's own), the UI drawn or not, and an MP4 beside the masters where ffmpeg is installed.</summary>
+public sealed record ClipOptions(double Seconds, string Social, bool Ui, bool Mp4);
 
 public sealed partial class Kernel
 {
@@ -45,8 +52,37 @@ public sealed partial class CommandText
             }
             case "stop": s.End(); return Answer.Yes("capture: " + views.StopCapture());
             case "mark": { string label = Unquote(s.Rest()); return Answer.Yes(views.Mark(label.Length == 0 ? "mark" : label)); }
-            default: throw new CommandError("capture start [name] | capture stop | capture mark <label>") { Syntax = true };
+            case "clip" or "social": return ClipLine(views, sub, s);
+            default: throw new CommandError("capture start [name] | capture stop | capture mark <label> | capture clip [seconds] [no-ui] [mp4] [as <name>] | capture social vertical|square|wide [seconds] [no-ui] [mp4] [as <name>]") { Syntax = true };
         }
+    }
+
+    /// <summary><c>capture clip [SECONDS] [no-ui] [mp4] [as NAME]</c> (30 s by default) and <c>capture social
+    /// vertical|square|wide [SECONDS] …</c> (the preset's longest by default): into build/clips/NAME.</summary>
+    Answer ClipLine(IViews views, string sub, Scanner s)
+    {
+        string social = null;
+        if (sub == "social")
+        {
+            social = s.AtEnd ? throw new CommandError("capture social vertical|square|wide [seconds] [no-ui] [mp4] [as <name>]") { Syntax = true } : s.Word();
+            if (social is not ("vertical" or "square" or "wide" or "9:16" or "1:1" or "16:9")) throw new CommandError($"no social preset \"{social}\": vertical, square or wide");
+        }
+        double seconds = social == null ? 30 : double.PositiveInfinity;
+        bool ui = true, mp4 = false;
+        string name = null;
+        while (!s.AtEnd)
+        {
+            string w = s.Word();
+            if (w == "no-ui") ui = false;
+            else if (w == "mp4") mp4 = true;
+            else if (w == "as") name = s.Text();
+            else if (double.TryParse(w, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sec) && sec > 0) seconds = sec;
+            else throw new CommandError($"\"{w}\": seconds, no-ui, mp4 or as <name>") { Syntax = true };
+        }
+        name ??= (social ?? "clip") + "-" + DateTime.Now.ToString("yyyy-MM-dd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        string folder = BuildPath("clips", name);
+        Directory.CreateDirectory(folder);
+        return Answer.Yes(views.Clip(folder, new ClipOptions(seconds, social, ui, mp4)));
     }
 
     string BuildPath(string folder, string name)
