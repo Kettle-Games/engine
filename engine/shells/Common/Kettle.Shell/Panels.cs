@@ -292,6 +292,20 @@ public sealed class ChangesPanel
     public ChangesPanel(K kernel, CommandSender sender) { k = kernel; send = sender; }
 
     public IReadOnlyList<string> Listed => changes;
+    /// <summary>Whether the project is under source control (git); the counts below are read only then.</summary>
+    public bool HasGit => error == null;
+    public int ChangeCount => changes.Count;
+    public int ConflictCount => conflicts.Count;
+
+    /// <summary>Reads git again when something changed or a few seconds went by (the panel does this as it draws;
+    /// a shell showing only the counts calls it).</summary>
+    public void Poll()
+    {
+        if (seenTimeline != k.History.Timeline.Count || seenSent != send.Sent.Count || Environment.TickCount64 - refreshedAt > 5000) Refresh();
+    }
+
+    /// <summary>Closes the pictures.</summary>
+    public void ClosePictures() { shown.Clear(); PicturesKind = null; PicturesNote = null; }
 
     // ---- pictures of what changed (goal 9): `changes pictures KIND` draws them; the panel shows each scene's pair ----
 
@@ -363,10 +377,11 @@ public sealed class ChangesPanel
 
     /// <summary>Each scene's title, its before and after side by side (16:9, labelled), and its first changes in words;
     /// the height used.</summary>
-    float DrawPictures(Widgets ui, Rect area)
+    public float DrawPictures(Widgets ui, Rect area, bool closeButton = true, bool heading = true)
     {
         var c = ui.Canvas;
         float y = area.Y;
+        if (!heading) goto pictures;
         if (!ReferenceEquals(picturesHeadFor, PicturesNote ?? PicturesKind))
         {
             picturesHeadFor = PicturesNote ?? PicturesKind;
@@ -375,9 +390,11 @@ public sealed class ChangesPanel
         }
         c.Text(area.X + 4, y + 2, picturesHead, Theme.Dim);
         y += 20;
-        if (ui.Button(new Rect(area.Right - 24, area.Y, 22, 18), "×", id: "pictures close")) { shown.Clear(); PicturesKind = null; return 0; }
+        if (closeButton && ui.Button(new Rect(area.Right - 24, area.Y, 22, 18), "×", id: "pictures close")) { ClosePictures(); return 0; }
+        pictures:
+        if (!heading && PicturesNote != null) { c.Text(area.X + 4, y + 2, PicturesNote, Theme.Dim); y += 20; }
         // as big as the panel lets them be: two side by side, 16:9, the first scene's pair fitting under its title
-        float h = Math.Clamp(area.Bottom - y - 20 - 4 - 18, 48, 180);
+        float h = Math.Clamp(area.Bottom - y - 20 - 4 - 18, 48, 288);
         float w = Math.Min((area.W - 3 * Theme.Gap) / 2, MathF.Round(h * 16 / 9));
         h = MathF.Round(w * 9 / 16);
         foreach (var x in shown)
@@ -398,8 +415,8 @@ public sealed class ChangesPanel
             {
                 var r = new Rect(area.X + Theme.Gap + side * (w + Theme.Gap), y, w, h);
                 c.RoundFill(r, 6, UiOverlay.PictureBackdrop);
-                if (x.Written) c.PictureCropped(r, side == 0 ? x.Before : x.After, Color.white);
-                else c.Text(r.X + 8, r.Y + 6, "drawing…", Theme.Dim);
+                // a wide slot (512 × 288): sharp at the panel's size, where a 128 px tile was soft
+                if (!x.Written || !c.PictureWide(r, side == 0 ? x.Before : x.After, Color.white)) c.Text(r.X + 8, r.Y + 6, "drawing…", Theme.Dim);
                 c.Text(r.X + 6, r.Bottom - 18, side == 0 ? x.View.BeforeName : x.View.AfterName, Theme.Text);
             }
             y += h + 4;
@@ -439,7 +456,7 @@ public sealed class ChangesPanel
 
     public void Draw(Widgets ui, Rect area)
     {
-        if (seenTimeline != k.History.Timeline.Count || seenSent != send.Sent.Count || Environment.TickCount64 - refreshedAt > 5000) Refresh();
+        Poll();
         var c = ui.Canvas;
         if (error != null)
         {

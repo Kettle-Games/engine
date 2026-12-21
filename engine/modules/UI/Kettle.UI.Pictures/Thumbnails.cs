@@ -44,6 +44,13 @@ public sealed class Thumbnails : IPictureSource, IDisposable
     readonly FileSystemWatcher watcher;
     long frame;
 
+    // wide pictures: image files shown as they are, big (the Changes panel's before and after)
+    sealed class Wide { public string Path; public int Slot = -1; public bool Waiting = true, Failed; public long Shown, LookAgain; }
+    readonly Dictionary<string, Wide> wides = new(StringComparer.Ordinal);
+    readonly Wide[] wideSlots;
+    /// <summary>Wide pictures read from their files (checks read this).</summary>
+    public int WideLoaded { get; private set; }
+
     SceneRenderer stage;
     Runtime stageRuntime;
     LiveScene stageScene;
@@ -68,6 +75,7 @@ public sealed class Thumbnails : IPictureSource, IDisposable
         this.models = models; this.images = images;
         cacheDir = System.IO.Path.Combine(projectRoot, ".kettle", "cache", "thumbs");
         slots = new Item[atlas.PictureSlots];
+        wideSlots = new Wide[atlas.WideSlots];
         if (watch && Directory.Exists(projectRoot))
         {
             watcher = new FileSystemWatcher(projectRoot) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
@@ -92,6 +100,76 @@ public sealed class Thumbnails : IPictureSource, IDisposable
             ".mat" => "material",
             _ => null,
         };
+    }
+
+    public bool TryGetWide(string path, out int slot)
+    {
+        slot = -1;
+        if (path == null || wideSlots.Length == 0) return false;
+        if (!wides.TryGetValue(path, out var w)) wides[path] = w = new Wide { Path = path };
+        w.Shown = frame;
+        if (w.Waiting || w.Failed || w.Slot < 0 || wideSlots[w.Slot] != w) { if (!w.Failed) w.Waiting = true; return false; }
+        slot = w.Slot;
+        return true;
+    }
+
+    // reads one waiting wide picture's file, cover-crops it to 16:9 and puts it in a slot (the least recently shown)
+    bool LoadWide()
+    {
+        Wide next = null;
+        foreach (var w in wides.Values) if (w.Waiting && !w.Failed && w.Shown >= frame - 2 && w.LookAgain <= frame) { next = w; break; }
+        if (next == null) return false;
+        next.Waiting = false;
+        string full = System.IO.Path.Combine(root, next.Path);
+        if (!File.Exists(full)) { next.Waiting = true; next.LookAgain = frame + 15; return false; }   // not written yet: a look every 15 frames
+        byte[] px;
+        try
+        {
+            var image = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(full), StbImageSharp.ColorComponents.RedGreenBlueAlpha);
+            px = CoverCrop(image.Data, image.Width, image.Height, IPictureAtlas.WideWidth, IPictureAtlas.WideHeight);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
+        { next.Failed = true; LastProblem = next.Path + ": " + e.Message; return true; }
+        int slot = next.Slot >= 0 && wideSlots[next.Slot] == next ? next.Slot : -1;
+        for (int i = 0; i < wideSlots.Length && slot < 0; i++) if (wideSlots[i] == null) slot = i;
+        if (slot < 0)
+        {
+            slot = 0;
+            for (int i = 1; i < wideSlots.Length; i++) if (wideSlots[i].Shown < wideSlots[slot].Shown) slot = i;
+            wideSlots[slot].Slot = -1;
+        }
+        wideSlots[slot] = next;
+        next.Slot = slot;
+        atlas.SetWidePicture(slot, px);
+        WideLoaded++;
+        return true;
+    }
+
+    /// <summary>An RGBA8 image scaled to cover <paramref name="w"/> × <paramref name="h"/> (cropped, not stretched),
+    /// each pixel the average of the source pixels under it.</summary>
+    public static byte[] CoverCrop(byte[] src, int sw, int sh, int w, int h)
+    {
+        float scale = MathF.Max((float)w / sw, (float)h / sh);
+        float ox = (sw - w / scale) / 2, oy = (sh - h / scale) / 2, step = 1 / scale;
+        var dst = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+        {
+            int y0 = Math.Clamp((int)(oy + y * step), 0, sh - 1), y1 = Math.Clamp((int)MathF.Ceiling(oy + (y + 1) * step), y0 + 1, sh);
+            for (int x = 0; x < w; x++)
+            {
+                int x0 = Math.Clamp((int)(ox + x * step), 0, sw - 1), x1 = Math.Clamp((int)MathF.Ceiling(ox + (x + 1) * step), x0 + 1, sw);
+                int r = 0, g = 0, b = 0, a = 0, n = 0;
+                for (int sy = y0; sy < y1; sy++)
+                    for (int sx = x0; sx < x1; sx++)
+                    {
+                        int i = (sy * sw + sx) * 4;
+                        r += src[i]; g += src[i + 1]; b += src[i + 2]; a += src[i + 3]; n++;
+                    }
+                int o = (y * w + x) * 4;
+                dst[o] = (byte)(r / n); dst[o + 1] = (byte)(g / n); dst[o + 2] = (byte)(b / n); dst[o + 3] = (byte)(a / n);
+            }
+        }
+        return dst;
     }
 
     public bool TryGet(string path, out int slot)
@@ -127,12 +205,14 @@ public sealed class Thumbnails : IPictureSource, IDisposable
         while (changed.TryDequeue(out var p))
         {
             string rel = System.IO.Path.IsPathRooted(p) ? System.IO.Path.GetRelativePath(root, p).Replace('\\', '/') : p;
+            if (wides.TryGetValue(rel, out var wide)) { wide.Waiting = true; wide.Failed = false; }
             if (items.TryGetValue(rel, out var item) && item.State != State.Queued && item.Kind != null)
             {
                 item.State = State.Queued;
                 queue.Enqueue(item);
             }
         }
+        if (LoadWide()) return;   // one picture a frame, a wide one first (it's in front of someone)
         while (queue.Count > 0)
         {
             var item = queue.Dequeue();

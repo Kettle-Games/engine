@@ -68,6 +68,52 @@ static class ChangesPanelChecks
         Idle(400);
         long plain = Steady();
         Expect.That(bytes <= plain + 64, $"{bytes} B a frame with the pictures shown, {plain} B closed");
-        Note.Add($"Pictures: the meadow since the last checkpoint ({titles[0]}), {bytes - plain} B a frame for showing them; nothing after a checkpoint; closed");
+
+        // Focus (the editor as people use it): History's row says what changed since the checkpoint; its Pictures
+        // button opens the Changes window over the middle; Escape closes it
+        Expect.That(k.Run("create Bush in World with Shape mesh=sphere color=#20A020", Who.Check).Ok, "a bush");
+        using var focus = new StudioShell(k) { Panels = PanelMode.Focus };
+        var f = new EditorChecks.Driver(focus, c);
+        void FIdle(int n = 2) { for (int i = 0; i < n; i++) f.Frame(new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f }); }
+        FIdle();
+        f.Click(focus.Find("history")!.Value.Center);
+        FIdle();
+        Expect.That(focus.Showing == StudioShell.Menu.History && focus.Find("history pictures") != null, "History shows the checkpoint row with Pictures");
+        f.Click(focus.Find("history pictures")!.Value.Center);
+        FIdle();
+        var focusTitles = focus.ChangesTab.PictureTitles.ToList();
+        Expect.That(focus.ChangesOpen && focus.Showing == StudioShell.Menu.None && focus.ChangesTab.PicturesKind == "since" && focusTitles.Count == 1,
+            $"Pictures opens the Changes window: {focus.ChangesTab.PicturesKind}: {string.Join(" | ", focusTitles)}");
+        Expect.That(focus.Find("changes close") != null && focus.Find("changes incoming") != null && focus.Find("Checkpoint") == null,
+            "with its kinds and Esc, and no developer top bar");
+        f.Frame(new ShellInput { Pointer = new(-1, -1), Keys = ShellKeys.Escape });
+        FIdle();
+        Expect.That(!focus.ChangesOpen && focus.ChangesTab.PicturesKind == null, "Escape closes it");
+        Note.Add($"Pictures: the meadow since the last checkpoint ({titles[0]}), {bytes - plain} B a frame for showing them; nothing after a checkpoint; closed; in Focus, History → Pictures opens the Changes window, Esc closes it");
+    }
+}
+
+static class WidePictureChecks
+{
+    /// <summary>A wide picture is cover-cropped, not stretched: a 4:3 image's top and bottom are cut to make 16:9,
+    /// its middle kept, and a pixel is the average of those under it.</summary>
+    [Check("ui-wide-picture-crop", Order = 61)]
+    static void Crop()
+    {
+        // 640 × 480: rows 0-59 red, 60-419 green, 420-479 blue (16:9 of 640 wide is 360 tall: rows 60-419)
+        const int sw = 640, sh = 480;
+        var src = new byte[sw * sh * 4];
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < sw; x++)
+            {
+                int i = (y * sw + x) * 4;
+                src[i] = (byte)(y < 60 ? 255 : 0); src[i + 1] = (byte)(y is >= 60 and < 420 ? 255 : 0); src[i + 2] = (byte)(y >= 420 ? 255 : 0); src[i + 3] = 255;
+            }
+        var px = Kettle.UI.Thumbnails.CoverCrop(src, sw, sh, Kettle.UI.IPictureAtlas.WideWidth, Kettle.UI.IPictureAtlas.WideHeight);
+        Expect.Equal(512 * 288 * 4, px.Length, "512 × 288 RGBA8");
+        int red = 0, blue = 0, green = 0;
+        for (int i = 0; i < px.Length; i += 4) { if (px[i] > 8) red++; if (px[i + 2] > 8) blue++; if (px[i + 1] == 255) green++; }
+        Expect.That(red == 0 && blue == 0 && green == 512 * 288, $"only the middle is kept: {red} red, {blue} blue, {green} of {512 * 288} green");
+        Note.Add("640 × 480 → 512 × 288: the 4:3 image's top and bottom cut, its middle kept, averaged");
     }
 }

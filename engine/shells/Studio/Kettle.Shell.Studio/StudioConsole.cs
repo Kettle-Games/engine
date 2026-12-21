@@ -231,6 +231,7 @@ public sealed partial class StudioShell
     public void ToggleConsole(bool? open = null)
     {
         ConsoleOpen = open ?? !ConsoleOpen;
+        if (ConsoleOpen && ChangesOpen) CloseChanges();
         if (ConsoleOpen)
         {
             Showing = Menu.None;
@@ -293,6 +294,7 @@ public sealed partial class StudioShell
         if (pause && k.Live is { Paused: false }) { Commands.Send("pause"); Toasts.Say("Paused on an error"); }
         if (keys && input.Tapped(ViewKeys.C) && !input.Is(ViewKeys.Ctrl)) ToggleConsole();
         if (ConsoleOpen) ConsoleWindow(input);
+        else if (ChangesOpen) ChangesWindow(input);
     }
 
     /// <summary>One toast for the newest new error, above the pill (EditorSpec 4.10, R4Error): an error icon in a 22 × 22
