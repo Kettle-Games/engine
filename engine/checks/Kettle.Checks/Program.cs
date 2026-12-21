@@ -36,6 +36,12 @@ foreach (var (m, a) in checks)
         m.Invoke(null, null);
         if (ExpectLog.Unexpected(errors) is { } bad) throw new TargetInvocationException(new CheckFailed(bad));
         // the leak report (L21): what the check made and didn't free
+        // (the checks' shared GPU device and renderer, made by the first check that draws, are the runner's, not its)
+        if (Kettle.Checks.RenderChecks.TakeShared() is { } shared)
+        {
+            if (aliveBefore.Length < shared.Length) Array.Resize(ref aliveBefore, shared.Length);
+            for (int i = 0; i < shared.Length; i++) aliveBefore[i] += shared[i];
+        }
         if (Kettle.Platform.Leaks.Since(aliveBefore, a.Leaks) is { } leak) throw new TargetInvocationException(new CheckFailed("leaked: " + leak));
         passed++;
         Console.WriteLine($"ok    {a.Name} ({sw.ElapsedMilliseconds} ms){Note.Take()}");
@@ -53,6 +59,7 @@ foreach (var (m, a) in checks)
         if (inner is not CheckFailed) Kettle.Checks.RenderChecks.AfterFault(inner);
     }
 }
+Kettle.Checks.RenderChecks.Release();   // the shared renderer and device: the runner's, freed before the report
 if (Kettle.Platform.Leaks.Report() is { } left) { failed++; Console.WriteLine("FAIL  leak report at exit: " + left); }
 // KETTLE_LEAK_PAUSE=1: wait at exit (10 min) so a heap dump can show what holds a leak (dotnet-dump collect -p <pid>)
 if (Environment.GetEnvironmentVariable("KETTLE_LEAK_PAUSE") == "1") { Console.WriteLine("PAUSE " + Environment.ProcessId); Thread.Sleep(600000); }

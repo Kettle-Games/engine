@@ -991,3 +991,11 @@ by id; 0 B a frame).
   and on `ScriptHandlers.Forget`. `Graphics.BlitsQueued` for checks.
 - Check: `render-script-handlers` (a script on the four events, blitting each step, is collected after Dispose;
   fails without the registration).
+
+### GPU objects in the leak report (21 Dec, engine's Leaks)
+- Counted kinds: GPU device, texture, buffer, shader, sampler, pipeline, readback. Each is made when its native
+  handle exists and freed on its first Dispose, so disposing twice counts once. An interlocked add, nothing allocated.
+- The checks' shared device and renderer (made by the first check that draws) are the runner's. The runner adds what
+  they made to that check's "before" (`RenderChecks.TakeShared`) and disposes them before the at-exit report
+  (`RenderChecks.Release`). `leak-report` compares against its own start, not the whole process. The fast suite
+  finds no other GPU leak, and no check needed a per-check allow.

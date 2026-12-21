@@ -18,6 +18,7 @@ public sealed unsafe class GpuTexture : IDisposable
     {
         back = device.Back; Width = Math.Max(1, width); Height = Math.Max(1, height); Format = format; Name = name; Levels = Math.Max(1, levels);
         back.Create(this, sampled, target);
+        if (Native != 0) Alive.Made();
     }
 
     public static int BytesPerPixel(GpuFormat f) => f switch { GpuFormat.R8 => 1, GpuFormat.Rgba16F => 8, _ => 4 };
@@ -42,9 +43,12 @@ public sealed unsafe class GpuTexture : IDisposable
 
     public void Dispose()
     {
+        if (Native != 0) Alive.Freed();
         back.Release(this);
         Native = 0; Transfer = 0;
     }
+
+    static readonly Leaks.Kind Alive = Leaks.Of("GPU texture");   // the leak report
 }
 
 /// <summary>A GPU buffer. <see cref="GpuFrame.Upload{T}"/> streams into it each frame through its own transfer buffer
@@ -59,6 +63,7 @@ public sealed unsafe class GpuBuffer : IDisposable
     {
         back = device.Back; Size = Math.Max(16, size);
         back.Create(this, usage, name);
+        if (Native != 0) Alive.Made();
     }
 
     /// <summary>Uploads now and waits (load time: meshes).</summary>
@@ -73,9 +78,12 @@ public sealed unsafe class GpuBuffer : IDisposable
 
     public void Dispose()
     {
+        if (Native != 0) Alive.Freed();
         back.Release(this);
         Native = 0; Transfer = 0;
     }
+
+    static readonly Leaks.Kind Alive = Leaks.Of("GPU buffer");   // the leak report
 }
 
 public sealed class GpuShader : IDisposable
@@ -87,13 +95,16 @@ public sealed class GpuShader : IDisposable
     {
         back = device.Back;
         Native = back.CreateShader(code, stage, entry, samplers, uniformBuffers, storageBuffers);
+        if (Native != 0) Alive.Made();
     }
 
     public void Dispose()
     {
-        if (Native != 0) back.ReleaseShader(Native);
+        if (Native != 0) { Alive.Freed(); back.ReleaseShader(Native); }
         Native = 0;
     }
+
+    static readonly Leaks.Kind Alive = Leaks.Of("GPU shader");   // the leak report
 }
 
 public sealed class GpuSampler : IDisposable
@@ -105,13 +116,16 @@ public sealed class GpuSampler : IDisposable
     {
         back = device.Back;
         Native = back.CreateSampler(linear, clamp, mirror, compare, anisotropy);
+        if (Native != 0) Alive.Made();
     }
 
     public void Dispose()
     {
-        if (Native != 0) back.ReleaseSampler(Native);
+        if (Native != 0) { Alive.Freed(); back.ReleaseSampler(Native); }
         Native = 0;
     }
+
+    static readonly Leaks.Kind Alive = Leaks.Of("GPU sampler");   // the leak report
 }
 
 public sealed class GpuPipeline : IDisposable
@@ -124,11 +138,14 @@ public sealed class GpuPipeline : IDisposable
     {
         back = device.Back; Name = d.Name;
         Native = back.CreatePipeline(d);
+        if (Native != 0) Alive.Made();
     }
 
     public void Dispose()
     {
-        if (Native != 0) back.ReleasePipeline(Native);
+        if (Native != 0) { Alive.Freed(); back.ReleasePipeline(Native); }
         Native = 0;
     }
+
+    static readonly Leaks.Kind Alive = Leaks.Of("GPU pipeline");   // the leak report
 }

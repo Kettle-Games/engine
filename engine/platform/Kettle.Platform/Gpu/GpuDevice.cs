@@ -66,6 +66,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         if (!headless) Gamepad.Start();
         // the direct back end (Kettle.Gpu.Vulkan, ultra) when asked for, registered, and headless for now; else SDL3 GPU
         Back = Direct != null && xr == null && headless && ChooseBackEnd() == "vulkan" ? Direct() : new SdlGpu(driver, xr);
+        Alive.Made();
         Driver = Back.Driver; Adapter = Back.Adapter; Bytecode = Back.Bytecode;
         if (!headless)
         {
@@ -262,9 +263,12 @@ public sealed unsafe partial class GpuDevice : IDisposable
     public void StartTextInput() { if (Window != null) SDL_StartTextInput(Window); textAlways = textOn = true; }
     bool textAlways, textOn;
 
+    static readonly Leaks.Kind Alive = Leaks.Of("GPU device");   // the leak report
+
     public void Dispose()
     {
         if (!Back.Alive) return;
+        Alive.Freed();
         Back.Release(Window);
         if (Window != null) { SDL_DestroyWindow(Window); Window = null; }
         Back.Dispose();
