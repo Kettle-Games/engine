@@ -64,15 +64,7 @@ public sealed unsafe partial class GpuDevice
     }
 
     /// <summary>Waits for the display between frames (on), or shows each as it's ready (off, where the driver can).</summary>
-    public void SetVSync(bool on)
-    {
-        if (Window == null) return;
-        var mode = on ? SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC
-            : SDL_WindowSupportsGPUPresentMode(Handle, Window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_IMMEDIATE) ? SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_IMMEDIATE
-            : SDL_WindowSupportsGPUPresentMode(Handle, Window, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_MAILBOX) ? SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_MAILBOX
-            : SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC;
-        SDL_SetGPUSwapchainParameters(Handle, Window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode);
-    }
+    public void SetVSync(bool on) { if (Window != null) Back.SetVSync(Window, on); }
 
     /// <summary>The fullscreen sizes the window's display offers, largest first, and the display's own.</summary>
     public (int Width, int Height, int Hz)[] DisplayModes(out (int Width, int Height, int Hz) desktop)
