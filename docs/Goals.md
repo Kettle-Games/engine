@@ -1,6 +1,6 @@
 # Kettle — the flagship goals
 
-Written 2026-12-21 from the user's own words (five goals, then two more the same day; more may come). These are
+Written 2026-12-21 from the user's own words (five goals, then seven more the same day; more may come). These are
 what make Kettle unique and a clear improvement over other engines. `docs/Vision.md` is the
 longer "why"; `PLAN.md` and `engine/PLAN.md` the order of work. When two designs are otherwise equal, pick the one
 that serves these better. Each goal has a measurable proof, so "done" is a check, not an opinion.
@@ -13,6 +13,12 @@ that serves these better. Each goal has a measurable proof, so "done" is a check
 5. **Easy for agents to run and manipulate.**
 6. **One lasting history.** Every edit by anyone, kept in one history that survives closing, restarts and machines.
 7. **No saving, and no lost work.** There is no Save step, and nothing is ever lost, not even in a crash.
+8. **Outside AI tools drive the game live, voice included.** Kettle builds no voice feature: tools that already
+   listen and act all the time plug in as agents and edit the running game.
+9. **One project, every platform.** No "active target"; one project builds for all of them.
+10. **Merging without conflicts.** Plain-text data merged per property, so people rarely clash.
+11. **Lean, fast, and yours.** Small, quick, no hidden overhead, no fees and no vendor risk.
+12. **Better terrain and UI** than the clunky systems in other engines.
 
 Status words: **have** (on `next`, with a check), **gap** (planned work), **blocked** (needs a decision).
 
@@ -142,6 +148,71 @@ are kept when the object's "Save play mode edits" is on.
   - The same promise for assets edited outside Kettle (a texture saved in another program is picked up, and its
     old version is in the history).
 
+## 8. Outside AI tools drive the game live, voice included
+
+How: Kettle doesn't listen, parse speech or ship a voice assistant (the user's call; a built-in one was tried and
+removed on 2026-12-18). Voice and AI tools that already run all the time are better at that. Kettle gives them a way
+in and lets them act as an agent: the same commands, queries, screenshots and undo as everyone else (goal 5), fast
+enough to follow speech.
+
+- **Have:** agents join a live session with a role limited to folders; every edit shows the next frame, in the feed,
+  and is undoable; selection, hover and pointing are in the feed.
+- **Gap:**
+  - The entry: `kettle mcp` (goal 5, in progress), attachable to the running editor the user is in, not only to a
+    headless copy.
+  - Context for "this", "that one" and "over there": the user's selection, what they point at and the camera, as
+    queries the tool can read at any moment.
+  - Speed: a command from an attached tool applied and visible within one frame; a budget in CI.
+  - Grouping: a tool's burst of edits ("rounder… a bit more… no, back") is one undo and one feed entry when it asks.
+  - A check where a scripted "voice tool" process drives the editor through the entry while a person edits.
+
+## 9. One project, every platform
+
+How: no "active target". `kettle build --target X` or `all`, from one project state, with each platform's settings
+beside the others.
+
+- **Have:** builds for Windows, Linux, Steam Deck, Mac, iPhone/iPad, Android and Quest (`build-two-targets`, the
+  per-platform checks); the table of what runs today is in `engine/STATUS.md` ("Platforms: what runs today").
+- **Gap:** the web (Jolt built ourselves for wasm, SDL built for the browser); Jolt for iPhone (same build); real
+  devices (an iPhone, a headset) and Apple signing; consoles (research done, partner access needed).
+
+## 10. Merging without conflicts
+
+How: scenes, prefabs and data are plain text with stable IDs. Kettle's merge driver matches objects by ID and merges
+each property on its own, so a conflict only happens when two people changed the same property of the same object,
+and then it comes back as data with both values to pick from.
+
+- **Have:** the merge driver, registered by `kettle new`; conflicts as data, resolved as undoable edits
+  (`scene-merge`, `changes-git`); terrain strokes merge like text.
+- **Gap:** sibling order moved on both sides; restore for files that aren't open; `share`/`get latest` checked
+  against a real remote; pictures of what changed in the Changes panel.
+
+## 11. Lean, fast, and yours
+
+How: our own small code for what makes Kettle Kettle, proven libraries for the commodity parts (SDL3, Jolt, .NET),
+permissive licences only, and budgets that fail a push.
+
+- **Have:** budgets on every push: player size (8 MB) and start (250 ms), each module's size, and zero allocations a
+  frame in the loop, renderer and audio; no fees; no dependency on a single company's release schedule (physics stays
+  on Jolt, built ourselves where its packages stop).
+- **Gap:** crash reports and a GPU report in every log; a playtest across NVIDIA, AMD, Intel and Steam Deck; frame
+  time budgets on real hardware (the PC test); open source when the user chooses.
+
+## 12. Better terrain and UI
+
+How: the systems that are clunky in other engines are rebuilt as data and commands (`docs/TerrainEditor.md`,
+`docs/UI.md`).
+
+- **Terrain have:** sculpt, paint, scatter and grass brushes on the running world, each stroke one undoable edit and
+  one line in the file (so strokes merge), shown dab by dab at 0 B a dab (`terrain-brush`, `bards-terrain-brush`).
+- **Terrain gap:** strokes as non-destructive layers you can reorder, hide and edit later; generators a game teaches
+  its own vocabulary (roads, rivers, woods); chunks, LODs and culling for big terrains; painting without re-uploading
+  the whole picture.
+- **UI have:** flexbox layout, styles as data, SDF shapes, glass with a real blurred backdrop, gamepad focus, world
+  and VR panels; the editor itself is built with it.
+- **UI gap:** one UI system for the editor and games (today two modules: the editor's `UI` and the games' `GameUI`),
+  live editing of a game's UI in the editor, typing in the player, text shaping for every language.
+
 ## Order
 
 These follow the current work (taking Bards-specific code out of the engine, then the user's PC test):
@@ -152,3 +223,5 @@ These follow the current work (taking Bards-specific code out of the engine, the
 4. Replay buffer and social presets (goal 4). Render lane, after the encoder decision for MP4.
 5. Two-machine session (goal 2), once the user has the machines.
 6. The lasting history and the kill test (goals 6 and 7). Engine lane, with editor for the History panel.
+7. Goal 8's entry, context and speed follow `kettle mcp` (net lane).
+8. Terrain layers and generators, and one UI system (goal 12), after the Bards port settles.
