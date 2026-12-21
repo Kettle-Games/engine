@@ -41,8 +41,11 @@ reloads live, code hot-reloads under the running game, and the shipped player is
   - Edits inside methods (lambdas and coroutines too) are patched into the running code with .NET's own hot reload:
     nothing reloads, and every object, field, static and running coroutine is kept. A script change on Bards now
     runs in about 0.5 s (was 8–12 s), Meadow 0.45 s.
+  - Compiled scripts are cached between opens, and the compiler is warmed in the background: Meadow opens in 1.2–1.4 s
+    (was 4.8), Bards in 6–8 s (was 18).
 - **Gap:**
-  - Open faster: a compiled-scripts cache (Bards opens in 17–20 s, about 12 s of it compiling); Bards' Play (1.3 s).
+  - Bards opens in 6–8 s on a second open (the cache took off 12 s; the rest is its 21k-object scene, the renderer and
+    the first draw); Bards' Play (1.3 s).
   - New members or types still take a full reload (8.5–10 s on Bards); the rule for what such a reload keeps (every
     field and static carried, the game's own types rebuilt, Unity's OnDisable/OnEnable order) is agreed, not built.
   - Hot reload of a whole Bards-sized project: compile only the changed files' assembly, keep a warm compiler.
