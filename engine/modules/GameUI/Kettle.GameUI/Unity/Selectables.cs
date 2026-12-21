@@ -79,6 +79,17 @@ public class Selectable : Behaviour
         return false;
     }
 
+    /// <summary>What the EventSystem has selected (where a pad's A would press), as its name and the text on it or
+    /// under it: for scripted runs of a built game (the player's <c>--selected</c>).</summary>
+    public static string DescribeSelected()
+    {
+        var e = EventSystem.current?.currentSelectedGameObject;
+        if (e == null) return "nothing";
+        foreach (var t in e.GetComponentsInChildren<TMP_Text>(false))
+            if (!string.IsNullOrWhiteSpace(t.text)) return $"{e.name} \"{t.text.Trim()}\"";
+        return e.name;
+    }
+
     protected override void Awake()
     {
         if (targetGraphic == null) targetGraphic = GetComponent<Graphic>();

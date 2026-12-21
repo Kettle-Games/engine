@@ -38,6 +38,19 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (84–108 ms, 16.8 MB) is render uploading the meshes and the 2048² ground picture (render's lane, told).
   `terrain-data` now warms up its sampling loop before measuring it: it flaked about 1 run in 6 on JIT tier-up.
 
+- **Bards by pad (20 Dec), `bards-pad`:**
+  - The platform's `Gamepad.Hold/Tilt` hold a scripted pad, which reads as a connected one (make: Steam, so Bards
+    shows Steam Deck art). The player's `--pad`, `--selected` (the UI's selection) and `--where` (the player's body)
+    drive and read it.
+  - Fixed: `InputSystem.onEvent` came for the mouse every frame (a resting pointer's position isn't 0), so Bards'
+    InputMode never stayed on the pad and every prompt read as the keyboard's. Now a device has an event when a value
+    changed, or for motion and scrolling when nonzero, as Unity's state events come. `EnumerateChangedControls` gives
+    only changed controls.
+  - The glyph table came over only with Kettle-Games/core's packages: `bards-convert` takes `../core` beside Bards.
+  - Bards' caravan screen and settings keep their own pad focus (not the EventSystem's), so `--selected` reads
+    "nothing" there. The check proves the caravan by the lute being heard: without it equipped, the trigger raises
+    nothing (checked: peak 0).
+
 - **The run pill's Pause and Step (20 Dec, design round 8, kernel side):**
   - Pause pressed while stopped holds the next run: Play takes the run's first frame (Awake, Start, one Update, one
     frame of game time) and holds there, paused. Meanwhile the stopped scene keeps going. `LiveBridge.StartsPaused`

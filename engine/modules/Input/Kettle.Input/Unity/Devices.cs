@@ -15,7 +15,7 @@ internal static class Devices
 
     internal static void Feed(AxisControl c) { if (!fed.Contains(c)) fed.Add(c); }
 
-    /// <summary>Which devices had input this frame (for <see cref="InputSystem.onEvent"/>).</summary>
+    /// <summary>Which devices had input this frame, a value that changed (for <see cref="InputSystem.onEvent"/>).</summary>
     internal static bool keyboardActive, mouseActive, padActive;
 
     internal static void Read()
@@ -28,7 +28,12 @@ internal static class Devices
             bool down = c is ButtonControl && v >= ButtonControl.pressPoint;
             if (c is ButtonControl) Input.Set(c.Slot, v == 1 ? 0 : v, down);
             else Input.Set(c.Slot, v, false);
-            if (v != 0)
+            // a device has input this frame when one of its values changed, as Unity's state events come: a resting
+            // pointer's position (never 0 on screen) or a held stick isn't new input; motion and scrolling always are
+            bool relative = c.source is Source.MouseDelta or Source.MouseScroll;
+            c.changed = v != c.lastRead || (relative && v != 0);
+            c.lastRead = v;
+            if (c.changed)
             {
                 if (c.device is Keyboard) keyboardActive = true;
                 else if (c.device is Mouse) mouseActive = true;
