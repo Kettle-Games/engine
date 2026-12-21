@@ -2127,11 +2127,11 @@ Fixed on the way:
   | A method edited, to the new code running (with the 250 ms save wait) | 0.53 s → 0.30 s | 8–12 s → 0.36–0.67 s | 1 s |
   | A script added | 0.48 s | 8.5–10 s → 0.95 s | 1 s |
   | A method added | 0.27 s | 8.5–10 s → 0.34–0.44 s | 1 s |
-  | A field added (the full reload) | 0.33 s | 8.5–10 s → 3.8–9.4 s | 1 s |
+  | A field added (the full reload) | 0.33 s | 8.5–10 s → 3.8–9.4 s → 4.9 s, carrying everything | 1 s |
   | Play to first frame run | 0.00–0.01 s | 1.1–1.4 s | 0.5 s |
 
-  Ceilings: Meadow open 8 s (both), edit 1 s, new script 1 s, Play 0.5 s; Bards open 30 s (both), edit 1 s, new
-  script 16 s, Play 3 s. Bards' open from the cache is now its scene (2.8 s with the 21k-object Overworld built live),
+  Ceilings: Meadow open 8 s (both), edit 1 s, new script 1 s, Play 0.5 s; Bards open 30 s (both), edit 1.5 s (its
+  frame in flight on llvmpipe comes first), full reload 16 s, Play 3 s. Bards' open from the cache is now its scene (2.8 s with the 21k-object Overworld built live),
   the renderer (1.1 s) and a first frame llvmpipe takes 2.4–4 s to draw.
 - **Opening again doesn't compile**: the first build's image is kept in the project's `.kettle/cache/scripts`, keyed by
   a hash of every script, the engine assemblies, the compiler and the settings; the next open loads it. A worker then
@@ -2141,8 +2141,23 @@ Fixed on the way:
   horse's hair cloth settling 0.56 s, the instruments' voxel occlusion 0.35 s, the boar 0.17 s, the caravan 0.12 s;
   traced); the engine's part is the scripts' fresh load (0.13 s) and the physics shapes built at the first raycast
   (0.13 s). Editor scripts stay unoptimised: the runtime patches only debug code.
+- **The state rule** (goal 1's third item; `reload-state`, every push). A body edit patches and keeps everything. A
+  full reload (a field added, removed or retyped):
+  - switches the old behaviours off (OnDisable) and the new ones on (OnEnable) around the swap, then OnReloaded;
+  - carries every field by name, and rebuilds the game's own objects, structs, arrays, lists, dictionaries, sets,
+    queues and tasks on the new code, shared references kept shared and cycles intact;
+  - carries the statics (a readonly registry is refilled); Play still starts them over;
+  - rebinds delegates to the same-named method: on the game's fields, on the engine's objects that hold the game's
+    (a UnityEvent's listeners, a list of behaviours) and on the engine's static events; a coroutine stops;
+  - converts a value whose type changed when it can (an int to a float, a list to an array); otherwise keeps it as
+    data on its object, and gives it back when a later reload has the field again;
+  - logs one line: "426 behaviours swapped; carried 210885 fields, 262 statics, 102 handlers" on Bards (it was 1220
+    "not carried" notes and a CaravanRig exception). `KETTLE_RELOAD_VERBOSE=1` logs each value kept, restored or dropped.
+  - Plugins (Bards' MeltySynth, Newtonsoft) now load once per editor, so their objects carry as they are.
+  - Found on the way: the field lists kept for saving held `List<T>` of the old scripts' types, so a reload of
+    scripts with such fields couldn't unload the old code. Fixed (and they're let go when a runtime closes).
+  - Bards' full reload: 4.2 s compiling, 1.3 s swapping (0.45 s carrying fields, the rest mostly Bards' own
+    OnDisable/OnEnable on 426 behaviours).
 - **Not yet:** added fields take the full reload (hot reload adds them, but existing objects would get zeros where
-  Unity users expect the initializer's value); Bards' full reload doesn't
-  carry fields that hold its own types (`Atmosphere.profile`, lists of its own classes: 1220 notes), so a Bards
-  behaviour can throw after one (state beyond fields, goal 1's third item); the renderer's 1–2.5 s of the open is
-  the render lane's (llvmpipe pipelines).
+  Unity users expect the initializer's value); a plugin's statics last across Play (Unity reloads plugins too); the
+  renderer's 1–2.5 s of the open is the render lane's (llvmpipe pipelines).

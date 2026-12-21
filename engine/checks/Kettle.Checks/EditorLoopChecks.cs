@@ -41,7 +41,9 @@ static class EditorLoopChecks
         // opened on the Overworld, where Bards is worked on
         string projectFile = Path.Combine(root, "kettle.project.json");
         File.WriteAllText(projectFile, File.ReadAllText(projectFile).Replace("\"start\": \"scenes/Menu.scene.json\"", "\"start\": \"scenes/Overworld.scene.json\""));
-        Loop(root, "bards-editor-loop", "\"Generated World/Landmarks/The Old Oak\"", new Budget(3000, 30000, 15000, 1000, 1000, 16000, 500, 3000));
+        // edits still aim at 1 s; the ceiling allows half a second more, because on this machine's software GPU the
+        // Overworld's frame in flight (0.5 to 1 s of drawing) comes before the new code's first frame can run
+        Loop(root, "bards-editor-loop", "\"Generated World/Landmarks/The Old Oak\"", new Budget(3000, 30000, 15000, 1000, 1500, 16000, 500, 3000));
     }
 
     /// <summary>A behaviour whose Update says which version of it runs.</summary>
