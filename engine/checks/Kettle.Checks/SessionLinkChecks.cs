@@ -346,7 +346,9 @@ static class SessionLinkChecks
             Serve();                                 // the same port: the links in the clients' hands find it again
             Until(() => ada.Restarts == 1 && bo.Restarts == 1 && ada.Welcomed && bo.Welcomed, "both back in the restarted session");
             Settle("after the crash");
-            Expect.That(Recovered != null && Recovered.Contains("recovered 1 unsaved change"), "the restarted host got its unsaved edit (the well) back from the command log: " + Recovered);
+            // the scene edits nobody saved (the oak's colour, the lamp, the well) come back from the command log; the file
+            // edits (the terrain, its raise) were on disk already and aren't in it
+            Expect.That(Recovered != null && Recovered.Contains("recovered 3 unsaved change"), "the restarted host got its unsaved scene edits back from the command log: " + Recovered);
             Expect.Equal(2L, ada.Seq, "the restarted run has the two edits made while it was down");
             Expect.Equal(0, bo.PendingCount, "nothing of bo's left waiting");
             Expect.Equal(Scene(ada), Scene(bo), "ada and bo have the same scene");

@@ -270,14 +270,21 @@ public sealed class SessionServer : IDisposable
             }
             n++;
             waiting.RemoveAt(i);
-            if (S(m, "t") == "hello") Hello(w, m);
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (S(m, "t") == "hello") { Hello(w, m); Timed(t0, "hello", null); }
             else { w.Send(Msg("bye", ("why", Value.Of("say hello first")))); w.Dispose(); }
         }
         for (int i = 0; i < people.Count; i++)   // by index: no list made each pump (Handle doesn't add people)
         {
             var p = people[i];
             if (p.Wire == null) continue;
-            while (p.Wire != null && p.Wire.TryReceive(out var m)) { n++; p.Heard = now; Handle(p, m); }
+            while (p.Wire != null && p.Wire.TryReceive(out var m))
+            {
+                n++; p.Heard = now;
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                Handle(p, m);
+                Timed(t0, Handled, HandledLabel);
+            }
             if (p.Wire != null && !p.Wire.Open) Left(p, "connection lost");
             else if (p.Wire != null && now - p.Heard > SilenceMs) Left(p, "silent for " + SilenceMs / 1000 + " s");
         }
@@ -497,9 +504,23 @@ public sealed class SessionServer : IDisposable
 
     // ---- messages ----
 
+    /// <summary>The kind of the last message handled, and an edit's label.</summary>
+    public string Handled, HandledLabel;
+    /// <summary>The slowest message handled so far (for --stats): its time in Stopwatch ticks, kind and an edit's label.</summary>
+    public long SlowestTicks;
+    public string SlowestKind, SlowestLabel;
+
+    void Timed(long t0, string kind, string label)
+    {
+        long dt = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+        if (dt <= SlowestTicks) return;
+        SlowestTicks = dt; SlowestKind = kind; SlowestLabel = label;
+    }
+
     void Handle(Person p, Value m)
     {
-        switch (S(m, "t"))
+        Handled = S(m, "t"); HandledLabel = null;
+        switch (Handled)
         {
             case "op": Edit(p, m); break;
             case "undo": UndoRedo(p, undo: true); break;
@@ -544,6 +565,7 @@ public sealed class SessionServer : IDisposable
         if (id <= p.LastId) return;                  // a resend after a reconnect: already in the order
         p.LastId = id;
         string label = S(m, "label") ?? "edit";
+        HandledLabel = label;
         if (p.Role == Role.Viewer) { Refuse(p, id, "viewers don't edit"); return; }
         Command cmd;
         try { cmd = Command.FromValue(m.Get("cmd")); }
@@ -631,7 +653,7 @@ public sealed class SessionServer : IDisposable
             filesTouched.Add(d.Path);
             if (d.OldPath != null) filesTouched.Add(d.OldPath);
         }
-        if (files && Kernel.Workspace.Root != null) Kernel.Save();
+        if (files) Kernel.SaveFiles();   // the index; the scenes aren't written (megabytes on a big one)
     }
 
     /// <summary>The files the session's file commands changed, as they are now (for a joiner who gets a snapshot).</summary>

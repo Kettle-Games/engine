@@ -61,7 +61,9 @@ public sealed partial class Kernel : IDisposable
         foreach (var line in pending)
         {
             var cmd = Command.FromValue(line.Get("cmd"));
-            Apply(cmd, ParseWho(line.Get("who")?.AsString), "recovered: " + line.Get("label")?.AsString, EntryKind.Do, 0, log: false);
+            // a line that no longer applies (a file it used has gone since) is skipped, not the whole recovery
+            try { Apply(cmd, ParseWho(line.Get("who")?.AsString), "recovered: " + line.Get("label")?.AsString, EntryKind.Do, 0, log: false); }
+            catch (CommandError e) { Kettle.Log.Warn($"{Log.Path}: \"{line.Get("label")?.AsString}\" couldn't be recovered: {e.Message}"); }
         }
         Recovered = pending.Count;
         Kettle.Log.Info($"recovered {pending.Count} unsaved change(s) from {Log.Path}");
@@ -160,15 +162,34 @@ public sealed partial class Kernel : IDisposable
 
     void Logged(Who who, string label, Command applied, bool log)
     {
-        if (log) Log?.Append(who, label, applied);
+        // file commands are on disk already: the log keeps the rest (a group's scene parts), to replay over the saved files
+        if (log && WithoutFiles(applied) is { } rest) Log?.Append(who, label, rest);
         Recorder?.Command(Frame, who, applied);
     }
 
-    /// <summary>File commands change the disk at once; saving right after keeps them out of the command log.</summary>
+    static bool IsFileCommand(Command c) => c.Op.StartsWith("file-", StringComparison.Ordinal);
+    static bool HasFileCommand(Command c) => IsFileCommand(c) || (c is Group g && g.Commands.Any(HasFileCommand));
+
+    /// <summary>The command without its file commands (null when nothing is left).</summary>
+    static Command WithoutFiles(Command c)
+    {
+        if (IsFileCommand(c)) return null;
+        if (c is not Group g || !HasFileCommand(g)) return c;
+        var rest = g.Commands.Select(WithoutFiles).Where(x => x != null).ToList();
+        return rest.Count == 0 ? null : new Group(g.Label, rest);
+    }
+
+    /// <summary>File commands change the disk at once: the file index is saved right after, to stay in step with the
+    /// disk. The scenes aren't saved (a big scene is megabytes to write), and their edits stay in the command log.</summary>
     void AfterFileCommand(Command c)
     {
-        if (Workspace.Root == null) return;
-        if (c.Op.StartsWith("file-", StringComparison.Ordinal) || (c is Group g && g.Commands.Any(x => x.Op.StartsWith("file-", StringComparison.Ordinal)))) Save();
+        if (HasFileCommand(c)) SaveFiles();
+    }
+
+    /// <summary>Writes the file index if it changed (after a file command); the scenes stay as they are, saved or not.</summary>
+    public void SaveFiles()
+    {
+        if (Workspace.Root != null && Workspace.Files.Dirty) Workspace.Files.Save();
     }
 
     void NotInGroup() { if (group != null) throw new CommandError($"finish \"{group.Label}\" first (end)"); }

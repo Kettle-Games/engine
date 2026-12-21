@@ -367,7 +367,12 @@ public sealed partial class StudioShell
     IReadOnlyList<Entity> RuntimeObjects()
     {
         var live = LiveNow;
-        if (live == null) { runtimeRows.Clear(); return runtimeRows; }
+        if (live == null)
+        {
+            runtimeRows.Clear();
+            if (runtimeHash != 0) { runtimeHash = 0; runtimeVersion++; }
+            return runtimeRows;
+        }
         int frame = (int)(k.Live.Runtime.Frame / 15);
         if (frame == runtimeSeenFrame && ReferenceEquals(runtimeOf, live)) return runtimeRows;
         runtimeSeenFrame = frame; runtimeOf = live;
@@ -378,27 +383,26 @@ public sealed partial class StudioShell
         runtimeRows.Sort((x, y) => string.CompareOrdinal(x.path, y.path));
         runtimeTexts.Clear();
         foreach (var e in runtimeRows) runtimeTexts.Add(("runtime " + e.path, "keep " + e.path, "select #" + e.id, e.name));
+        // the hierarchy remakes its rows only when the set changed
+        int hash = runtimeRows.Count;
+        foreach (var e in runtimeRows) hash = hash * 31 + e.id.GetHashCode();
+        if (hash != runtimeHash) { runtimeHash = hash; runtimeVersion++; }
         return runtimeRows;
     }
     LiveScene runtimeOf;
+    int runtimeHash, runtimeVersion;
     readonly List<(string rowId, string keepId, string selectLine, string label)> runtimeTexts = new();
 
-    /// <summary>The game's spawned objects' rows from <paramref name="y"/>, after the scene's own: like any row, with a
-    /// "spawned" tag (EditorSpec 4.1). They go at Stop: no Keep. Returns their height.</summary>
-    float RuntimeRows(Rect area, float y)
+    /// <summary>A spawned object's row (one of <see cref="RuntimeObjects"/>, at <paramref name="i"/>): like any row, with
+    /// a "spawned" tag (EditorSpec 4.1, R10RunEditor). They go at Stop: no Keep.</summary>
+    void RuntimeRow(Rect row, int depth, int i)
     {
-        var rows = RuntimeObjects();
-        if (rows.Count == 0) return 0;
-        float y0 = y;
-        for (int i = 0; i < rows.Count && i < runtimeTexts.Count; i++, y += PanelRowH)
-        {
-            if (y + PanelRowH < area.Y || y > area.Bottom) continue;
-            var (rowId, _, selectLine, label) = runtimeTexts[i];
-            var sel = k.Selection.Selected;
-            bool on = sel.Count == 1 && sel[0] == rows[i].id;
-            if (ObjectRow(new Rect(area.X, y, area.W - 4, PanelRowH), 1, false, false, Icon.Object, label, on, rows[i].activeSelf, false, rowId, null, "spawned") == 2 && !on)
-                Commands.Send(selectLine);
-        }
-        return y - y0;
+        var rows = runtimeRows;
+        if (i >= rows.Count || i >= runtimeTexts.Count) return;
+        var (rowId, _, selectLine, label) = runtimeTexts[i];
+        var sel = k.Selection.Selected;
+        bool on = sel.Count == 1 && sel[0] == rows[i].id;
+        if (ObjectRow(row, depth, false, false, Icon.Object, label, on, rows[i].activeSelf, false, rowId, null, "spawned") == 2 && !on)
+            Commands.Send(selectLine);
     }
 }
