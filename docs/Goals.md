@@ -38,9 +38,18 @@ reloads live, code hot-reloads under the running game, and the shipped player is
   - The editor loop is timed in CI (`editor-loop`, `bards-editor-loop`). On a 4-core software-GPU machine: Meadow
     opens in 4.5–5 s, a script change runs in 0.55 s, Play in 0.01 s; Bards opens in 19–20 s, a script change takes
     8–12 s (compiling 100k lines), Play 1.6 s. Targets: open under 3 s, script change under 1 s, Play under 0.5 s.
+  - Edits inside methods (lambdas and coroutines too) are patched into the running code with .NET's own hot reload:
+    nothing reloads, and every object, field, static and running coroutine is kept. A script change on Bards now
+    runs in about 0.5 s (was 8–12 s), Meadow 0.45 s.
+  - Compiled scripts are cached between opens, and the compiler is warmed in the background: Meadow opens in 1.2–1.4 s
+    (was 4.8), Bards in 6–8 s (was 18).
+  - New scripts, types and methods are added in place too: a new Bards script in 0.95 s (was 9 s), a method in
+    0.34–0.44 s.
 - **Gap:**
-  - Meet the targets: method-body edits patched in place with .NET's own hot reload deltas (a spike shows Bards'
-    edits in 0.1–0.4 s, every field and static kept); a compiled-scripts cache for opening.
+  - Bards opens in 6–8 s on a second open (the cache took off 12 s; the rest is its 21k-object scene, the renderer and
+    the first draw); Bards' Play (1.1–1.4 s, about 1 s of it Bards' own OnEnable: hair cloth, voxel AO; Kettle's part 0.26 s).
+  - New or changed fields still take a full reload (3.8–9.4 s on Bards); the rule for what such a reload keeps (every
+    field and static carried, the game's own types rebuilt, Unity's OnDisable/OnEnable order) is agreed, not built.
   - Hot reload of a whole Bards-sized project: compile only the changed files' assembly, keep a warm compiler.
   - State that survives a reload beyond fields (statics start fresh today).
   - The real numbers on the user's PC (the PC test).
@@ -144,14 +153,14 @@ kept per object ("Save play mode edits"); a script moving something is never mis
     saves, undo, Stop and reopening (`missing-script-write`).
   - An editor that drops out of a shared session and reconnects loses nothing, offline edits and undos included: a
     seeded chaos test cuts links at random points (`live-sessions-chaos`, 0 losses in 200 runs).
+  - One history with no seam: undo, redo, revert and checkpoints reach the first edit after reopening and after a crash;
+    a scene changed outside Kettle (a `git pull`) becomes one undoable step and undo goes on past it
+    (`history-no-seam`).
+  - Checkpoints made automatically: a minute after the last edit, before get latest, switch, merge and restore, and on
+    close, so nobody thinks about commits; named checkpoints stay (`changes-auto`).
 - **Gap:**
-  - One history with no seam: today undo reaches back through the current session (and a crash), and checkpoints
-    reach further. Undo and "show me this object a week ago" should work the same after closing the editor, a
-    restart, a pull from a teammate or on another machine.
-  - Checkpoints made automatically (on idle, on close, before risky commands), so nobody thinks about commits;
-    named checkpoints stay for moments people want to mark.
   - Rewind the world to a time ("ten minutes ago") while keeping later, unrelated edits.
-  - Checks: close and reopen a project several times and still undo the first edit; kill the editor at random points
+  - Checks: kill the editor at random points
     in a long scripted session (sculpting, moving, renaming, joining a session) and lose nothing, on Windows too;
     the log flushed safely to disk for power loss.
   - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.

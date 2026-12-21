@@ -7,8 +7,20 @@ namespace Kettle;
 public sealed class SwapReport
 {
     public int Swapped, Removed, FieldsCopied, Kept, Revived;
+    /// <summary>A hot reload that patched method bodies in place (<see cref="Patched"/> of them): nothing swapped,
+    /// every object, field and static as it was.</summary>
+    public bool InPlace;
+    public int Patched, AddedMethods, AddedTypes;
     public readonly List<string> Notes = new();
-    public override string ToString() => $"{Swapped} behaviour{(Swapped == 1 ? "" : "s")} swapped, {FieldsCopied} fields carried over" +
+    public override string ToString() => InPlace
+        ? (Patched + AddedMethods + AddedTypes == 0 ? "nothing that runs changed"
+            : string.Join(", ", new[]
+              {
+                  Patched > 0 ? $"{Patched} method{(Patched == 1 ? "" : "s")} patched in place" : null,
+                  AddedMethods > 0 ? $"{AddedMethods} method{(AddedMethods == 1 ? "" : "s")} added" : null,
+                  AddedTypes > 0 ? $"{AddedTypes} type{(AddedTypes == 1 ? "" : "s")} added" : null,
+              }.Where(x => x != null)) + ", every object kept")
+        : $"{Swapped} behaviour{(Swapped == 1 ? "" : "s")} swapped, {FieldsCopied} fields carried over" +
         (Removed > 0 ? $", {Removed} removed (their type is gone)" : "") +
         (Kept > 0 ? $", {Kept} kept as data (their type is gone; their fields wait for it)" : "") +
         (Revived > 0 ? $", {Revived} back (their type returned)" : "") + (Notes.Count > 0 ? "; " + string.Join("; ", Notes) : "");

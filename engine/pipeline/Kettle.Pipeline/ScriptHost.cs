@@ -4,8 +4,9 @@ using System.Runtime.Loader;
 namespace Kettle.Pipeline;
 
 /// <summary>A game's scripts in the editor: compiled in memory, each generation in its own collectible load context.
-/// <see cref="Reload"/> compiles the next generation and swaps it in under the running objects; a compile error
-/// keeps the running code.</summary>
+/// <see cref="Reload"/> patches edited method bodies into the running code in place (when the process allows it, see
+/// <see cref="ScriptBuild"/>), or else compiles the next generation and swaps it in under the running objects; a compile
+/// error keeps the running code.</summary>
 public sealed class ScriptHost : IDisposable
 {
     readonly string folder, name;
@@ -19,15 +20,25 @@ public sealed class ScriptHost : IDisposable
     public WeakReference Previous { get; private set; }
     public IReadOnlyList<string> Errors { get; private set; } = Array.Empty<string>();
     public int Files { get; private set; }
+    /// <summary>Whether the current generation was read from the cache rather than compiled.</summary>
+    public bool FromCache => build.FromCache;
+    /// <summary>Waits for the compiler's warm-up after an open from the cache (see <see cref="ScriptBuild.Settle"/>).</summary>
+    public TimeSpan Settle() => build.Settle();
+    /// <summary>Method-body patches applied in place since the last generation.</summary>
+    public int Patches { get; private set; }
+    readonly ScriptBuild build;
 
     /// <param name="plugins">A folder of libraries the scripts use: compiled against, and loaded beside each
     /// generation when the scripts first need them.</param>
-    public ScriptHost(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null, string plugins = null)
+    /// <param name="cache">A folder for the compiled scripts, so the next open of the same scripts loads them instead of
+    /// compiling (the project's .kettle/cache/scripts in the editor).</param>
+    public ScriptHost(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null, string plugins = null, string cache = null)
     {
         this.folder = folder; this.name = name; this.plugins = plugins;
         var pluginFiles = plugins != null && Directory.Exists(plugins) ? Directory.GetFiles(plugins, "*.dll") : [];
         this.references = references.Concat(pluginFiles).ToArray();
         this.defines = (defines ?? new[] { "KETTLE_EDITOR" }).ToArray();
+        build = new ScriptBuild(folder, this.references, this.defines) { Cache = cache };
     }
 
     /// <summary>The first generation. Throws if the scripts don't compile (there is nothing to keep running).</summary>
@@ -41,7 +52,7 @@ public sealed class ScriptHost : IDisposable
 
     ScriptCompiler.Result Compile()
     {
-        var r = ScriptCompiler.Compile(folder, $"{name}.{Generation + 1}", references, defines);
+        var r = build.Full($"{name}.{Generation + 1}");
         Errors = r.Errors;
         Files = r.Files;
         foreach (var w in r.Warnings) Log.Warn(w);
@@ -64,6 +75,7 @@ public sealed class ScriptHost : IDisposable
     public SwapReport Reload(Runtime runtime)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        if (Patch(clock, runtime) is { } patched) return patched.Methods < 0 ? null : patched.Report;
         var r = Compile();
         double compiled = clock.Elapsed.TotalMilliseconds;
         if (!r.Ok)
@@ -76,11 +88,45 @@ public sealed class ScriptHost : IDisposable
         (context, Assembly) = Make(r);
         var report = runtime.HotSwap(old, Assembly);
         Previous = Unload(oldContext);
+        Patches = 0;
         Log.Info(FormattableString.Invariant($"{name}: generation {Generation} — compiled in {compiled:0} ms, swapped in {clock.Elapsed.TotalMilliseconds - compiled:0} ms — {report}"));
         return report;
     }
 
     ScriptCompiler.Result last;
+
+    /// <summary>Edited method bodies patched into the running assembly: null when the edit needs the full build;
+    /// Methods -1 when the edited files don't compile (the running code stays).</summary>
+    (int Methods, SwapReport Report)? Patch(System.Diagnostics.Stopwatch clock, Runtime runtime)
+    {
+        if (Assembly == null) return null;
+        ScriptBuild.Patch p;
+        try { p = build.TryPatch(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { Log.Warn($"{name}: no patch ({e.Message}), compiling everything"); return null; }
+        if (p == null) return null;
+        if (p.Errors.Count > 0)
+        {
+            Errors = p.Errors;
+            Log.Warn($"{name}: compile errors, the running code stays:\n  " + string.Join("\n  ", p.Errors));
+            return (-1, null);
+        }
+        if (p.Delta != null)
+        {
+            try { System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(Assembly, p.Delta.Metadata, p.Delta.IL, p.Delta.Pdb); }
+            catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException)
+            {
+                Log.Warn($"{name}: the patch didn't apply ({e.Message}), compiling everything");
+                return null;
+            }
+        }
+        build.Accept(p);
+        Errors = Array.Empty<string>();
+        if (p.Delta != null) Patches++;
+        if (p.AddedTypes > 0) runtime.Types.RegisterNew(Assembly);   // a new behaviour can be added at once
+        var report = new SwapReport { Patched = p.Methods, AddedMethods = p.AddedMethods, AddedTypes = p.AddedTypes, InPlace = true };
+        Log.Info(FormattableString.Invariant($"{name}: generation {Generation} patched in {clock.Elapsed.TotalMilliseconds:0} ms — {report}"));
+        return (p.Methods, report);
+    }
 
     /// <summary>Unity's domain reload on entering Play: the same compiled code loaded afresh and swapped in, so every
     /// static starts as the code sets it (Bards' offline spawner remembers its player in one). Nothing is compiled.
@@ -91,6 +137,8 @@ public sealed class ScriptHost : IDisposable
         var old = Assembly;
         var oldContext = context;
         (context, Assembly) = Make(last);
+        // the same image again: the patches made since it was built go on in order
+        foreach (var d in build.Deltas) System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(Assembly, d.Metadata, d.IL, d.Pdb);
         var report = runtime.HotSwap(old, Assembly);
         Previous = Unload(oldContext);
         return report;

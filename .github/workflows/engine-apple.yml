@@ -21,6 +21,18 @@ jobs:
         with: { dotnet-version: '10.0.x' }
       - name: The .NET iOS workload (the ios-simulator check builds Meadow for a simulated iPhone)
         run: dotnet workload install ios
+      - name: Cache Jolt for iOS (natives/jolt's xcframework)
+        uses: actions/cache@v4
+        with:
+          path: engine/natives/jolt/out/ios
+          key: jolt-ios-${{ hashFiles('engine/natives/jolt/versions.env', 'engine/natives/jolt/build-ios.sh', 'engine/natives/jolt/fetch-sources.sh') }}
+      - name: Jolt for iOS (build if not cached, then pack into natives/jolt/out/feed for hosts/PlayerIos)
+        working-directory: engine/natives/jolt
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; echo "Xcode: $XCODE"
+          export DEVELOPER_DIR="$XCODE/Contents/Developer" MD_APPLE_SDK_ROOT="$XCODE"
+          if [ ! -d out/ios/joltc.xcframework ]; then brew list ninja >/dev/null 2>&1 || brew install ninja; ./build-ios.sh; fi
+          dotnet pack packages/Kettle.Jolt.Native.iOS -c Release -o out/feed --nologo -v quiet
       - run: dotnet build engine/Kettle.slnx
       - name: Checks (all, slow included)
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow

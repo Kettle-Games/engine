@@ -433,12 +433,22 @@ public sealed partial class ComponentTypes
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "game assemblies are rooted in the player build")]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "game assemblies are rooted in the player build")]
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "game assemblies are rooted in the player build")]
-    public int Register(Assembly assembly)
+    public int Register(Assembly assembly) => Register(assembly, onlyNew: false);
+
+    /// <summary>Registers the behaviour types of <paramref name="assembly"/> not known yet: those a hot reload patch
+    /// added to the running scripts (the known ones keep their registrations).</summary>
+    public int RegisterNew(Assembly assembly) => Register(assembly, onlyNew: true);
+
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "game assemblies are rooted in the player build")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "game assemblies are rooted in the player build")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "game assemblies are rooted in the player build")]
+    int Register(Assembly assembly, bool onlyNew)
     {
         RegisterAssets(assembly);
         int n = 0;
         foreach (var t in assembly.GetTypes())
         {
+            if (onlyNew && byType.ContainsKey(t)) continue;
             if (!typeof(Behaviour).IsAssignableFrom(t) || t.IsAbstract || t == typeof(DataComponent) || t.GetConstructor(Type.EmptyTypes) == null) continue;
             var type = t;
             Add(new ComponentType(t.Name, type, () => (Behaviour)Activator.CreateInstance(type), engine: engineAssemblies.Contains(assembly)));

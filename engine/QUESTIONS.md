@@ -232,9 +232,8 @@ From 19 Dec each lane writes its new notes in its own file in [notes/](notes/REA
 - iOS builds use the newest Xcode on the Mac (`KETTLE_XCODE` picks another), and skip .NET for iOS's own Xcode
   version gate, because CI Macs trail it by a release (the runner has Xcode 26.3; .NET for iOS 27.3 asks for 27.3).
   `KETTLE_XCODE_STRICT=1` restores the gate. A store build should use the Xcode the SDK names.
-- Jolt has no iOS build on NuGet, and NuGet-only rules out building one here. On iOS the player loads colliders and
-  bodies but doesn't simulate them (a "not yet" line in the log). Options: ask JoltPhysicsSharp for an iOS native, or
-  allow a CI-built static library from Jolt's own (MIT) source.
+- ~~Jolt has no iOS build on NuGet~~ Settled 21 Dec: we build joltc ourselves (natives/jolt) and the iOS player
+  references our Kettle.Jolt.Native.iOS; the simulator check now expects physics.
 - A device build needs a signing identity and provisioning profile (Apple developer account, CI secrets). Without
   one, `kettle build --all` on a Mac leaves ios out and says so; the simulator build needs none.
 
