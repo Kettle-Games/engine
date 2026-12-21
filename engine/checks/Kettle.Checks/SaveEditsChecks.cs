@@ -46,6 +46,8 @@ static class SaveEditsChecks
         Ok(k, $"{live.EditVerb(camera)} Camera.Camera.fieldOfView 50");
         Expect.Equal("7", Ok(k, "get Player.Walker.speed"), "the Player's edit is in the scene");
         Expect.Equal("7", Ok(k, "live Player.Walker.speed"), "and the run");
+        Ok(k, "now Player.Walker.speed 8");   // a drag's companion: the run's own value, on an object that saves
+        Expect.Equal(0, live.NowEdits.Count(live.Active, player), "a now on an object that saves its edits isn't offered at Stop");
         string fovBefore = Ok(k, "get Camera.Camera.fieldOfView");
         Expect.Equal("50", Ok(k, "live Camera.Camera.fieldOfView"), "the Camera's edit is in the run");
         Expect.That(fovBefore != "50", "and not in the scene");
