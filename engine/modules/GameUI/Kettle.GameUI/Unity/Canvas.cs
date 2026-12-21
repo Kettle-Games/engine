@@ -49,6 +49,7 @@ public sealed partial class Canvas : Behaviour
     public delegate void WillRenderCanvases();
     /// <summary>Raised each frame just before the canvases are laid out and drawn (after every LateUpdate).</summary>
     public static event WillRenderCanvases willRenderCanvases;
+    static Canvas() => ScriptHandlers.Owner(a => willRenderCanvases = ScriptHandlers.Without(willRenderCanvases, a));
     internal static void RaiseWillRender() => willRenderCanvases?.Invoke();
 }
 

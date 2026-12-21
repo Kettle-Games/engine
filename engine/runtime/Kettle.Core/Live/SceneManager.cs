@@ -29,6 +29,13 @@ public static class SceneManager
     public static event Action<LiveScene> sceneUnloaded;
     public static event Action<LiveScene, LiveScene> activeSceneChanged;
 
+    static SceneManager() => ScriptHandlers.Owner(a =>
+    {
+        sceneLoaded = ScriptHandlers.Without(sceneLoaded, a);
+        sceneUnloaded = ScriptHandlers.Without(sceneUnloaded, a);
+        activeSceneChanged = ScriptHandlers.Without(activeSceneChanged, a);
+    });
+
     /// <summary>The active scene; before any scene has loaded, the persistent one (so objects made by a
     /// BeforeSceneLoad method have somewhere to be).</summary>
     public static LiveScene GetActiveScene() => Runtime.Current is { } r ? r.ActiveScene ?? r.PersistentScene : null;

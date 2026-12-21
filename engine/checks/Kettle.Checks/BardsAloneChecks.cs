@@ -29,7 +29,7 @@ static class BardsAloneChecks
 
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        Kettle.Physics.PhysicsModule.Register(r, simulate: Kettle.Physics.PhysicsModule.Available, projectRoot: root);
+        using var physics = Kettle.Physics.PhysicsModule.Register(r, simulate: Kettle.Physics.PhysicsModule.Available, projectRoot: root);
         Kettle.Net.NetModule.Register(r);
         Kettle.Animation.AnimationModule.Register(r);
         Kettle.Terrain.TerrainModule.Register(r, root);
@@ -37,6 +37,7 @@ static class BardsAloneChecks
         var ui = Kettle.GameUI.GameUiModule.Register(r, GameUiChecks.Text);
         ui.Width = 1280; ui.Height = 720;
         using var audio = Kettle.Audio.AudioModule.Register(r, root, offline: true);
+        using var done = r;   // let go first (scenes unloaded, not Current), then audio and physics
         string streaming = Application.streamingAssetsPath;
         Application.streamingAssetsPath = Path.Combine(root, "StreamingAssets");
         try

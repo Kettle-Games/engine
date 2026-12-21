@@ -43,7 +43,7 @@ static class Player
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
             RenderModule.Register(runtime.Types);
             bool physics = Kettle.Physics.PhysicsModule.Available;
-            Kettle.Physics.PhysicsModule.Register(runtime, simulate: physics, projectRoot: project.Root);
+            using var physicsSystem = Kettle.Physics.PhysicsModule.Register(runtime, simulate: physics, projectRoot: project.Root);
             if (!physics) Log.Warn("not yet: physics on " + PlatformInfo.Target + " (no Jolt library for it); bodies stay where they are");
             var net = Kettle.Net.NetModule.Register(runtime);
             Kettle.Animation.AnimationModule.Register(runtime);
@@ -335,6 +335,9 @@ static class Player
             net.Shutdown();
             PlayerPrefs.Save();   // as Unity does on a clean quit
             if (ArgValue(args, "--record-input") is { } rec && recording != null && !recording.Playing) { recording.Stop(); recording.Save(rec); Log.Info($"input → {rec} ({recording.Frames} frames)"); }
+            // the leak report (L21): what's still alive once everything is let go
+            physicsSystem.Dispose();
+            if (Leaks.Report() is { } leaked) Log.Error("leak report: " + leaked);
             return 0;
         }
         catch (Exception e) when (e is IOException or FormatException or InvalidOperationException or UnauthorizedAccessException)
