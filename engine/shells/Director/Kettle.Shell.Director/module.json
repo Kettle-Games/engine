@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Director",
+  "layer": "shell",
+  "assembly": "Kettle.Shell.Director",
+  "depends": ["Core", "Kernel", "Render", "UI", "Shell"],
+  "checks": ["shell-director", "shell-contract"],
+  "budget": {"assemblyKB": 24}
+}

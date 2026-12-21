@@ -190,7 +190,7 @@ static partial class EditorChecks
         using var rig = new Rig("scene-camera");
         var k = rig.K;
         var c = CanvasAt(1, out _);
-        foreach (var shell in new IShell[] { new StudioShell(k), new LevelShell(k), new Kettle.Shells.Template.TemplateShell(k) })
+        foreach (var shell in new IShell[] { new StudioShell(k), new LevelShell(k), new Kettle.Shells.Template.TemplateShell(k), new Kettle.Shells.Director.DirectorShell(k) })
         {
             string n = shell.Name;
             var d = new Driver(shell, c);
@@ -793,7 +793,7 @@ static partial class EditorChecks
     internal static List<string> ShellBudget(Kernel.Kernel k, UiCanvas c, ObjectId prop, double budgetMs)
     {
         var report = new List<string>();
-        foreach (var shell in new IShell[] { new LevelShell(k), new StudioShell(k), new Kettle.Shells.Template.TemplateShell(k) })
+        foreach (var shell in new IShell[] { new LevelShell(k), new StudioShell(k), new Kettle.Shells.Template.TemplateShell(k), new Kettle.Shells.Director.DirectorShell(k) })
         foreach (var mode in new[] { PanelMode.All, PanelMode.Focus })
         {
             shell.Panels = mode;
