@@ -27,6 +27,11 @@ static partial class EditorChecks
     {
         string dir = Paths.Scratch("bards-pass");
         KernelChecks.CopyMeadow(dir);
+        // the project names its prop field (kettle.project.json "scatter"): the Studio picks that component's items
+        string projectFile = Path.Combine(dir, "kettle.project.json");
+        var projectJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(projectFile))!;
+        projectJson["scatter"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type": "ScatterProbe"}""");
+        File.WriteAllText(projectFile, projectJson.ToJsonString());
         File.WriteAllText(Path.Combine(dir, "scenes", "far.scene.json"), """
             {"kettle": "scene", "version": 2, "name": "Far", "objects": [
               {"$id": "4661720000000001", "name": "Overworld Terrain", "components": [{"$type": "Transform", "$id": "4661720000000011", "localPosition": [-1200, 0, -1200]}, {"$type": "Terrain", "$id": "4661720000000012"}]},
@@ -117,8 +122,9 @@ static partial class EditorChecks
         Expect.That(studio.LargeAddress == null && studio.PinBottom && studio.LibraryAsset == "prefabs/Day Cycle.asset", "Esc goes back to the asset's pane");
 
         // ---- a scattered item (a tree of a ScatterField: an item of its list, not an object) picked and moved alone ----
-        k.Run("set World/Oak.Shape.kinds [{\"name\": \"pine\", \"colliders\": [{\"m_Center\": [0, 1, 0], \"m_Extent\": [0.5, 1, 0.5]}]}]", Who.Script);
-        k.Run("set World/Oak.Shape.instances [{\"kind\": 0, \"position\": [0, 0, 30], \"rotation\": [0, 0, 0, 1], \"scale\": 1}, {\"kind\": 0, \"position\": [40, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": 2}]", Who.Script);
+        Expect.That(k.Run("add World/Oak ScatterProbe", Who.Script).Ok, "a field of trees added");
+        k.Run("set World/Oak.ScatterProbe.kinds [{\"name\": \"pine\"}]", Who.Script);   // no look yet: a 1 × 2 × 1 m box
+        k.Run("set World/Oak.ScatterProbe.instances [{\"kind\": 0, \"position\": [0, 0, 30], \"rotation\": [0, 0, 0, 1], \"scale\": 1}, {\"kind\": 0, \"position\": [40, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": 2}]", Who.Script);
         k.Run("select none", Who.Script);
         studio.PinBottom = false;   // the library closed: the view in front
         var oak = k.Scene.FindPath("World/Oak");
@@ -137,13 +143,13 @@ static partial class EditorChecks
         for (int i = 1; i <= 10; i++) studio.Frame(rest with { Pointer = handle + new Vector2(8 * i, 0), Held = true }, c, null);
         studio.Frame(rest with { Pointer = handle + new Vector2(80, 0), Released = true }, c, null);
         Run(3);
-        string items = k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "");
+        string items = k.Run("get World/Oak.ScatterProbe.instances", Who.Check).Text.Replace(" ", "");
         Expect.That(items.StartsWith("[{\"kind\":0,\"position\":[0,0,30],") && !items.Contains("\"position\":[40,0,0]"), "the drag moved item 1 and only it: " + items);
         var last = k.History.Timeline[^1].Label;
         Expect.That(last.Contains("instances[1].position"), "one set of the item, not of the list: " + last);
         Expect.That(studio.Toasts.Latest?.StartsWith("Oak · Instances: row 1 · Position 40, 0, 0 →", StringComparison.Ordinal) == true, "the toast: " + studio.Toasts.Latest);
         k.Run("undo", Who.Mouse); Run(3);
-        Expect.That(k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "").Contains("\"position\":[40,0,0]"), "undo puts the tree back");
+        Expect.That(k.Run("get World/Oak.ScatterProbe.instances", Who.Check).Text.Replace(" ", "").Contains("\"position\":[40,0,0]"), "undo puts the tree back");
         Expect.Equal("pine 1 in Oak", studio.PickedItemLabel, "and it stays picked");
 
         // ---- the picked tree in the inspector: "pine 1 in Oak", its kind, place, turn and size, typed in ----
@@ -151,18 +157,17 @@ static partial class EditorChecks
             "the inspector shows the picked tree, not its field's object");
         Click("item rotation y");
         Type("90");
-        string turned = k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "");
+        string turned = k.Run("get World/Oak.ScatterProbe.instances", Who.Check).Text.Replace(" ", "");
         Expect.That(turned.Contains("\"rotation\":[0,0.707107,0,0.707107]"), "a turn typed in degrees is saved as the tree's quaternion: " + turned);
         Click("item scale");
         Type("3");
-        Expect.That(k.Run("get World/Oak.Shape.instances", Who.Check).Text.Replace(" ", "").Contains("\"scale\":3}"), "its size typed in");
+        Expect.That(k.Run("get World/Oak.ScatterProbe.instances", Who.Check).Text.Replace(" ", "").Contains("\"scale\":3}"), "its size typed in");
         Click("item back");
         Run(3);
         Expect.Equal(null, studio.PickedItemLabel, "Show Oak lets the tree go");
         Expect.That(!Shown("item position x"), "and the inspector goes back to the field's object");
 
         // ---- a tree picked by its look (trunk and crown: its mesh's bounds in the running game), not its collider ----
-        Expect.That(k.Run("add World/Oak ScatterProbe", Who.Script).Ok, "a field of trees added");
         var setKinds = k.Run("set World/Oak.ScatterProbe.kinds [{\"name\": \"oak\"}]", Who.Script);
         Expect.That(setKinds.Ok, "its kinds: " + setKinds.Text);
         k.Run("set World/Oak.ScatterProbe.instances [{\"kind\": 0, \"position\": [-40, 0, 0], \"rotation\": [0, 0, 0, 1], \"scale\": 1}]", Who.Script);

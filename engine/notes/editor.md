@@ -5,6 +5,34 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 31 (Kettle is general: the Bards-only parts of the editor's code move to ports/bards):**
+- `kettle bards` is now `kettle try <unity folder> [--name <n>] [--port <dir>] [--out …] [--play | --studio |
+  --build-only | --share | --join <link>] [--reuse]`, for any Unity project (hosts/Editor/TryUnity.cs).
+  - It needs the folder given; nothing about where Bards lives is in the engine any more.
+  - `--name` defaults to the folder's name and gives the default output folder (local app data, Kettle/<name>).
+  - `--port` is passed to convert-unity. A port's port.json `name` and `source` (engine's) are used when no name
+    or folder is given, so `kettle try --port ports/bards` alone works.
+  - A folder made by the old `kettle bards` (its `.kettle-bards` marker) is still recognised as one it may empty.
+- Bards' defaults live only in ports/bards/:
+  - try-bards.sh and try-bards.ps1: they find Bards (the folder given, else KETTLE_BARDS, C:\Projects\bards, or a
+    bards folder beside the repository) and call `kettle try` with `--name Bards` and `--port ports/bards`
+    (engine's port folder);
+  - TryBards.md and TrySession.md (moved from docs/);
+  - checks/TryBardsScriptChecks.cs (`try-bards-script`). The checks project compiles `ports/*/checks/**`.
+- The general check is `try-unity` (was `try-bards`), plus a missing port and a missing `--name` value.
+- `KETTLE_BARDS_COMMAND` is split in two: `KETTLE_JOIN_COMMAND` (what `kettle share` prints for the joiner) and
+  `KETTLE_TRY_COMMAND` (the "next time" line). The port's scripts set both.
+- The Studio's scattered items follow `k.Project.Scatter` (kettle.project.json "scatter", from the port's
+  port.json): the type and the instances, kinds, name, kind, position, rotation and scale fields. Without it, no items
+  are picked and the brush has no props. Nothing is matched by shape any more.
+- Hierarchy icons: built in only for Kettle's and Unity's types. A game's types get theirs from `k.Project.Icons`
+  ("icons": {"MusicZone": "music"}), using the editor's icon names. I've asked engine to add Bards' to port.json.
+- Audio capture: a Session keeps the game's sound only for a headless script with a `wav` line, or for
+  `kettle render`. Before, every deterministic Studio session grew a capture buffer for as long as it ran: the
+  11–17 KB a frame of Single[] engine traced to AudioSystem.Grow.
+- Running inspector: fields that read as their own type (float, int, bool, vectors, quaternion, colour) go through
+  FieldBinding.TryRead. An unchanged one makes no Value. The running horse dropped from 297 to 95 B a frame.
+
 **Round 30 (performance pass on the converted Bards Overworld, 1600×900, Focus panels):**
 - Measured with the script's new `measure N LABEL` (the editor's UI frame timed and its bytes counted apart from
   the game's tick; frames that allocated are listed with their bytes). Pinned by the slow check

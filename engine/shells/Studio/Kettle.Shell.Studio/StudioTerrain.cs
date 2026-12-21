@@ -317,10 +317,11 @@ public sealed partial class StudioShell
         if (k.ActiveScene == null) return;
         foreach (var o in k.Scene.Objects)
         {
-            foreach (var comp in o.Components)
-                if (comp.Get("kinds") is { Kind: ValueKind.Array } kinds)
-                    foreach (var kind in kinds.Items)
-                        if (kind.Get("name") is { Kind: ValueKind.String } name && !props.Contains(name.AsString)) { props.Add(name.AsString); propIds.Add("brush prop " + name.AsString); }
+            if (k.Project?.Scatter is { } sc)
+                foreach (var comp in o.Components)
+                    if (comp.Type == sc.Type && comp.Get(sc.Kinds) is { Kind: ValueKind.Array } kinds)
+                        foreach (var kind in kinds.Items)
+                            if (kind.Get(sc.KindName) is { Kind: ValueKind.String } name && !props.Contains(name.AsString)) { props.Add(name.AsString); propIds.Add("brush prop " + name.AsString); }
             if (brushOn != null || o.GetComponent("Terrain") == null) continue;
             try { brushOn = k.Terrain.Find("#" + o.Id); } catch (CommandError) { }
         }

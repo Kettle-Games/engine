@@ -309,13 +309,18 @@ public sealed partial class StudioShell
         y += 8;
         c.Text(r.X + 10, y, "FOLDERS", Theme.Dim, TextSize.Small);
         y += 20;
+        // the project's folders under the categories: they scroll when there are more than fit
+        var area = new Rect(r.X, y, r.W, Math.Max(0, r.Bottom - y));
+        float top = ui.BeginScroll(area, "library folders");
+        float fy = top;
         foreach (var (name, id, n) in libFolders)
         {
-            if (y + rowH > r.Bottom) break;
-            var row = new Rect(r.X, y, r.W, rowH - 2);
-            if (LibRow(row, Icon.Folder, name, null, id, LibraryCategory < 0 && LibraryFolder == name)) { LibraryCategory = -1; LibraryFolder = name; }
-            y += rowH;
+            var row = new Rect(r.X, fy, r.W, rowH - 2);
+            if (row.Bottom > area.Y && row.Y < area.Bottom
+                && LibRow(row, Icon.Folder, name, null, id, LibraryCategory < 0 && LibraryFolder == name)) { LibraryCategory = -1; LibraryFolder = name; }
+            fy += rowH;
         }
+        ui.EndScroll(area, "library folders", libFolders.Count * rowH);
     }
 
     bool LibRow(Rect row, Icon icon, string label, string count, string id, bool chosen)

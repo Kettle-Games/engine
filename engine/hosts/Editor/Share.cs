@@ -93,7 +93,7 @@ static class ShareVerb
         string link = Kettle.Kernel.SessionInvites.Link(address, othersToken);
         Console.WriteLine($"sharing {ProjectName(project)} on {address} (TLS; port {actualPort} TCP). Others join with:");
         Console.WriteLine($"  {link}");
-        string command = Environment.GetEnvironmentVariable("KETTLE_BARDS_COMMAND") is { Length: > 0 } c ? c : null;
+        string command = Environment.GetEnvironmentVariable("KETTLE_JOIN_COMMAND") is { Length: > 0 } c ? c : null;
         if (command != null)
             Console.WriteLine($"  on their machine: {command} {(command.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) ? "-Join" : "--join")} {link}");
         else Console.WriteLine($"  on their machine: kettle join {link} --project <their copy of the project>");

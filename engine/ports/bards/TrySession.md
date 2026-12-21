@@ -11,7 +11,7 @@ Both start from [TryBards.md](TryBards.md), so set up the first machine that way
 ## What each machine needs
 
 - **Everything in [TryBards.md](TryBards.md)**: the .NET 10 SDK, this repository and Bards. A Steam Deck or a Linux
-  machine runs `./engine/try-bards.sh` with the same options as below, spelt with two dashes (`--share`,
+  machine runs `./engine/ports/bards/try-bards.sh` with the same options as below, spelt with two dashes (`--share`,
   `--join`).
 - **The same commits on both.** Use the same engine commit (`git pull` on both) and the same Bards commit.
   - Each machine converts Bards for itself. Matching commits give byte-identical copies, so a joiner starts at once.
@@ -22,7 +22,7 @@ Both start from [TryBards.md](TryBards.md), so set up the first machine that way
 
 ## Play together (the game)
 
-1. On both machines: `.\engine\try-bards.ps1 -Play`. You can also build once with `-BuildOnly` and then run
+1. On both machines: `.\engine\ports\bards\try-bards.ps1 -Play`. You can also build once with `-BuildOnly` and then run
    `Bards.exe` from `%LOCALAPPDATA%\Kettle\bards\project\build\windows`.
 2. On the host: press **Host Game**. It shows the room code, six letters such as `4F2 K9A`; the Esc menu's Game page
    shows it again later.
@@ -50,7 +50,7 @@ characters, which is too short for a public address. Forwarding the port doesn't
 
   ```powershell
   $env:KETTLE_ROOM_ADDRESS = "10.147.17.5"
-  .\engine\try-bards.ps1 -Play -Reuse
+  .\engine\ports\bards\try-bards.ps1 -Play -Reuse
   ```
 
   Tailscale's 100.x addresses don't fit the six-letter field.
@@ -63,7 +63,7 @@ characters, which is too short for a public address. Forwarding the port doesn't
 On both machines:
 1. Start Steam and sign in. Each account needs Bards (app 5582170) in its Steam library, because Steam only starts a
    game for an account that has it. A second account can get it with a key from Steamworks.
-2. Build the game: `.\engine\try-bards.ps1 -BuildOnly`.
+2. Build the game: `.\engine\ports\bards\try-bards.ps1 -BuildOnly`.
    - The build puts Steam's library (`steam_api64.dll`) beside `Bards.exe`. It comes from the Steamworks.NET package
      Unity fetched into Bards' `Library\PackageCache`, so open Bards in Unity once first.
 3. Start the game with Steam:
@@ -81,7 +81,7 @@ Then use Host Game and Join Game as above.
 - **If Steam can't start,** the game plays on with LAN codes. Its log (`%LOCALAPPDATA%\Bards\player.log`) says why,
   for example `net: no Steam (Steam isn't running, …): rooms are LAN codes`. When Steam is on, the log says
   `net: rooms go through Steam as <your name>`.
-- **What isn't known yet:** Bards' Steamworks.NET is newer than the binding Kettle uses ([Steam.md](Steam.md)). If
+- **What isn't known yet:** Bards' Steamworks.NET is newer than the binding Kettle uses ([Steam.md](../../docs/Steam.md)). If
   the game says the library "is a different version", that's the place to look.
 
 ## Edit together (the Studio editor)
@@ -89,7 +89,7 @@ Then use Host Game and Join Game as above.
 ### On the machine that shares
 
 ```powershell
-.\engine\try-bards.ps1 -Share
+.\engine\ports\bards\try-bards.ps1 -Share
 ```
 
 Add `-Reuse` to keep the converted project, and the edits in it, from last time.
@@ -105,7 +105,7 @@ The command:
    ```
    sharing Bards on 192.168.1.20:7777 (TLS; port 7777 TCP). Others join with:
      kettle://join/192.168.1.20:7777/Xq3…
-     on their machine: .\engine\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/Xq3…
+     on their machine: .\engine\ports\bards\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/Xq3…
    ```
 
 **The firewall prompt** comes up here the first time: "Windows Defender Firewall has blocked some features of kettle"
@@ -115,7 +115,7 @@ described for the game above.
 ### On the other machine
 
 ```powershell
-.\engine\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/Xq3…
+.\engine\ports\bards\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/Xq3…
 ```
 
 This converts Bards on this machine (`-Reuse` skips that) and opens the Studio editor in the session.
