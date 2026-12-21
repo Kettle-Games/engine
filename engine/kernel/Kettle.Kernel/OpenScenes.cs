@@ -24,6 +24,11 @@ public sealed partial class CommandText
         if (s.Peek() == "additive") { s.Word(); additive = true; }
         s.End();
         bool was = k.Workspace.Scenes.ContainsKey(path);
+        if (!was && k.Workspace.Root != null && !System.IO.File.Exists(k.Workspace.Abs(path)))
+        {
+            var scenes = k.Workspace.Files.All.Select(e => e.Path).Where(p => p.EndsWith(".scene.json", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
+            throw new CommandError($"no scene {path}{Nearest(path, scenes)}; the project's scenes: {(scenes.Count == 0 ? "none" : string.Join(", ", scenes))}");
+        }
         if (!additive && !was && k.Workspace.Root == null)
             foreach (var other in k.Workspace.OpenScenes)
                 if (k.Workspace.Scenes[other].Dirty) throw new CommandError($"{other} has changes and this workspace has no folder to keep them in: open {path} additive");

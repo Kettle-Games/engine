@@ -4,7 +4,7 @@
   "name": "Editor",
   "layer": "host-editor",
   "assembly": "kettle",
-  "depends": ["Core", "Render", "RenderImport", "UnityImport", "Physics", "Audio", "Input", "Net", "Animation", "Terrain", "GameUI", "XR", "UI", "Capture", "Kernel", "Mcp", "Pipeline", "Shell", "Level", "Studio", "Template"],
+  "depends": ["Core", "Render", "RenderImport", "UnityImport", "Physics", "Audio", "Input", "Net", "Animation", "Terrain", "GameUI", "XR", "UI", "Capture", "Kernel", "Mcp", "Pipeline", "Shell", "Level", "Studio", "Template", "Director"],
   "checks": ["build-two-targets", "meadow", "level-shell", "editor-reload", "changes-git", "capture-replay", "live-sessions-tcp", "editor-assets", "editor-converted-project"],
   "budget": {"assemblyKB": 256}
 }

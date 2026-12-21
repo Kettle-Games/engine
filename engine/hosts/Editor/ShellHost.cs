@@ -14,7 +14,7 @@ sealed class ShellHost : IDisposable
     UiCanvas canvas;
     readonly List<string> sentBefore = new();
     public IShell Current { get; private set; }
-    public static readonly string[] Names = { "level", "studio", "template", "none" };
+    public static readonly string[] Names = { "level", "studio", "template", "director", "none" };
     /// <summary>The UI scale in force (pixels per point).</summary>
     public float Scale { get; private set; } = 1;
     public UiCanvas Canvas => canvas;
@@ -159,6 +159,7 @@ sealed class ShellHost : IDisposable
             "level" => new LevelShell(s.Kernel),
             "studio" => new StudioShell(s.Kernel),
             "template" => new Kettle.Shells.Template.TemplateShell(s.Kernel),
+            "director" => new Kettle.Shells.Director.DirectorShell(s.Kernel),
             "none" => null,
             _ => throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
         };

@@ -311,7 +311,7 @@ public sealed partial class StudioShell
     /// in the editor's view only): the field itself changes once, on release. Nothing is made per frame.</summary>
     void ItemGhost(in ShellInput input, SceneRenderer renderer)
     {
-        if (item == null || dragAxis < 0 || !ItemOf(dragging) || Runtime.Current == null) return;
+        if (item == null || dragAxis < 0 || !ItemOf(dragging) || k.Live == null) return;   // the game draws it (its runtime is current)
         if (LooksOf(item.Obj, item.Comp) is not { } ls || item.KindIndex >= ls.Length || ls[item.KindIndex] is not { Mesh: { } mesh } look) return;
         var (p, q, sc) = Dragged(input);
         var m = ItemMatrix(p, q, sc);

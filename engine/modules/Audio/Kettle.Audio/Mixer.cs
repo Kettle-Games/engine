@@ -35,6 +35,17 @@ internal sealed class Voice
     public double Pos;
     public long StartSample = -1;
     public float gLL, gLR, gRL, gRR;  // last pan/gain matrix (ramped towards the next)
+    // what it sounded last block, so a stop, pause or restart can fade it out (a tail) instead of cutting it
+    public bool Audible;
+    public AudioClip LastClip;
+    public double LastStep;
+    public bool LastLoop;
+    public int FadeIn;                // frames of fade-in left (resumed mid-clip)
+    public AudioClip TailClip;
+    public double TailPos, TailStep;
+    public bool TailLoop;
+    public int TailLeft;              // frames of the tail left to render
+    public float TailLL, TailLR, TailRL, TailRR;
     public volatile bool FilterFailed;
     public bool FilterReported;
     public string FilterError;
@@ -60,6 +71,9 @@ internal sealed class Mixer
     public const int MaxBlock = 1024;
     public const int Channels = 2;
     public readonly int SampleRate;
+    /// <summary>A sound that stops, pauses or restarts fades out over this many frames (4 ms), and one resumed
+    /// mid-clip fades in over as many, so neither clicks.</summary>
+    public readonly int FadeFrames;
 
     readonly object sync = new();
     public readonly Voice[] Voices = new Voice[MaxVoices];
@@ -79,6 +93,7 @@ internal sealed class Mixer
     public Mixer(int sampleRate)
     {
         SampleRate = sampleRate;
+        FadeFrames = Math.Max(1, sampleRate / 250);
         for (int i = 0; i < MaxVoices; i++) Voices[i] = new Voice { Index = i, C = VoiceControl.Default };
     }
 
@@ -150,7 +165,13 @@ internal sealed class Mixer
         {
             ref var c = ref working[i];
             var v = Voices[i];
-            if (!c.Active) { v.Playing = false; continue; }
+            // what it was sounding stops being heard this block: fade that out rather than cut it
+            bool goesOn = c.Active && c.PlaySerial == v.AppliedPlay && c.WantPlaying && !c.Paused && c.Clip == v.LastClip;
+            if (v.Audible && !goesOn) StartTail(v);
+            if (v.TailLeft > 0) RenderTail(v, mx, B);
+            bool wasAudible = v.Audible;
+            v.Audible = false;
+            if (!c.Active) { v.Playing = false; v.LastClip = null; continue; }
             if (c.PlaySerial != v.AppliedPlay)
             {
                 v.AppliedPlay = c.PlaySerial;
@@ -171,11 +192,17 @@ internal sealed class Mixer
             var vb = scratch;
             Array.Clear(vb, 0, B * 2);
             bool generator = c.Filter != null && !v.FilterFailed;
-            bool ended = c.Clip?.data == null || c.Clip.samples == 0 ? !generator : RenderClip(v, ref c, vb, offset, B, rate);
+            bool clip = c.Clip?.data != null && c.Clip.samples > 0;
+            if (clip && !wasAudible && v.Pos > 0) v.FadeIn = FadeFrames;   // resumed mid-clip
+            bool ended = !clip ? !generator : RenderClip(v, ref c, vb, offset, B, rate);
+            if (v.FadeIn > 0) FadeInto(v, vb, offset, B);
             if (generator) RunFilter(v, c.Filter, vb, B);
             Spatialise(v, ref c, ref L, vb, mx, B);
             v.SetPos(v.Pos);
             if (ended) { v.Playing = false; v.SetFinished(c.PlaySerial); }
+            v.Audible = clip && !ended && !generator;   // a generator's sound can't be carried on: it stops as it did
+            v.LastClip = c.Clip; v.LastLoop = c.Loop;
+            if (clip) v.LastStep = c.Clip.frequency / (double)rate * Math.Max(0f, c.Pitch);
         }
 
         float g0 = lastMasterVolume, g1 = L.Volume, dg = B > 0 ? (g1 - g0) / B : 0;
@@ -185,6 +212,65 @@ internal sealed class Mixer
 
         Volatile.Write(ref samplesMixed, blockStart + B);
         return mx;
+    }
+
+    /// <summary>Keeps where the voice was in its clip, and its last gains, to fade out over the next blocks.</summary>
+    void StartTail(Voice v)
+    {
+        v.TailClip = v.LastClip; v.TailPos = v.Pos; v.TailStep = v.LastStep; v.TailLoop = v.LastLoop;
+        v.TailLL = v.gLL; v.TailLR = v.gLR; v.TailRL = v.gRL; v.TailRR = v.gRR;
+        v.TailLeft = FadeFrames;
+        v.Audible = false;
+    }
+
+    /// <summary>The tail: the clip carried on from where it was, its gain falling linearly to nothing.</summary>
+    void RenderTail(Voice v, float[] mx, int B)
+    {
+        var clip = v.TailClip;
+        var data = clip?.data;
+        if (data == null) { v.TailLeft = 0; return; }
+        int frames = clip.samples, ch = clip.channels, n = Math.Min(B, v.TailLeft);
+        double pos = v.TailPos;
+        float inv = 1f / FadeFrames;
+        for (int f = 0, j = 0; f < n; f++, j += 2)
+        {
+            if (pos >= frames)
+            {
+                if (!v.TailLoop) { v.TailLeft = 0; break; }
+                pos -= frames * Math.Floor(pos / frames);
+            }
+            int i0 = (int)pos;
+            float fr = (float)(pos - i0);
+            int i1 = i0 + 1;
+            if (i1 >= frames) i1 = v.TailLoop ? 0 : i0;
+            float l, r;
+            if (ch == 1) { float a = data[i0]; l = r = a + (data[i1] - a) * fr; }
+            else
+            {
+                int p0 = i0 * 2, p1 = i1 * 2;
+                l = data[p0] + (data[p1] - data[p0]) * fr;
+                r = data[p0 + 1] + (data[p1 + 1] - data[p0 + 1]) * fr;
+            }
+            float g = (v.TailLeft - f - 1) * inv;
+            mx[j] += (l * v.TailLL + r * v.TailLR) * g;
+            mx[j + 1] += (l * v.TailRL + r * v.TailRR) * g;
+            pos += v.TailStep;
+        }
+        v.TailPos = pos;
+        v.TailLeft = Math.Max(0, v.TailLeft - n);
+        if (v.TailLeft == 0) v.TailClip = null;
+    }
+
+    /// <summary>Raises the voice's first frames from silence (a clip resumed where it was paused).</summary>
+    void FadeInto(Voice v, float[] vb, int offset, int B)
+    {
+        float inv = 1f / FadeFrames;
+        int done = FadeFrames - v.FadeIn;
+        for (int f = offset, j = offset * 2; f < B && v.FadeIn > 0; f++, j += 2, done++, v.FadeIn--)
+        {
+            float g = (done + 1) * inv;
+            vb[j] *= g; vb[j + 1] *= g;
+        }
     }
 
     readonly float[][] filterBuffers = new float[MaxBlock + 1][];

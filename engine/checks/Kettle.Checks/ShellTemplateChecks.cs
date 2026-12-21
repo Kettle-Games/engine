@@ -5,7 +5,7 @@ using Kettle.Shells.Template;
 
 namespace Kettle.Checks;
 
-/// <summary>shells/Template, the shell an agent copies (docs/Shells.md): its buttons are command lines, a click in the
+/// <summary>shells/Template, the shell an agent copies (docs/Shells.md): its buttons are command lines (Play, Undo, Redo, Checkpoint: no Save), a click in the
 /// view selects, the feed shows changes whoever made them, and a frame at rest allocates nothing. (It also runs in
 /// scene-camera and editor-big-scene beside Level and Studio, and shell-contract reads it.)</summary>
 static partial class EditorChecks
@@ -21,7 +21,7 @@ static partial class EditorChecks
         var rest = new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f };
         void Run(int n) { for (int i = 0; i < n; i++) d.Frame(rest); }
         Run(5);
-        foreach (var label in new[] { k.Live?.Running == true ? "Stop" : "Play", "Undo", "Redo", "Save" })
+        foreach (var label in new[] { k.Live?.Running == true ? "Stop" : "Play", "Undo", "Redo", "Checkpoint" })
             Expect.That(shell.Find(label) != null, $"the pill has {label}");
         try
         {
@@ -60,6 +60,13 @@ static partial class EditorChecks
         d.Click(shell.Find("Undo")!.Value.Center);
         Run(2);
         Expect.That(shell.Commands.Sent[^1] == "undo" && Placement.LocalPosition(oak) != new Vector3(4, 0, 2), "Undo takes the move back");
+
+        // Checkpoint names this point in the history (there's no Save: edits are kept as they're made)
+        int points = k.History.Checkpoints.Count;
+        d.Click(shell.Find("Checkpoint")!.Value.Center);
+        Run(2);
+        Expect.That(k.History.Checkpoints.Count == points + 1 && shell.Commands.Sent[^1] == $"checkpoint \"Checkpoint {points + 1}\"",
+                    "Checkpoint names a point to come back to: " + shell.Commands.Sent[^1]);
 
         // at rest it allocates nothing
         Run(30);

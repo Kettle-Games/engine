@@ -3,9 +3,6 @@
 # so this list only shrinks. A new shell (copied from shells/Template) has no lines here.
 # Each line: the shell assembly, then a type (every member of it) or Type::Member.
 
-# -- Paused: the run pill shows it; LiveBridge has Running and RunSeconds but no Paused yet ------------------------
-Kettle.Shell.Level.dll   Kettle.Runtime
-
 # -- the shells' toolkit (shells/Common) ----------------------------------------------------------------------------
 # The library's pictures (Thumbnails): a private stage of its own (a runtime, a scene renderer, models, lights) draws
 # each asset into a PNG cached in the user's folder. To do: a pictures service under the kernel that shells ask.
@@ -39,7 +36,6 @@ Kettle.Shell.dll   System.IO.Directory::CreateDirectory
 # The Now view: while the game runs, the hierarchy, inspector and console show the running game's own objects and
 # values every frame (spawned objects, live fields, cameras to look through). The kernel's live reads are command
 # text (`now …`), too slow and allocating per frame. To do: a typed, read-only live query on LiveBridge.
-Kettle.Shell.Studio.dll   Kettle.Runtime
 Kettle.Shell.Studio.dll   Kettle.LiveScene
 Kettle.Shell.Studio.dll   Kettle.Entity
 Kettle.Shell.Studio.dll   Kettle.Object

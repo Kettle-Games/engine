@@ -16,8 +16,8 @@ frame it gets the input (`ShellInput`), a canvas to draw on (`UiCanvas`) and the
 
 | | What | How |
 |---|---|---|
-| 1 | **Commands** — every change | `Commands.Send("set World/Oak.Transform.localPosition [4, 0, 2]")` (a `CommandSender`). The command language is the one agents and scripts use: `create`, `set`, `delete`, `select`, `undo`, `save`, `play`, `stop`, `now …` ([Agents.md](../engine/docs/Agents.md)). A refusal comes back as `LastAnswer` and the `Refused` event. |
-| 2 | **Queries** — reading the project | `k.Scene` (the open scene's objects as saved: `SceneData`, `ObjectData`, `ComponentData`, read-only), `k.Workspace` (files, open scenes), `k.Project` (the project's settings), `k.History` (the timeline, checkpoints), `k.Changes` (source control), `k.Live` (running or not, run time, Save play mode edits), and any query line through `k.Run` (`get`, `find`, `uses` …). |
+| 1 | **Commands** — every change | `Commands.Send("set World/Oak.Transform.localPosition [4, 0, 2]")` (a `CommandSender`). The command language is the one agents and scripts use: `create`, `set`, `delete`, `select`, `undo`, `checkpoint`, `play`, `stop`, `now …` ([Agents.md](../engine/docs/Agents.md)). A refusal comes back as `LastAnswer` and the `Refused` event. There is no Save step: a change is kept as it's made (goal 6), and `checkpoint "name"` marks a point to come back to; don't give a shell a Save button. |
+| 2 | **Queries** — reading the project | `k.Scene` (the open scene's objects as saved: `SceneData`, `ObjectData`, `ComponentData`, read-only), `k.Workspace` (files, open scenes), `k.Project` (the project's settings), `k.History` (the timeline, checkpoints), `k.Changes` (source control), `k.Live` (running, paused, the game's frame, run time, Save play mode edits), and any query line through `k.Run` (`get`, `find`, `uses` …). |
 | 3 | **Selection** | `k.Selection` to read; `select …` / `select none` to change it (a command, so others see it). |
 | 4 | **The feed** | `k.Feed.Changed` (and `Folded`): every change, whoever made it (the mouse, a script, an agent, a file on disk, a peer). `Toasts.Describe(k, entry)` says it in a line. |
 | 5 | **The session** | `k.Session`: the people, where they look, who's editing what, invites, play controls. |
@@ -29,7 +29,7 @@ What it keeps of its own is only how it looks: the camera, the tool, what's open
 
 ## What a shell may not use
 
-- **Changing the kernel without a command**: `Kernel.Do`, `Undo`, `Save`, `Select`, groups and the rest. Send the
+- **Changing the kernel without a command**: `Kernel.Do`, `Undo`, `Checkpoint`, `Select`, groups and the rest. Send the
   command line instead; that's what makes it undoable, shared, recorded and replayable.
 - **Writing scene data in place**: setters and `Set` / `Add` / `Remove` / `Insert` on `SceneData`, `ObjectData`,
   `ComponentData`. A shell may build its own copy (to show or to send as text) but never edits the project's.
@@ -57,7 +57,6 @@ in short:
 - **The library's pictures** (`Thumbnails`, in the toolkit) stage each asset with a runtime and renderer of their own.
   To do: a pictures service under the kernel.
 - **The editor's preferences** (`EditorSettings`) write `editor.json` in the user's folder. To do: the host keeps them.
-- **Paused** isn't on `LiveBridge` yet, so the run pills read it from the runtime.
 
 Shells also run in the shared checks beside each other: `scene-camera` (the camera's controls), `editor-big-scene`
 (a frame's time and bytes in a big scene), and `shell-template` for the Template itself.
@@ -76,7 +75,7 @@ Shells also run in the shared checks beside each other: `scene-camera` (the came
    `shell-template`.
 
 The Template (`engine/shells/Template/Kettle.Shell.Template/TemplateShell.cs`, about 150 lines) shows each part once:
-the camera and the ground grid; a pill of command buttons (Play or Stop, Undo, Redo, Save); a click that selects and
+the camera and the ground grid; a pill of command buttons (Play or Stop, Undo, Redo, Checkpoint); a click that selects and
 Escape that lets go; the top-down switch; the selection's name; the last few changes from the feed.
 
 ## Skins
@@ -94,7 +93,7 @@ and changes only what differs, so a skin can be three lines:
   and the choice is remembered (one that no longer loads falls back to Frost with a warning).
 - **New theme from this one** (Theme menu) writes `My theme.theme.json` there from the look in use, with a note of
   everything a theme can change, uses it, and offers to open the file.
-- **Live.** Save the file in use and the editor changes within half a second, in the window, a headless script and
+- **Live.** Write the file in use and the editor changes within half a second, in the window, a headless script and
   `kettle mcp` alike, so an agent can edit a skin and look at it. An edit that doesn't load keeps the last good look
   and says why in the log.
 - Every key: `colors` (`panel panelSolid panelEdge highlight shadow button buttonHover field tabStrip accent onAccent

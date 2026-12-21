@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Director shell: a phone-sized remote for a shoot (the camera and its spots, capture, the change feed,
+       Play and Stop). Made from shells/Template, as docs/Shells.md says. -->
+  <PropertyGroup>
+    <KettleLayer>shell</KettleLayer>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
+    <ProjectReference Include="../../../modules/Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../../modules/UI/Kettle.UI/Kettle.UI.csproj" />
+    <ProjectReference Include="../../Common/Kettle.Shell/Kettle.Shell.csproj" />
+  </ItemGroup>
+</Project>

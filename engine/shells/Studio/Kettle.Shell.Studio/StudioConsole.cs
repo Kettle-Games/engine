@@ -290,7 +290,7 @@ public sealed partial class StudioShell
     {
         bool pause;
         lock (consoleGate) { pause = pauseWanted; pauseWanted = false; }
-        if (pause && k.Live?.Runtime is { Paused: false }) { Commands.Send("pause"); Toasts.Say("Paused on an error"); }
+        if (pause && k.Live is { Paused: false }) { Commands.Send("pause"); Toasts.Say("Paused on an error"); }
         if (keys && input.Tapped(ViewKeys.C) && !input.Is(ViewKeys.Ctrl)) ToggleConsole();
         if (ConsoleOpen) ConsoleWindow(input);
     }
