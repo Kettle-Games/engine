@@ -32,7 +32,7 @@ namespace Kettle.Terrain
         }
 
         /// <summary>True for the tools that change heights (not paint or scatter).</summary>
-        public static bool Shapes(TerrainTool t) => t is not (TerrainTool.Paint or TerrainTool.Scatter or TerrainTool.Erase or TerrainTool.Detail);
+        public static bool Shapes(TerrainTool t) => t is not (TerrainTool.Paint or TerrainTool.Scatter or TerrainTool.Erase or TerrainTool.Detail or TerrainTool.Road);
 
         /// <summary>The tools whose strength is metres per dab (the rest blend 0..1).</summary>
         public static bool Additive(TerrainTool t) => t == TerrainTool.Raise || t == TerrainTool.Lower || t == TerrainTool.Roughen;
