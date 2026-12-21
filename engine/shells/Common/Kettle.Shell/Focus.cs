@@ -52,6 +52,7 @@ public sealed class Toasts : IDisposable
         public string Key;        // toasts with one key update one another (edits in quick succession)
         public string Bold;       // the key words in Text, drawn 700 ("3 changes": EditorSpec 4.10)
         public Icon Icon;         // its kind's icon (Stop, Live edit off: EditorSpec 4.10); None: the dot of whoever made it
+        public float Hold;        // seconds it stays at full strength before it starts to age (the last session's crash)
     }
 
     public const float Life = 4f;   // EditorSpec 4.10: a toast fades after 4 s
@@ -123,8 +124,8 @@ public sealed class Toasts : IDisposable
 
     /// <summary>A toast with a button of its own: <paramref name="label"/> runs <paramref name="act"/> (while it's
     /// the newest).</summary>
-    public void Offer(string text, string label, Action act, Who who = Who.Mouse, Icon icon = Icon.None, string bold = null) =>
-        Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label, Icon = icon, Bold = bold });
+    public void Offer(string text, string label, Action act, Who who = Who.Mouse, Icon icon = Icon.None, string bold = null, float hold = 0) =>
+        Add(new Toast { Text = Lines.Short(text.Replace('\n', ' '), 90), Who = who, Action = act, ActionLabel = label, Icon = icon, Bold = bold, Hold = hold });
 
     /// <summary>Like <see cref="Offer"/>, but while the newest toast has the same <paramref name="key"/> it is updated
     /// in place (edits in quick succession update one toast) and starts its life again.</summary>
@@ -190,7 +191,12 @@ public sealed class Toasts : IDisposable
     {
         lock (gate)
         {
-            for (int i = 0; i < count; i++) ring[(next - 1 - i + ring.Length * 2) % ring.Length].Age += dt;
+            for (int i = 0; i < count; i++)
+            {
+                ref var t = ref ring[(next - 1 - i + ring.Length * 2) % ring.Length];
+                if (t.Hold > 0 && t.Age >= 0.12f && t.Age <= Life) t.Hold -= dt;   // faded in, held a while
+                else t.Age += dt;
+            }
             while (count > 0 && ring[(next - count + ring.Length) % ring.Length].Age > Life) count--;
         }
     }
