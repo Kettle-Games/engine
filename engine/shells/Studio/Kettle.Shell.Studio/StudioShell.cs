@@ -339,6 +339,7 @@ public sealed partial class StudioShell : IShell
                                       LocalAxes, Snap, Showing == Menu.Tools, PinBottom, out var toolPill, Tools.Always, ConsoleErrors, ConsoleOpen,
                                       pillWords, pillLit);
         if (Brush != null) BrushRow(chrome.ExtraRow);
+        BrushWheel(input);
         if (Showing == Menu.Tools) chrome.ToolsMenu(ui, Tools, toolPill);
         else if (Showing == Menu.Camera) CameraMenu();
         else BrushMore(screenW, screenH);
@@ -1117,7 +1118,7 @@ public sealed partial class StudioShell : IShell
 
     void RunPill()
     {
-        switch (chrome.RunPill(ui, screenW, FocusChrome.Margin, GameView, out _))
+        switch (chrome.RunPill(ui, screenW, FocusChrome.Margin, GameView, out runPillRect))
         {
             case FocusChrome.SessionAction.Pause: Pause(); break;
             case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
@@ -1126,6 +1127,7 @@ public sealed partial class StudioShell : IShell
             case FocusChrome.SessionAction.Game: SetGameView(true); break;
         }
     }
+    Rect runPillRect;
     ObjectId spawnedTagOf;
     string spawnedTag;
 
@@ -2345,7 +2347,7 @@ public sealed partial class StudioShell : IShell
             c.RoundFill(box, 11, on ? Theme.Accent : new Color(1, 1, 1, over ? 0.14f : 0.08f));
             var shadow = c.TextShadow;
             if (on) c.TextShadow = default;
-            c.Text(box.X + 10, ui.TextY(box), "Save play mode edits", on ? Theme.OnAccent : Theme.Text);
+            c.Text(box.X + 10, ui.TextY(box, TextSize.Bold), "Save play mode edits", on ? Theme.OnAccent : Theme.Text, TextSize.Bold);
             c.TextShadow = shadow;
             var sw = new Rect(box.Right - 10 - 24, box.Center.Y - 7, 24, 14);
             bool flip = FocusChrome.Switch(ui, sw, "save edits switch", on);
@@ -2598,28 +2600,58 @@ public sealed partial class StudioShell : IShell
         var c = ui.Canvas;
         float x = r.X + 14, y = r.Y + 10;
         RefreshSettings();
-        c.Text(x, y, settingsTitle, Theme.Text, TextSize.Large);
+        c.Text(x, y, settingsTitle, Theme.Text, TextSize.LargeBold);
         y += c.LineHeight(TextSize.Large) + 1;
-        c.Text(x, y, "Nothing selected · the scene's own settings", Theme.Dim, TextSize.Small);
-        y += c.LineHeight(TextSize.Small) + 10;
+        int sub = c.TextWrap(x, y, r.W - 28, "Nothing selected · the scene's own settings", Theme.Dim, TextSize.Small);
+        y += sub * c.LineHeight(TextSize.Small) + 10;
         Rule(r, y);
         y += 6;
         var hint = "Click something in the world, or press Ctrl K";
-        float bottom = r.Bottom - 30;
+        float bottom = r.Bottom - 46;
         var list = new Rect(r.X, y, r.W, Math.Max(0, bottom - y));
         var was = c.ClipWithin(list);
+        // EditorSpec 4.6, R3NothingSelected: label/value rows (the label 88 wide, 12; a chip, 26 high, with a 14 × 14
+        // swatch where it's a colour)
         foreach (var sec in settings)
         {
-            c.Text(x, y + 6, sec.Title, Theme.Text);
+            c.Text(x, y + 6, sec.Title, Theme.Text, TextSize.Bold);
             y += 30;
-            y = FieldLines(new Rect(r.X + 14, y, r.W - 28, 0), list, sec.Object, sec.Comp, sec.Lines);
-            y += 2;
+            foreach (var f in sec.Fields)
+            {
+                var row = new Rect(x, y, r.W - 28, 30);
+                if (row.Bottom > list.Y && row.Y < list.Bottom) SettingsRow(row, sec.Comp, f);
+                y += 30;
+            }
+            y += 4;
             Rule(r, y);
             y += 6;
         }
         if (settings.Count == 0) c.Text(x, y + 4, "This scene has no sun, fog or music yet.", Theme.Dim);
         c.Clip(was);
-        c.Text(x, r.Bottom - 12 - c.LineHeight(TextSize.Small), hint, Theme.Dim, TextSize.Small);
+        float hintH = c.LineHeight(TextSize.Small);
+        int hintLines = c.Measure(hint, TextSize.Small) > r.W - 28 ? 2 : 1;
+        c.TextWrap(x, r.Bottom - 12 - hintLines * hintH, r.W - 28, hint, Theme.Dim, TextSize.Small);
+    }
+
+    /// <summary>One of the scene's settings: its label at the left (88 wide), its value in a chip filling the rest.</summary>
+    void SettingsRow(Rect row, ComponentData comp, FieldModel f)
+    {
+        var c = ui.Canvas;
+        var labelCell = new Rect(row.X + 6, row.Y, 88, row.H);
+        c.TextFit(labelCell.X, ui.TextY(labelCell), labelCell.W, f.Label, Theme.Text with { a = 0.88f });
+        if (labelCell.Contains(ui.Input.Pointer)) { hoveredField = (comp, f.F.name, f.F.tooltip, f.F.fallback); hoveredAt = labelCell; }
+        var edit = new Rect(row.X + 102, row.Y + 2, row.W - 102, 26);
+        if (f.Value.Kind == ValueKind.Bool)
+        {
+            if (FocusChrome.Switch(ui, new Rect(edit.X, edit.Center.Y - 7.5f, 26, 15), f.Id, f.Value.AsBool)) SetValue(f, f.Value.AsBool ? "false" : "true");
+        }
+        else if (f.Swatch.a > 0)
+        {
+            if (ui.TextField(edit, f.Id, f.Text, out var t, size: TextSize.Mono, lead: 20)) SetValue(f, "\"" + t.Trim().Replace("\"", "") + "\"");
+            c.RoundFill(new Rect(edit.X + 7, edit.Center.Y - 7, 14, 14), 4, f.Swatch);
+        }
+        else Field(edit, f);
+        if (ui.Focused is { } focused && (focused == f.Id || f.PartIds != null && Array.IndexOf(f.PartIds, focused) >= 0)) editingNow = (comp.Id, f.F.name);
     }
 
     void RefreshSettings()
@@ -2695,6 +2727,8 @@ public sealed partial class StudioShell : IShell
         public bool One;
         public string Asset, PingId;         // a text field naming one of the project's files (a sprite, a material)
         public string[] PartIds, PartText;   // a vector's three numbers
+        /// <summary>A colour written as "#RRGGBB" (or with alpha): its swatch (alpha 0: not a colour).</summary>
+        public Color Swatch;
         public Vector3 Vector;
         /// <summary>Several selected: each one's address and vector; Mixed when their values differ (shown as —).</summary>
         public string[] Addresses;
@@ -2791,6 +2825,8 @@ public sealed partial class StudioShell : IShell
         else if (value.Kind == ValueKind.String)
         {
             fm.Text = value.AsString;
+            if (fm.Text is { Length: 7 or 9 } hex && hex[0] == '#')
+                try { fm.Swatch = ThemeData.ParseColor(hex, "colour") with { a = 1 }; } catch (FormatException) { }
             if (IsProjectFile(fm.Text))
             {
                 // the asset by its name ("Golden Afternoon"), not its whole path; its picture shows it in the library

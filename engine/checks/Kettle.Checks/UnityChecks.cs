@@ -789,6 +789,16 @@ static class UnityChecks
         Expect.That(written.Contains("scenes/Overworld.scene.json"), "Overworld converted");
         if (coreBeside || Directory.Exists(Path.Combine(bards, "Library", "PackageCache")))
             Expect.That(File.Exists(Path.Combine(outDir, "Assets/Resources/InputGlyphs.asset")), "the button prompts' glyph table (a core package's data asset) came over");
+        // TextMesh Pro's default font: its .ttf (and licence) and the settings naming it, found by Resources
+        var tmpSettings = Path.Combine(outDir, "Assets/TextMesh Pro/Resources/TMP Settings.asset");
+        if (File.Exists(Path.Combine(bards, "Assets/TextMesh Pro/Resources/TMP Settings.asset")))
+        {
+            Expect.That(File.Exists(tmpSettings) && File.ReadAllText(tmpSettings).Contains("\"tmp-settings\"")
+                && File.ReadAllText(Path.Combine(outDir, "resources.json")).Contains("\"TMP Settings\""), "TMP Settings came over as a resource");
+            var tmpFont = JsonDocument.Parse(File.ReadAllText(Path.Combine(outDir, JsonDocument.Parse(File.ReadAllText(tmpSettings)).RootElement.GetProperty("defaultFontAsset").GetString()))).RootElement;
+            Expect.That(tmpFont.GetProperty("kettle").GetString() == "tmp-font" && File.Exists(Path.Combine(outDir, tmpFont.GetProperty("source").GetString()))
+                && tmpFont.GetProperty("boldSpacing").GetDouble() > 0, "TMP's default font: its face file and bold/italic settings");
+        }
         Expect.Equal("scripts", Kettle.Project.Load(Path.Combine(outDir, "kettle.project.json")).Scripts, "the project compiles the rewritten scripts in");
         // fields as their declarations say: Unity's hex-packed int[] and a LayerMask with its serializedVersion
         var drums = JsonDocument.Parse(File.ReadAllText(Path.Combine(outDir, "Assets/Instruments/Drums.asset"))).RootElement.GetProperty("fields").GetProperty("wheelNotes");

@@ -21,17 +21,62 @@ public enum FontStyles { Normal = 0, Bold = 1, Italic = 2, Underline = 4, LowerC
 public enum TextWrappingModes { NoWrap = 0, Normal = 1, PreserveWhitespace = 2, PreserveWhitespaceNoWrap = 3 }
 public enum TextOverflowModes { Overflow = 0, Ellipsis = 1, Masking = 2, Truncate = 3, ScrollRect = 4, Page = 5, Linked = 6 }
 
-/// <summary>A TextMesh Pro font. Kettle draws with its own fonts (the system's sans), so this is a name only.</summary>
+/// <summary>
+/// A TextMesh Pro font: its source font file (Kettle draws from the file, not TextMesh Pro's distance-field atlas) and
+/// the face settings TextMesh Pro synthesises bold and italic with. A converted project's default font is a small
+/// document, <c>{"kettle": "tmp-font", "source": "&lt;.ttf&gt;", "boldStyle", "boldSpacing", "italicStyle",
+/// "normalSpacingOffset"}</c>, named by TMP Settings (<c>{"kettle": "tmp-settings", "defaultFontAsset": path}</c>, the
+/// Resources name "TMP Settings"). With none, text is drawn in Kettle's own sans.
+/// </summary>
 public sealed class TMP_FontAsset
 {
     public string name = "";
+    /// <summary>Spacing added between every letter, in hundredths of an em.</summary>
+    public float normalSpacingOffset;
+    /// <summary>Synthetic bold's weight: how far the glyphs' edges move out (TextMesh Pro's distance-field dilation).</summary>
+    public float boldStyle = 0.75f;
+    /// <summary>Synthetic bold's extra spacing between letters, in hundredths of an em.</summary>
+    public float boldSpacing = 7;
+    /// <summary>Synthetic italic's shear, in hundredths (35: each glyph leans 0.35 of its height above the baseline).</summary>
+    public float italicStyle = 35;
+    internal string source;
+    internal UiFontFamily family;
     public override string ToString() => $"{name} (TMP_FontAsset)";
+
+    // TMP Settings as converted: the default font's path
+    internal sealed class Settings { public string defaultFontAsset; public float defaultFontSize = 36; }
+
+    /// <summary>Runtime.AssetLoaders' loader for converted TMP fonts and TMP Settings.</summary>
+    internal static object Load(Runtime runtime, string path, Type type)
+    {
+        if (type != typeof(TMP_FontAsset) && type != typeof(Settings)) return null;
+        if (runtime.ReadFile?.Invoke(path) is not { } bytes) return null;
+        using var doc = System.Text.Json.JsonDocument.Parse(bytes);
+        var root = doc.RootElement;
+        string kind = root.TryGetProperty("kettle", out var k) ? k.GetString() : null;
+        float F(string key, float fallback) => root.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetSingle() : fallback;
+        string S(string key) => root.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
+        if (type == typeof(Settings))
+            return kind == "tmp-settings" ? new Settings { defaultFontAsset = S("defaultFontAsset"), defaultFontSize = F("defaultFontSize", 36) } : null;
+        if (kind != "tmp-font") return null;
+        return new TMP_FontAsset
+        {
+            name = S("name") ?? System.IO.Path.GetFileNameWithoutExtension(path), source = S("source"),
+            normalSpacingOffset = F("normalSpacingOffset", 0), boldStyle = F("boldStyle", 0.75f),
+            boldSpacing = F("boldSpacing", 7), italicStyle = F("italicStyle", 35),
+        };
+    }
 }
 
-/// <summary>TextMesh Pro's project settings: the font new text gets (Kettle's own sans, by name).</summary>
+/// <summary>TextMesh Pro's project settings: the font new text gets (the project's TMP default, else Kettle's sans).</summary>
 public static class TMP_Settings
 {
-    public static TMP_FontAsset defaultFontAsset { get; set; } = new() { name = "Kettle Sans" };
+    static TMP_FontAsset kettleSans = new() { name = "Kettle Sans" }, set;
+    public static TMP_FontAsset defaultFontAsset
+    {
+        get => set ?? (GameUi.Current?.Drawer.TmpDefault ?? kettleSans);
+        set => set = value;
+    }
     public static float defaultFontSize { get; set; } = 36;
     public static bool enableWordWrapping { get; set; } = true;
     public static bool enableKerning { get; set; } = true;
@@ -104,16 +149,33 @@ public abstract class TMP_Text : Graphic
 
     bool Wraps => textWrappingMode is TextWrappingModes.Normal or TextWrappingModes.PreserveWhitespace;
 
-    /// <summary>Italic's shear (TextMesh Pro's italic is a slanted face too, not an italic font): about 12°.</summary>
-    const float ItalicSlant = 0.21f;
+    /// <summary>Synthetic bold's edge offset in ems per unit of the font's boldStyle (TextMesh Pro dilates its
+    /// distance field by boldStyle). Matched by eye to Unity's own shot of Bards' journal title: 0.75 → 0.03 em each
+    /// side, about Liberation Sans Bold's stems.</summary>
+    const float BoldEmPerStyle = 0.04f;
 
     internal UiTextStyle Style(CanvasDrawer drawer, float size, float alpha)
     {
-        style.Font = drawer.Font((fontStyle & FontStyles.Bold) != 0);
-        style.Slant = (fontStyle & FontStyles.Italic) != 0 ? ItalicSlant : 0;
+        bool bold = (fontStyle & FontStyles.Bold) != 0;
+        // the project's TextMesh Pro font (a text's own font asset is the default in every Bards text), with TMP's
+        // synthetic bold and italic; else Kettle's sans, bold from its bold face
+        var tmp = drawer.TmpDefault;
+        float spacing = characterSpacing;
+        if (tmp?.family is { } family)
+        {
+            style.Font = family;
+            style.Embolden = bold ? tmp.boldStyle * BoldEmPerStyle : 0;
+            spacing += tmp.normalSpacingOffset + (bold ? tmp.boldSpacing : 0);
+        }
+        else
+        {
+            style.Font = drawer.Font(bold);
+            style.Embolden = 0;
+        }
+        style.Slant = (fontStyle & FontStyles.Italic) != 0 ? (tmp?.italicStyle ?? 35) * 0.01f : 0;
         style.Size = size;
         style.Color = Ui(color, alpha);
-        style.LetterSpacing = characterSpacing * size * 0.01f;   // TMP's spacing is in hundredths of an em
+        style.LetterSpacing = spacing * size * 0.01f;   // TMP's spacing is in hundredths of an em
         style.LineHeight = 1 + lineSpacing * 0.01f;
         style.Wrap = Wraps;
         style.Ellipsis = overflowMode == TextOverflowModes.Ellipsis;
