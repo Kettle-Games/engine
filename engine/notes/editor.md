@@ -5,6 +5,11 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3c:** Kettle menu › Preferences now opens a small panel, 300 wide and under the kettle like its menu.
+It has one setting, Save play mode edits: the switch sets the default each run starts with, and the host saves it as
+`savePlayModeEdits`. The spec has no board for a Preferences window, so I kept it minimal (noted here, not in
+QUESTIONS). Picture: `docs/status/editor/r10-preferences.png`.
+
 **Round 27, step 3b:** selecting a spawned object while the game runs opens an inspector for it (R10Spawned), built
 on engine's `LiveBridge.LiveObject` (c5e44fc). It shows the object's live components and reads them again as the game
 moves. The subtitle is "Prefab · spawned", or just "spawned". There's no Save play mode edits box and no Keep. Fields

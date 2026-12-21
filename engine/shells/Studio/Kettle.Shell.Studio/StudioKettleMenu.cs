@@ -159,6 +159,32 @@ public sealed partial class StudioShell
         if (FocusChrome.ItemRow(ui, new Rect(panel.X + 8, y, w - 16, rowH - 2), Icon.Quit, "Quit", "Ctrl Q", "kettle quit")) KettleAction("kettle quit");
     }
 
+    /// <summary>Preferences (from the kettle menu): yours, kept on this computer, not the project's. One so far:
+    /// Save play mode edits, where every object starts each run (EditorSpec 4.6; off unless changed).</summary>
+    void PreferencesPanel(Rect under)
+    {
+        var c = ui.Canvas;
+        const float w = 300;
+        var panel = new Rect(under.X, under.Y, w, 12 + 28 + 8 + 34 + 4 + 34 + 12);
+        ui.Panel(panel, 20);
+        ui.Place("preferences panel", panel);
+        float x = panel.X + 18, y = panel.Y + 12;
+        c.Text(x, y, "Preferences", Theme.Text, TextSize.Large);
+        y += 28 + 8;
+        var box = new Rect(panel.X + 8, y, w - 16, 34);
+        bool on = SaveEditsByDefault, over = box.Contains(ui.Input.Pointer);
+        ui.Place("preferences save edits", box);
+        if (over) ui.Over(box);
+        c.RoundFill(box, 11, new Color(1, 1, 1, over ? 0.14f : 0.08f));
+        c.Text(box.X + 10, ui.TextY(box), "Save play mode edits", Theme.Text);
+        var sw = new Rect(box.Right - 10 - 24, box.Center.Y - 7, 24, 14);
+        if (FocusChrome.Switch(ui, sw, "preferences save edits switch", on) || ui.Clicked(box)) ChooseSaveEditsByDefault(!on);
+        y = box.Bottom + 4;
+        var note = new Rect(x, y, w - 36, 34);
+        c.Text(note.X, note.Y + 2, on ? "Each run starts keeping your edits at Stop." : "Each run's edits last until Stop.", Theme.Dim, TextSize.Small);
+        c.Text(note.X, note.Y + 17, "Ctrl L changes it for one object.", Theme.Dim, TextSize.Small);
+    }
+
     void Separator(Rect panel, ref float y)
     {
         ui.Canvas.Fill(new Rect(panel.X + 14, y + 4, panel.W - 28, 1), new Color(1, 1, 1, 0.1f));
@@ -177,7 +203,7 @@ public sealed partial class StudioShell
             case "kettle switch project": NotYet("switching projects"); break;
             case "kettle project settings": NotYet("the project settings window"); break;
             case "kettle build": NotYet("build and publish"); break;
-            case "kettle preferences": NotYet("the preferences window"); break;
+            case "kettle preferences": Showing = Menu.Preferences; break;
             case "kettle help": NotYet("help and docs"); break;
         }
     }

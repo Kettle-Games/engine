@@ -537,6 +537,16 @@ static partial class EditorChecks
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
         Run(5);
         Expect.That(!studio.ShortcutsOpen && !Shown("shortcuts"), "Esc closes it");
+        Click("kettle menu");
+        Click("kettle preferences");
+        bool wasDefault = studio.SaveEditsByDefault, toldHost = !wasDefault;
+        studio.SaveEditsChosen += on => toldHost = on;
+        Expect.That(studio.Showing == StudioShell.Menu.Preferences && Shown("preferences save edits"), "Preferences opens with Save play mode edits");
+        Click("preferences save edits");
+        Expect.That(studio.SaveEditsByDefault == !wasDefault && toldHost == !wasDefault, "its switch flips the default, and the host is told to keep it");
+        Click("preferences save edits");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
+        Run(5);
         bool quit = false;
         studio.Quit = () => quit = true;
         Click("kettle menu");
