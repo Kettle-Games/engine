@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Template",
+  "layer": "shell",
+  "assembly": "Kettle.Shell.Template",
+  "depends": ["Core", "Kernel", "Render", "UI", "Shell"],
+  "checks": ["shell-template", "shell-contract"],
+  "budget": {"assemblyKB": 24}
+}

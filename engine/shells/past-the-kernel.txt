@@ -1,0 +1,59 @@
+# Where today's shells reach past the kernel (docs/Shells.md, "Known exceptions").
+# The shell-contract check fails on any other reference past the kernel, and on an entry here nothing uses any more,
+# so this list only shrinks. A new shell (copied from shells/Template) has no lines here.
+# Each line: the shell assembly, then a type (every member of it) or Type::Member.
+
+# -- Paused: the run pill shows it; LiveBridge has Running and RunSeconds but no Paused yet ------------------------
+Kettle.Shell.Level.dll   Kettle.Runtime
+
+# -- the shells' toolkit (shells/Common) ----------------------------------------------------------------------------
+# The library's pictures (Thumbnails): a private stage of its own (a runtime, a scene renderer, models, lights) draws
+# each asset into a PNG cached in the user's folder. To do: a pictures service under the kernel that shells ask.
+Kettle.Shell.dll   Kettle.Runtime
+Kettle.Shell.dll   Kettle.LiveScene
+Kettle.Shell.dll   Kettle.Entity
+Kettle.Shell.dll   Kettle.Behaviour
+Kettle.Shell.dll   Kettle.Transform
+Kettle.Shell.dll   Kettle.ComponentList::RemoveAll        # on its own copy of a prefab, before staging it
+Kettle.Shell.dll   Kettle.Platform.GpuDevice
+Kettle.Shell.dll   Kettle.Platform.ShaderStage
+Kettle.Shell.dll   Kettle.Render.SceneRenderer            # beyond the viewport: the stage's own renderer
+Kettle.Shell.dll   Kettle.Render.RenderModule
+Kettle.Shell.dll   Kettle.Render.Camera
+Kettle.Shell.dll   Kettle.Render.Light
+Kettle.Shell.dll   Kettle.Render.LightKind
+Kettle.Shell.dll   Kettle.Render.Shape
+Kettle.Shell.dll   Kettle.Render.Model
+Kettle.Shell.dll   Kettle.Render.ModelData
+Kettle.Shell.dll   Kettle.Render.ModelNode
+Kettle.Shell.dll   Kettle.Render.MeshData
+Kettle.Shell.dll   Kettle.Render.Vertex
+Kettle.Shell.dll   Kettle.Render.TextureData
+Kettle.Shell.dll   Kettle.Render.Renderer
+# The editor's preferences (EditorSettings: editor.json in the user's folder, never a project file) and the pictures'
+# cache folder. To do: the host keeps the preferences; the shell asks it.
+Kettle.Shell.dll   System.IO.File::WriteAllText
+Kettle.Shell.dll   System.IO.Directory::CreateDirectory
+
+# -- Studio ---------------------------------------------------------------------------------------------------------
+# The Now view: while the game runs, the hierarchy, inspector and console show the running game's own objects and
+# values every frame (spawned objects, live fields, cameras to look through). The kernel's live reads are command
+# text (`now …`), too slow and allocating per frame. To do: a typed, read-only live query on LiveBridge.
+Kettle.Shell.Studio.dll   Kettle.Runtime
+Kettle.Shell.Studio.dll   Kettle.LiveScene
+Kettle.Shell.Studio.dll   Kettle.Entity
+Kettle.Shell.Studio.dll   Kettle.Object
+Kettle.Shell.Studio.dll   Kettle.Behaviour
+Kettle.Shell.Studio.dll   Kettle.Transform
+Kettle.Shell.Studio.dll   Kettle.DataComponent
+Kettle.Shell.Studio.dll   Kettle.FieldBinding
+Kettle.Shell.Studio.dll   Kettle.ObjectData::set_Active      # on a copy it makes of a live object (Keep as prefab)
+Kettle.Shell.Studio.dll   Kettle.ComponentData::Set          # the same copy's live values
+# Drawing in the view beyond its camera: scatter instances under the brush (Graphics.RenderMesh), a game camera to
+# look through, mesh bounds to frame and pick. To do: a viewport overlay API in the renderer for shells.
+Kettle.Shell.Studio.dll   Kettle.Render.Graphics
+Kettle.Shell.Studio.dll   Kettle.Render.RenderParams
+Kettle.Shell.Studio.dll   Kettle.Render.Material
+Kettle.Shell.Studio.dll   Kettle.Render.Mesh
+Kettle.Shell.Studio.dll   Kettle.Render.Renderer
+Kettle.Shell.Studio.dll   Kettle.Render.Camera

@@ -27,6 +27,7 @@
     <ProjectReference Include="../../modules/Capture/Kettle.Capture/Kettle.Capture.csproj" />
     <ProjectReference Include="../../shells/Common/Kettle.Shell/Kettle.Shell.csproj" />
     <ProjectReference Include="../../shells/Level/Kettle.Shell.Level/Kettle.Shell.Level.csproj" />
+    <ProjectReference Include="../../shells/Template/Kettle.Shell.Template/Kettle.Shell.Template.csproj" />
     <ProjectReference Include="../../shells/Studio/Kettle.Shell.Studio/Kettle.Shell.Studio.csproj" />
     <PackageReference Include="StbImageSharp" />
   </ItemGroup>

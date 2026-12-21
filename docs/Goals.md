@@ -63,16 +63,17 @@ How: layers point one way (shells → kernel → runtime). A shell only issues c
 can't break the game or the files, and switching shells mid-session changes nothing. A skin is the look (colours,
 glass, fonts, layout) as data.
 
-- **Have:** two shells over one kernel, Level (top-down, simple) and Studio (Unity-familiar), with a check that both
-  edit the same game and that switching changes nothing; the editor look as data (`docs/EditorLook.md`).
+- **Have:**
+  - Two shells over one kernel, Level (top-down, simple) and Studio (Unity-familiar), with a check that both edit
+    the same game and that switching changes nothing.
+  - The shell contract (`docs/Shells.md`) and a check that fails if a shell reaches past the kernel
+    (`shell-contract`); today's exceptions are listed with reasons and the list can only shrink.
+  - A template shell (`shells/Template`, about 150 lines, 0 B a frame) an agent copies to start a new one.
+  - Skins: themes are files by name, editable live by a user or an agent, in every host (`editor-skins`).
 - **Gap:**
-  - A written shell contract (`docs/Shells.md`): what a shell may use (commands, queries, selection, the feed, the
-    viewport, UI widgets) and nothing else.
-  - A minimal template shell (`shells/Template`) an agent copies to start a new one.
-  - A check that fails if a shell reaches past the kernel.
-  - The proof: an agent builds a new small shell from the template in one session (for example a phone "director"
-    shell: camera, capture and the change feed), and it passes the same checks.
-  - Skins: themes as files a user or agent can edit live, beyond today's preferences.
+  - The proof: an agent builds a new small shell from the template in one session (a phone "director" shell:
+    camera, capture and the change feed). Started 21 Dec on branch `shell-proof`.
+  - Studio's 40 exceptions to the contract, removed as the kernel gains what they need.
 
 ## 4. Easy video and audio capture for social media
 
