@@ -84,11 +84,11 @@ public sealed partial class StudioShell : IShell
         People = new People(kernel);
         Versions.People = People;
         Camera.BoxOf = RendererBox;
-        // running with Live edit off, structure edits change the running game only (Stop lists them)
-        Commands.ForNow = () => Running && !LiveEdit;
+        // running, what you make or take away is for the run unless the run saves edits (Stop lists them)
+        Commands.ForNow = () => Running && !SavesByDefault;
         Commands.SentForNow += SaidForNow;
-        // running with Live edit on, your edits are in the game you're watching: no toast says them (EditorSpec)
-        chrome.Toasts.Quiet = e => e.Kind == EntryKind.Do && Running && LiveEdit && e.Who is Who.Mouse or Who.Shell or Who.Bar;
+        // edits never toast (EditorSpec 4.10): you see them where you made them; Stop's toast keeps the unsaved ones
+        chrome.Toasts.Quiet = e => e.Kind == EntryKind.Do && e.Who is Who.Mouse or Who.Shell or Who.Bar;
         listen = ConsoleLogged;
         Log.Written += listen;
         listenFeed = FeedChanged;
@@ -169,8 +169,9 @@ public sealed partial class StudioShell : IShell
 
     // ---- focus mode: the shell of docs/EditorLook.md "The shell (decided 2026-12-19)" ----
 
-    /// <summary>Play: only the game, through its own camera (F1, or Edit in the session pill, goes back).</summary>
-    public bool Playing { get; private set; }
+    /// <summary>The Game view (F4, the run pill's Game): only the game through its own camera, and the run pill.
+    /// Play goes to it, Stop back to the Editor (EditorSpec 4.2).</summary>
+    public bool GameView { get; private set; }
     /// <summary>Q: picking only, no handles (W, E and R pick the gizmo's tool).</summary>
     public bool SelectOnly;
     /// <summary>X: the handles along the selection's own axes instead of the world's.</summary>
@@ -208,6 +209,8 @@ public sealed partial class StudioShell : IShell
     {
         float m = FocusChrome.Margin, below = m + FocusChrome.Head + PanelGap;
         view = new Rect(0, 0, screenW, screenH);
+        frameRenderer = renderer;
+        if (k.Live != null && k.Live.SaveEditsByDefault != saveEditsByDefault) k.Live.SaveEditsByDefault = saveEditsByDefault;
         People.Sync();
         if (inviteWaiting && People.Link != null) Invite();
         if (inviteFor != null) InviteArrived();
@@ -229,31 +232,34 @@ public sealed partial class StudioShell : IShell
         if (!escaped && input.Key(ShellKeys.Escape) && PinBottom && (!ui.Typing || ui.Focused == "library search")) { PinBottom = false; ui.Unfocus(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && People.Following != null && !ui.Typing) { People.Following = null; escaped = true; }
         bool keys = !ui.Typing;
-        // Ctrl P: play or stop; F1: the editor hidden or shown; F2: pause (no Restart: Stop then Play)
+        // Ctrl P: play or stop; F2: pause (before Play too); F3: one frame; F4: Editor | Game
         if (keys && input.Tapped(ViewKeys.P) && input.Is(ViewKeys.Ctrl)) { PlayStop(); keys = false; }
-        if (keys && input.Tapped(ViewKeys.L) && input.Is(ViewKeys.Ctrl)) { ToggleLive(); keys = false; }
-        chrome.Live = LiveEdit;
-        if (keys && input.Tapped(ViewKeys.F1)) SetPlaying(!Playing, renderer);
-        // the run stopped (Ctrl P, or someone in the session) while the editor was hidden: the editor comes back,
-        // rather than leaving you looking through the stopped scene's camera with only the pill
-        if (Playing && ranLastFrame && !Running) SetPlaying(false, renderer);
+        if (keys && input.Tapped(ViewKeys.L) && input.Is(ViewKeys.Ctrl)) { ToggleSaveEdits(); keys = false; }
+        if (keys && input.Tapped(ViewKeys.F4)) SetGameView(!GameView);
+        // the run stopped (or someone in the session stopped it) in the Game view: back to the Editor
+        if (GameView && ranLastFrame && !Running) SetGameView(false);
         ranLastFrame = Running;
         if (keys && input.Tapped(ViewKeys.F2)) Pause();
+        if (keys && input.Tapped(ViewKeys.F3)) StepFrame();
         if (keys && Quit != null && input.Tapped(ViewKeys.Q) && input.Is(ViewKeys.Ctrl)) { Quit(); keys = false; }
         if (keys && input.Tapped(ViewKeys.K) && input.Is(ViewKeys.Ctrl)) { Showing = Menu.Search; chrome.OpenSearch(ui); keys = false; }
-        if (keys && !Playing && input.Tapped(ViewKeys.N) && input.Is(ViewKeys.Ctrl | ViewKeys.Shift)) { OpenAdd(); keys = false; }
-        if (Playing)
+        if (keys && !GameView && input.Tapped(ViewKeys.N) && input.Is(ViewKeys.Ctrl | ViewKeys.Shift)) { OpenAdd(); keys = false; }
+        // Alt held 0.4 s: every control shows its key
+        altHeld = input.Is(ViewKeys.Alt) && !input.Held ? altHeld + input.Dt : 0;
+        chrome.ShowKeys = altHeld >= 0.4f;
+        // the run pill, top centre, in both views
+        switch (chrome.RunPill(ui, screenW, m, GameView, out var runPill))
         {
-            // only the game, and the session corner as one compact pill (the game owns the mouse: mostly its keys)
-            switch (chrome.PlayPill(ui, screenW, m, out _))
-            {
-                case FocusChrome.SessionAction.Pause: Pause(); break;
-                case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
-                case FocusChrome.SessionAction.Live: ToggleLive(); break;
-                case FocusChrome.SessionAction.Edit: SetPlaying(false, renderer); break;
-            }
+            case FocusChrome.SessionAction.Pause: Pause(); break;
+            case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
+            case FocusChrome.SessionAction.Step: StepFrame(); break;
+            case FocusChrome.SessionAction.Editor: SetGameView(false); break;
+            case FocusChrome.SessionAction.Game: SetGameView(true); break;
+        }
+        if (GameView)
+        {
             if (Showing == Menu.Search) SearchMenu(new Rect(m, m, 0, 0));
-            chrome.DrawToasts(ui, input.Dt, screenW, screenH);
+            chrome.DrawToasts(ui, input.Dt, screenW, screenH - 72 + 16);
             ConsoleFrame(input, keys);
             ErrorToast(input, screenH - m);
             People.Share(Camera, null, null, default, default, null, true);
@@ -302,28 +308,23 @@ public sealed partial class StudioShell : IShell
         float head = FocusChrome.Head, tall = screenH - 2 * m;
         var left = new Rect(m, m, FocusChrome.Corner, head + (tall - head) * leftSlide.Eased);
         leftShown = left;
-        switch (chrome.SceneCorner(ui, left, PinLeft, Showing == Menu.Kettle, Showing == Menu.Scenes, Showing == Menu.Search, Showing == Menu.History, out _))
+        switch (chrome.SceneCorner(ui, left, PinLeft, Showing == Menu.Kettle, Showing == Menu.Scenes, out _))
         {
             case FocusChrome.SceneAction.Menu: OpenKettleMenu(); break;
             case FocusChrome.SceneAction.Scenes: Showing = Showing == Menu.Scenes ? Menu.None : Menu.Scenes; break;
-            case FocusChrome.SceneAction.Search:
-                if (Showing == Menu.Search) Showing = Menu.None; else { Showing = Menu.Search; chrome.OpenSearch(ui); }
-                break;
-            case FocusChrome.SceneAction.History: Showing = Showing == Menu.History ? Menu.None : Menu.History; break;
             case FocusChrome.SceneAction.Panel: PinLeft = !PinLeft; break;
         }
         if (leftSlide.Visible) Grown(left, head, true);
         var right = new Rect(screenW - m - FocusChrome.Corner, m, FocusChrome.Corner, head + (tall - head) * rightSlide.Eased);
-        switch (chrome.SessionCorner(ui, right, People, inspectorOpen, Showing == Menu.People, out var sessionHead))
+        switch (chrome.SessionCorner(ui, right, People, inspectorOpen, Showing == Menu.People, Showing == Menu.History, out var sessionHead))
         {
             case FocusChrome.SessionAction.Panel: SetInspector(!inspectorOpen, selected, ref inspectorOpen); break;
             case FocusChrome.SessionAction.People:
                 Showing = Showing == Menu.People ? Menu.None : Menu.People;
                 break;
             case FocusChrome.SessionAction.Invite: Invite(); break;
-            case FocusChrome.SessionAction.Pause: Pause(); break;
-            case FocusChrome.SessionAction.Play or FocusChrome.SessionAction.Stop: PlayStop(); break;
-            case FocusChrome.SessionAction.Live: ToggleLive(); break;
+            case FocusChrome.SessionAction.History: Showing = Showing == Menu.History ? Menu.None : Menu.History; break;
+            case FocusChrome.SessionAction.Share: Showing = Showing == Menu.People ? Menu.None : Menu.People; break;
         }
         if (rightSlide.Visible) Grown(right, head, false);
 
@@ -374,7 +375,7 @@ public sealed partial class StudioShell : IShell
             case Menu.Add: AddMenu(leftSlide.Visible ? new Rect(leftShown.Right + PanelGap, below + 12, 0, 0) : under); break;
             case Menu.History:
                 if (!ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
-                Versions.Draw(ui, new Rect(m, below, 0, 0), screenH - below - 70, versionsTitle);
+                Versions.Draw(ui, new Rect(screenW - m - Kettle.Shells.Versions.Width, 62, 0, 0), screenH - below - 70, versionsTitle);
                 break;
             case Menu.People:
                 switch (chrome.PeopleMenu(ui, sessionHead, People, out var who, out var inviteName))
@@ -398,7 +399,7 @@ public sealed partial class StudioShell : IShell
         bool closing = menuClosedAt.X >= 0;
         if (Showing != Menu.History && Versions.Chosen != 0) Versions.Choose(0);
         if (input.Released || !input.Held) menuClosedAt = new(-1, -1);
-        chrome.DrawToasts(ui, input.Dt, screenW, toolPill.Y - 6);
+        chrome.DrawToasts(ui, input.Dt, screenW, toolPill.Y - 16);
         ErrorToast(input, toolPill.Y - 10);
         PeerNote(input.Dt, leftSlide.Visible ? left.Right + PanelGap : m, screenH - m);
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
@@ -424,13 +425,35 @@ public sealed partial class StudioShell : IShell
         c.Clip(was);
     }
 
-    /// <summary>F2: pause or go on, while running (stopped, the scene is held at its start already).</summary>
-    void Pause() { if (Running) Commands.Send(k.Live.Runtime.Paused ? "resume" : "pause"); }
+    /// <summary>F2: pause or go on. Before Play it arms the run to start paused (it holds on its first frame).</summary>
+    void Pause()
+    {
+        if (k.Live == null) return;
+        bool paused = k.Live.Runtime.Paused;
+        if (k.Session is { Connected: true } s) { if (paused) s.Resume(); else s.Pause(); }
+        else Commands.Send(paused ? "resume" : "pause");
+    }
+
+    /// <summary>F3: one frame. Stopped, it starts the run paused (Play holds on the first frame); running, it pauses
+    /// first, then steps.</summary>
+    void StepFrame()
+    {
+        if (k.Live == null || k.ActiveScene == null) return;
+        var shared = k.Session is { Connected: true } s ? s : null;
+        if (!Running)
+        {
+            if (!k.Live.Runtime.Paused) { if (shared != null) shared.Pause(); else Commands.Send("pause"); }
+            PlayStop();
+            return;
+        }
+        if (shared != null) shared.Step(); else Commands.Send("step");
+    }
 
     /// <summary>Running (Play) or stopped: the kernel's (docs/EditorLook.md, fifth round).</summary>
     public bool Running => k.Live?.Running ?? false;
 
-    /// <summary>Ctrl P: Play starts the scene from its base in this window; Stop puts it back as it starts.</summary>
+    /// <summary>Ctrl P: Play starts the scene from its base and goes to the Game view; Stop puts it back as it starts
+    /// and goes back to the Editor.</summary>
     public void PlayStop()
     {
         if (k.Live == null || k.ActiveScene == null) return;
@@ -439,9 +462,11 @@ public sealed partial class StudioShell : IShell
         if (!Running)
         {
             if (shared != null) shared.PlayGame(); else Commands.Send("play");
+            if (Running || shared != null) SetGameView(true);
             return;
         }
-        if (!LiveEdit) NoteUnkept();   // your changes that only reached the run, before Stop throws the run away
+        SetGameView(false);
+        NoteUnkept();   // your changes that only reached the run, before Stop throws the run away
         if (shared != null) { shared.StopGame(); OfferUnkept(); }
         else if (Commands.Send("stop")) OfferUnkept();
     }
@@ -733,17 +758,17 @@ public sealed partial class StudioShell : IShell
         inspectorOpen = open;
     }
 
-    const string PlayingToast = "Editor hidden · F1 shows it";
-
     bool ranLastFrame;
+    float altHeld;
 
-    void SetPlaying(bool play, SceneRenderer renderer)
+    SceneRenderer frameRenderer;
+
+    void SetGameView(bool game)
     {
-        if (play == Playing) return;
-        Playing = play;
+        if (game == GameView) return;
+        GameView = game;
         Showing = Menu.None;
-        if (play) { renderer?.UseSceneCamera(); Toasts.Say(PlayingToast); }
-        else Toasts.Expire(PlayingToast);
+        if (game) frameRenderer?.UseSceneCamera();
     }
 
     void SearchMenu(Rect under)
@@ -1436,40 +1461,40 @@ public sealed partial class StudioShell : IShell
                 Matrix4x4.Invert(HandleParentWorld(dragging), out var toLocal);
                 var local = Vector3.Transform(dragOrigin + dragDelta, toLocal);
                 local = new Vector3(MathF.Round(local.X, 2), MathF.Round(local.Y, 2), MathF.Round(local.Z, 2));
-                if (dragNow && LiveEdit)
+                if (dragNow && Saves(dragging))
                 {
-                    // Live edit: the scene keeps your move (its own place moved as far), not where the game had taken it
+                    // saving its edits: the scene keeps your move (its own place moved as far), not where the game had taken it
                     Matrix4x4.Invert(Placement.ParentWorld(k.Scene, dragging), out var baseToLocal);
                     var kept = Vector3.Transform(Placement.World(k.Scene, dragging).Translation + dragDelta, baseToLocal);
                     Commands.Send($"set {Ref(dragging)}.Transform.localPosition {Lines.V(new Vector3(MathF.Round(kept.X, 2), MathF.Round(kept.Y, 2), MathF.Round(kept.Z, 2)))}");
                 }
-                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localPosition", Lines.V(local));
+                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localPosition", Lines.V(local), dragging);
                 break;
             }
             case GizmoTool.Rotate when MathF.Abs(TurnDegrees(input)) > 0.05f:
             {
                 var euler = Gizmo.Turned(dragEuler, HandleParentWorld(dragging), Axes[dragAxis], TurnDegrees(input));
-                if (dragNow && LiveEdit)
+                if (dragNow && Saves(dragging))
                 {
                     var t = k.Scene.Get(dragging).GetComponent("Transform");
                     var baseEuler = t?.Get("localRotation") is { } rv && rv.TryVector3(out var be) ? be : Vector3.Zero;
                     Commands.Send($"set {Ref(dragging)}.Transform.localRotation {Lines.V(Gizmo.Turned(baseEuler, Placement.ParentWorld(k.Scene, dragging), Axes[dragAxis], TurnDegrees(input)))}");
                 }
-                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localRotation", Lines.V(euler));
+                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localRotation", Lines.V(euler), dragging);
                 break;
             }
             case GizmoTool.Scale when Vector3.Distance(dragScale, Vector3.One) > 1e-3f:
             {
                 var s = dragScaleFrom * dragScale;
                 s = new Vector3(MathF.Round(s.X, 3), MathF.Round(s.Y, 3), MathF.Round(s.Z, 3));
-                if (dragNow && LiveEdit)
+                if (dragNow && Saves(dragging))
                 {
                     var t = k.Scene.Get(dragging).GetComponent("Transform");
                     var baseScale = t?.Get("localScale") is { } sv && sv.TryVector3(out var bs) ? bs : Vector3.One;
                     var ks = baseScale * dragScale;
                     Commands.Send($"set {Ref(dragging)}.Transform.localScale {Lines.V(new Vector3(MathF.Round(ks.X, 3), MathF.Round(ks.Y, 3), MathF.Round(ks.Z, 3)))}");
                 }
-                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localScale", Lines.V(s));
+                SendEdit(dragNow ? "now" : "set", $"{Ref(dragging)}.Transform.localScale", Lines.V(s), dragging);
                 break;
             }
         }
@@ -1543,9 +1568,6 @@ public sealed partial class StudioShell : IShell
             case 5: UndoMine(redo: true); break;
             case 6: Commands.Send("save"); break;
         }
-        // Live edit, as the Focus corner's pen (Ctrl L): on, your edits are kept; off, they last until Stop
-        var live = new Rect(r.X + 808, r.Y + 7, 112, 26);
-        if (ui.Button(live, LiveEdit ? "Live edit: on" : "Live edit: off", active: LiveEdit, id: "live edit")) ToggleLive();
         float x = r.X + 932, ty = ui.TextY(r);
         long frame = k.Live?.Runtime.Frame ?? k.Frame;
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
@@ -2048,10 +2070,26 @@ public sealed partial class StudioShell : IShell
         var model = Model(id);
         string me = model.Me;
         float x = r.X + 14, w = r.W - 28, y = r.Y + 10;
-        // the name (click to rename), the object's switch, delete
-        var sw = new Rect(r.Right - 14 - 30, y + 2, 30, 17);
-        if (FocusChrome.Switch(ui, sw, "object active", model.Active)) Commands.Send(model.ActiveCommand);
-        var del = new Rect(sw.X - 6 - 24, y - 2, 24, 24);
+        // running, an object the scene has: Save play mode edits (EditorSpec 4.6), its own setting for the run
+        if (k.Live is { } live && live.CanSaveEdits(id))
+        {
+            var box = new Rect(r.X + 6, r.Y + 6, r.W - 12, 34);
+            bool on = live.SavesEdits(id), over = box.Contains(ui.Input.Pointer);
+            ui.Place("save edits", box);
+            if (over) { ui.Over(box); chrome.Tip(box, "Save play mode edits", "Ctrl L"); }
+            c.RoundFill(box, 11, on ? Theme.Accent : new Color(1, 1, 1, over ? 0.14f : 0.08f));
+            var shadow = c.TextShadow;
+            if (on) c.TextShadow = default;
+            c.Text(box.X + 10, ui.TextY(box), "Save play mode edits", on ? Theme.OnAccent : Theme.Text);
+            c.TextShadow = shadow;
+            var sw = new Rect(box.Right - 10 - 24, box.Center.Y - 7, 24, 14);
+            bool flip = FocusChrome.Switch(ui, sw, "save edits switch", on);
+            if (flip || ui.Clicked(box)) ToggleSaveEdits();
+            chrome.Key(box, "Ctrl L");
+            y = box.Bottom + 4 + 6;
+        }
+        // the name (click to rename), delete
+        var del = new Rect(r.Right - 14 - 24, y - 2, 24, 24);
         if (FocusChrome.IconButton(ui, del, Icon.Close, "inspector delete")) Commands.Send("delete " + me);
         var nameRow = new Rect(x - 4, y - 3, del.X - 4 - x + 4, 26);
         if (ui.Focused == "inspector name")
@@ -2504,12 +2542,12 @@ public sealed partial class StudioShell : IShell
         static Vector3 With(Vector3 v, int axis, float n) => axis switch { 0 => v with { X = n }, 1 => v with { Y = n }, 2 => v with { Z = n }, _ => new Vector3(n) };
         if (f.Addresses == null)
         {
-            if (Running && LiveEdit && axis < 3 && k.Run("get " + f.Address, Who.Check) is { Ok: true } got && Value.ParseJson(got.Text).TryVector3(out var kept))
+            if (Running && Saves(Selected()) && axis < 3 && k.Run("get " + f.Address, Who.Check) is { Ok: true } got && Value.ParseJson(got.Text).TryVector3(out var kept))
             {
-                // Live edit while running: the scene keeps the axis you typed on its own value (the others as they were
+                // saving its edits while running: the scene keeps the axis you typed on its own value (the others as they were
                 // in the scene, not where the game has them); the running game gets it on the running value
                 Commands.Send($"set {f.Address} {Lines.V(With(kept, axis, n))}");
-                Commands.Send($"now {f.Address} {Lines.V(With(f.Vector, axis, n))}");
+                SendEdit("now", f.Address, Lines.V(With(f.Vector, axis, n)), Selected());
                 return;
             }
             SendEdit(SetVerb, f.Address, Lines.V(With(f.Vector, axis, n)));

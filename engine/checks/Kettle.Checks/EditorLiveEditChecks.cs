@@ -46,17 +46,14 @@ static partial class EditorChecks
         r.Paused = true;   // running, paused: the checks step it
         k.Run("select Player", Who.Script);
         Run(30);
-        var pauseAt = At("pause"); var stopAt = At("stop"); var liveAt = At("live edit"); var runAt = At("run");
-        Expect.That(studio.Running && studio.LiveEdit && pauseAt.Right == stopAt.X && stopAt.Right == liveAt.X && runAt.Right == liveAt.Right
-                    && !Shown("run menu") && !Shown("tooltip"),
-            $"running: one run control, Pause | Stop with the time | Live edit (on by default), no menu ({pauseAt}, {stopAt}, {liveAt})");
-        d.Frame(rest with { Pointer = liveAt.Center });
-        d.Frame(rest with { Pointer = liveAt.Center });
-        Expect.That(studio.Chrome.TipShown == "Live edit on · your changes are kept" && At("tooltip").Y > liveAt.Bottom,
-            $"hovering Live edit says what it does and its key, under it (\"{studio.Chrome.TipShown}\")");
+        var pauseAt = At("pause"); var stopAt = At("stop"); var stepAt = At("step"); var runAt = At("run");
+        Expect.That(studio.Running && !studio.GameView && !Shown("live edit") && MathF.Abs(stopAt.W - pauseAt.W) < 0.5f && MathF.Abs(stepAt.W - pauseAt.W) < 0.5f
+                    && pauseAt.Right < stopAt.X && stopAt.Right < stepAt.X && runAt.Contains(stepAt.Center) && !Shown("tooltip"),
+            $"running: the run pill, Pause | Stop with the time | Step, three equal thirds; no Live edit switch ({pauseAt}, {stopAt}, {stepAt})");
         d.Frame(rest with { Pointer = stopAt.Center });
         d.Frame(rest with { Pointer = stopAt.Center });
-        Expect.Equal("Stop", studio.Chrome.TipShown, "hovering Stop: its tooltip (with Ctrl P on a key cap, not on the button)");
+        Expect.That(studio.Chrome.TipShown == "Stop" && At("tooltip").Y > runAt.Bottom && At("tooltip").Y < runAt.Bottom + 12,
+            $"hovering Stop: its tooltip just under the pill (\"{studio.Chrome.TipShown}\" at {At("tooltip")})");
         Run(2);
         Expect.That(!Shown("inspector apply all") && !Shown("restart"), "no Apply, no Restart");
 
@@ -77,10 +74,14 @@ static partial class EditorChecks
             Run(30);
         }
 
-        // Live edit on: an edit changes the running game and the scene, in History
+        // Save play mode edits (off by default): on, an edit changes the running game and the scene, in History
+        Expect.That(Shown("save edits") && !k.Live.SavesEdits(player.Id) && At("save edits").Bottom < At("inspector name").Y,
+            "running: Save play mode edits above the name, off by default");
+        Click("save edits");
+        Expect.That(k.Live.SavesEdits(player.Id), "a click turns it on for the player");
         int undo = k.History.UndoStack.Count;
         Type("field Walker.speed", "9");
-        Expect.Equal("9", k.Run("live Player.Walker.speed", Who.Check).Text, "Live edit: the running game changes");
+        Expect.Equal("9", k.Run("live Player.Walker.speed", Who.Check).Text, "saved: the running game changes");
         Expect.Equal("9", walker.Get("speed")?.ToJson(), "and the scene keeps it");
         Expect.Equal(undo + 1, k.History.UndoStack.Count, "in History");
         Expect.That(studio.Toasts.Latest?.Contains("speed") != true, $"and no toast says it: the game shows it ({studio.Toasts.Latest})");
@@ -100,31 +101,17 @@ static partial class EditorChecks
         Expect.That(MathF.Abs(keptMove.X - dragged.X) < 0.02f && MathF.Abs(keptMove.Z) < 0.01f,
             $"the scene keeps the move from where it starts, not the walk ({keptMove})");
 
-        // Live edit off: edits last until Stop, and Stop offers to keep them
-        Click("live edit");
-        Expect.That(!studio.LiveEdit, "Live edit off: a click on the run control's last part");
+        // Ctrl L flips it back: edits last until Stop, and Stop offers to keep them
         studio.Frame(rest with { Down = ViewKeys.Ctrl | ViewKeys.L, Hit = ViewKeys.L }, c, null);
         Run(5);
-        Expect.That(studio.LiveEdit, "Ctrl L flips it back on");
-        studio.Frame(rest with { Down = ViewKeys.Ctrl | ViewKeys.L, Hit = ViewKeys.L }, c, null);
-        Run(5);
-        Expect.That(!studio.LiveEdit, "and off again");
-        Expect.That(studio.Toasts.Latest?.StartsWith("Live edit", StringComparison.Ordinal) != true, "no toast for flipping it (the pen and its tooltip say)");
+        Expect.That(!k.Live.SavesEdits(player.Id), "Ctrl L: the player's edits not saved");
+        Expect.That(studio.Toasts.Latest?.StartsWith("Live edit", StringComparison.Ordinal) != true, "no toast for flipping it");
         undo = k.History.UndoStack.Count;
         Type("field Walker.speed", "3");
         Expect.Equal("3", k.Run("live Player.Walker.speed", Who.Check).Text, "off: the running game changes");
         Expect.Equal("9", walker.Get("speed")?.ToJson(), "the scene doesn't");
         Expect.Equal(undo, k.History.UndoStack.Count, "nor History");
-        Expect.Equal("For this run only · Speed 9 → 3", studio.Toasts.Latest, "one quiet toast says the edit is for this run only");
-        int toasts = studio.Toasts.Count;
-        Type("field Walker.speed", "4");
-        Expect.That(studio.Toasts.Latest == "For this run only · Speed 3 → 4" && studio.Toasts.Count <= toasts, $"the next edit updates the same toast ({studio.Toasts.Latest})");
-        Click("toast action");
-        Expect.Equal("4", walker.Get("speed")?.ToJson(), "its Keep keeps that change in the scene");
-        Expect.Equal(undo + 1, k.History.UndoStack.Count, "as an undoable step");
-        undo = k.History.UndoStack.Count;
-        Type("field Walker.speed", "3");
-        Expect.Equal("4", walker.Get("speed")?.ToJson(), "a later edit is for this run only again");
+        Expect.That(studio.Toasts.Latest?.StartsWith("For this run only", StringComparison.Ordinal) != true, $"edits never toast ({studio.Toasts.Latest})");
         // an asset too: Live off, the running game's copy only
         const string noonPath = "prefabs/Noon.asset";
         Expect.That(r.Asset<NowProfile>(noonPath) is { fogEnd: 900 }, "the running game has loaded the asset");
@@ -141,28 +128,32 @@ static partial class EditorChecks
         Expect.That(studio.Commands.Send("create Lantern"), "Live off, create goes through: " + studio.Commands.LastAnswer);
         Expect.That(studio.Commands.LastForNow && k.Scene.FindPath("Lantern") == null && k.Live.Active.roots.Exists(e => e.name == "Lantern"),
             "as now create: the running game has the Lantern, the scene doesn't");
-        Expect.That(studio.Toasts.Latest?.StartsWith("For this run only · ", StringComparison.Ordinal) == true, "and the quiet toast says so: " + studio.Toasts.Latest);
+        Expect.That(studio.Toasts.Latest?.StartsWith("For this run only", StringComparison.Ordinal) != true, "and no toast says so: " + studio.Toasts.Latest);
         Expect.Equal(undo, k.History.UndoStack.Count, "not in History");
         studio.PlayStop();
         Run(5);
-        Expect.That(!studio.Running && studio.Toasts.Latest == "Stopped · 3 changes from this run weren't kept" && Shown("toast action"),
-            $"Stop: the toast offers to keep them (\"{studio.Toasts.Latest}\")");
-        Expect.Equal("4", k.Run("live Player.Walker.speed", Who.Check).Text, "stopped: back as the scene has it");
+        Expect.That(!studio.Running && !studio.GameView && studio.Toasts.Latest == "Stopped · 3 changes from this run weren't kept" && Shown("toast action"),
+            $"Stop: the Editor, and the toast offers to keep them (\"{studio.Toasts.Latest}\")");
+        Expect.Equal("9", k.Run("live Player.Walker.speed", Who.Check).Text, "stopped: back as the scene has it");
         Expect.That(r.Asset<NowProfile>(noonPath) is { fogEnd: 900 }, "and the asset as its file has it");
         Click("toast action");
         Expect.Equal("3", walker.Get("speed")?.ToJson(), "Keep them: the run's change is in the scene");
         Expect.Equal("600", Fog(), "and the asset's in its file");
         Expect.That(k.Scene.FindPath("Lantern") != null, "and the Lantern made for the run is in the scene");
         Expect.Equal(undo + 1, k.History.UndoStack.Count, "as one step");
-        Expect.That(Shown("play") && Shown("live edit") && At("play").Right == At("live edit").X && !Shown("pause") && !Shown("stop"),
-            "stopped: Play | Live edit (set it before you run; stopped, edits change the scene whatever it says)");
+        Expect.That(Shown("play") && Shown("pause") && Shown("step") && !Shown("stop") && !Shown("live edit"),
+            "stopped: Pause | Play | Step (Pause works before Play too)");
         Type("field Walker.speed", "5");
         Expect.Equal("5", walker.Get("speed")?.ToJson(), "stopped, an edit changes the scene");
         Expect.Equal("5", k.Run("live Player.Walker.speed", Who.Check).Text, "and the scene held at its start follows");
-        studio.LiveEdit = true;
         studio.PlayStop();
         r.Paused = true;
         Run(5);
+        Expect.That(studio.GameView && !Shown("scene panel") && !Shown("tool select") && !Shown("session panel") && Shown("stop") && Shown("game"),
+            "Play goes to Game: only the run pill");
+        studio.Frame(rest with { Down = ViewKeys.F4, Hit = ViewKeys.F4 }, c, null);
+        Run(5);
+        Expect.That(!studio.GameView && Shown("scene panel") && studio.Running, "F4: the Editor again, still running");
 
         // the game's spawned objects in the hierarchy, marked runtime, with Keep
         k.Run("add Camera Spawner", Who.Script);
@@ -180,16 +171,16 @@ static partial class EditorChecks
         Run(30);
         Expect.That(Shown("runtime Camera/Spark"), "still listed as runtime");
 
-        // F1 hides the editor while running; Stop brings it back (not the stopped scene's camera with only the pill)
+        // Game hides the editor while running; Stop brings it back
         Expect.That(studio.Running, "still running");
-        studio.Frame(rest with { Down = ViewKeys.F1, Hit = ViewKeys.F1 }, c, null);
+        studio.Frame(rest with { Down = ViewKeys.F4, Hit = ViewKeys.F4 }, c, null);
         Run(2);
-        Expect.That(studio.Playing, "F1: the editor hidden");
+        Expect.That(studio.GameView, "F4: Game");
         studio.Frame(rest with { Down = ViewKeys.P | ViewKeys.Ctrl, Hit = ViewKeys.P }, c, null);
         Run(2);
-        Expect.That(!studio.Running && !studio.Playing, "Ctrl P while hidden stops, and the editor comes back");
+        Expect.That(!studio.Running && !studio.GameView, "Ctrl P in Game stops, and the Editor comes back");
 
         studio.Dispose();
-        Note.Add("running: Live edit on reaches the running game and the scene (a drag keeps your move, not the walk); off lasts until Stop, whose toast keeps them; what drives a value (Walker); stopped edits the scene; spawned objects listed runtime, never kept");
+        Note.Add("running: Live edit on reaches the running game and the scene (a drag keeps your move, not the walk); off lasts until Stop, whose toast keeps them (no edit toasts); Play goes to Game, F4 and Stop back to the Editor; what drives a value (Walker); stopped edits the scene; spawned objects listed runtime, never kept");
     }
 }

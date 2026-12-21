@@ -18,7 +18,7 @@ static partial class EditorChecks
         using var rig = new Rig("shell");
         var k = rig.K;
         var c = CanvasAt(1, out _);
-        var studio = new StudioShell(k) { Panels = PanelMode.Focus };
+        var studio = new StudioShell(k) { Panels = PanelMode.Focus, SaveEditsByDefault = true };   // it runs: its edits reach the scene
         var d = new Driver(studio, c);
         var rest = new ShellInput { Pointer = new(640, 400), Dt = 1 / 60f };
         void Run(int frames, ShellInput? input = null) { for (int i = 0; i < frames; i++) studio.Frame(input ?? rest, c, null); }
@@ -32,15 +32,14 @@ static partial class EditorChecks
         k.Run("select none", Who.Script);
         Run(30);
         Fits(c, "the shell at rest");
-        var kettle = At("kettle menu"); var selector = At("scene selector"); var search = At("search"); var history = At("history"); var scenePanel = At("scene panel");
-        Expect.That(kettle.X < selector.X && selector.X < search.X && search.X < history.X && history.X < scenePanel.X
+        var kettle = At("kettle menu"); var selector = At("scene selector"); var scenePanel = At("scene panel");
+        Expect.That(kettle.X < selector.X && selector.X < scenePanel.X && !Shown("search")
                     && kettle.X > m && scenePanel.Right < m + FocusChrome.Corner && selector.Bottom < m + FocusChrome.Head,
-            $"the scene corner: Kettle, the scene's name, search, History, its toggle ({kettle}, {selector}, {search}, {history}, {scenePanel})");
-        var sessionPanel = At("session panel"); var faces = At("people"); var pause = At("pause"); var play = At("stop"); var liveEdit = At("live edit"); var run = At("run");
-        Expect.That(sessionPanel.X > 1280 - m - FocusChrome.Corner && sessionPanel.X < faces.X && faces.Right < pause.X && pause.Right == play.X && play.Right == liveEdit.X
-                    && run.X == pause.X && run.Right == liveEdit.Right && !Shown("restart") && !Shown("run menu")
-                    && run.Right <= 1280 - m && run.Bottom < m + FocusChrome.Head,
-            $"the session corner while running: its toggle, the people, then one run control Pause | Stop with the run's time | Live edit; no Restart, no menu ({sessionPanel}, {faces}, {pause}, {play}, {liveEdit})");
+            $"the scene corner: Kettle, Scenes, its toggle; no search button ({kettle}, {selector}, {scenePanel})");
+        var sessionPanel = At("session panel"); var faces = At("people"); var history = At("history"); var share = At("share");
+        Expect.That(sessionPanel.X > 1280 - m - FocusChrome.Corner && sessionPanel.X < faces.X && faces.Right < history.X && history.Right < share.X
+                    && share.Right <= 1280 - m && share.Bottom < m + FocusChrome.Head && !Shown("restart") && !Shown("run menu"),
+            $"the people corner: its toggle, the people, History, Share; no Restart, no menu ({sessionPanel}, {faces}, {history}, {share})");
         Expect.That(Shown("invite") && At("invite").X > faces.X, "alone: the invite circle after your face");
         var library = At("library"); var select = At("tool select"); var more = At("tool more");
         Expect.That(MathF.Abs((library.X + more.Right) / 2 - 640) < 8 && library.X < select.X && more.Bottom <= 720 - m && more.Bottom > 720 - m - FocusChrome.Bar,
@@ -71,14 +70,10 @@ static partial class EditorChecks
 
         // ---- the inspector, round 3: name and switch, Transform as Position / Rotation / Scale, cards, + Add component ----
         var oakData = k.Scene.FindPath("World/Oak");
-        Expect.That(Shown("object active") && Shown("inspector name") && At("inspector name").Y < At("field Transform.localPosition.x").Y,
-            "the header: the name and its switch, above Transform");
+        Expect.That(!Shown("object active") && Shown("inspector name") && At("inspector name").Y < At("field Transform.localPosition.x").Y,
+            "the header: the name, no switch by it (the hierarchy has Active), above Transform");
         Expect.That(Shown("field Transform.localRotation") && Shown("field Transform.localScale") && !Shown("field Transform.localScale.x"),
             "Rotation and Scale as one number each while they can be");
-        Click("object active");
-        Expect.That(!oakData.Active, "the header's switch turns the object off");
-        Click("object active");
-        Expect.That(oakData.Active, "and on");
         Click("field Transform.localScale");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
         studio.Frame(rest with { Typed = "1.5" }, c, null);
@@ -151,7 +146,7 @@ static partial class EditorChecks
         Click("pill switch rotate");
         Expect.That(!Shown("tool rotate") && Shown("tool scale"), "switching Rotate off takes it out of the pill");
         Click("pill switch frame");
-        Expect.That(Shown("tool frame") && At("tool frame").X > At("tool scale").X, "switching Frame selection on adds it");
+        Expect.That(Shown("tool frame") && At("tool frame").Y < At("tool scale").Y, "switching Frame selection on adds it (a View tool: the second row)");
         // drag Scale's handle above Select
         var grab = At("pill handle scale").Center; var onto = At("pill handle select").Center - new Vector2(0, 8);
         d.Frame(new ShellInput { Pointer = grab });
@@ -322,14 +317,14 @@ static partial class EditorChecks
         Run(5);
         Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]) == "World/Oak" && studio.Showing == StudioShell.Menu.None,
             "Enter selects it and closes the search");
-        Click("search");
+        Key(ViewKeys.Ctrl | ViewKeys.K);
         studio.Frame(rest with { Typed = "pause" }, c, null);
         Run(2);
         Expect.That(studio.Chrome.Results.Any(f => f.Kind == FoundKind.Do && f.Label.Contains("Pause")), "Do: Pause or resume");
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
         Run(5);
         Expect.That(studio.Showing == StudioShell.Menu.None, "Escape closes it");
-        Click("search");
+        Key(ViewKeys.Ctrl | ViewKeys.K);
         studio.Frame(rest with { Typed = "set World/Oak.Transform.localScale (2, 2, 2)" }, c, null);
         Run(2);
         studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
@@ -383,42 +378,47 @@ static partial class EditorChecks
         Run(5);
         Expect.That(studio.Showing == StudioShell.Menu.None && studio.Versions.Chosen == 0, "a click in the world closes it");
 
-        // ---- the session corner: Pause (F2) and Stop/Play (Ctrl P); the editor hidden (F1), its compact pill ----
+        // ---- the run pill: Pause (F2), Play/Stop (Ctrl P), Step (F3); Editor | Game (F4) ----
         bool paused = k.Live.Runtime.Paused;
         Click("pause");
-        Expect.That(k.Live.Runtime.Paused != paused, "the corner's Pause");
+        Expect.That(k.Live.Runtime.Paused != paused, "the run pill's Pause");
         Key(ViewKeys.F2);
         Expect.That(k.Live.Runtime.Paused == paused, "F2 too");
         int sent = studio.Commands.Sent.Count;
         Key(ViewKeys.Ctrl | ViewKeys.R);
         Expect.That(!studio.Commands.Sent.Skip(sent).Contains("restart scene"), "no Restart: Ctrl R does nothing (Stop, then Play)");
-        // Ctrl P: stop and play (fifth round: running or stopped is one switch, the editor shown or hidden another)
         Key(ViewKeys.Ctrl | ViewKeys.P);
-        Expect.That(studio.Commands.Sent.Skip(sent).Contains("stop") && !studio.Running && Shown("play") && !Shown("pause"),
-            "Ctrl P stops: the corner's blue Play alone, no Pause while stopped");
-        Expect.That(!studio.Playing && Shown("scene panel"), "stopping doesn't hide the editor");
+        Expect.That(studio.Commands.Sent.Skip(sent).Contains("stop") && !studio.Running && Shown("play") && Shown("pause") && Shown("step") && !Shown("stop"),
+            "Ctrl P stops: Pause · Play · Step");
+        Expect.That(!studio.GameView && Shown("scene panel"), "stopping goes to the Editor");
+        // Pause before Play: the run starts paused
+        Key(ViewKeys.F2);
+        Expect.That(!studio.Running && k.Live.Runtime.Paused, "stopped, F2 arms the pause");
+        Key(ViewKeys.F2);
+        Expect.That(!k.Live.Runtime.Paused, "and F2 again lets it go");
         Click("play");
-        Expect.That(studio.Running && Shown("stop") && Shown("pause") && !studio.Playing && Shown("scene panel"),
-            "Play runs it from its base in the same window, the editor still shown: Stop with the run's time and Pause");
-        // running with Live edit on your edits get no toast (editor-live-edit checks that); the rest of this check reads
-        // the toasts' words, so they're let through
+        Expect.That(studio.Running && Shown("stop") && Shown("pause") && studio.GameView && !Shown("scene panel") && !Shown("tool select") && !Shown("scene selector") && !Shown("session panel"),
+            "Play runs it and goes to Game: the corners and the tool pill gone, the run pill alone");
+        var pill = At("run");
+        Expect.That(MathF.Abs(pill.W - FocusChrome.RunW) < 0.5f && MathF.Abs(pill.H - FocusChrome.RunH) < 0.5f && MathF.Abs(pill.Center.X - 640) < 1 && pill.Y == m,
+            $"the run pill: 232 × 83, top centre ({pill})");
+        Expect.That(At("pause").Right < At("stop").X && At("stop").Right < At("step").X && At("editor").Y > At("stop").Bottom && At("editor").Right < At("game").X,
+            "Pause · Stop · Step over Editor | Game");
+        Expect.That(!Shown("invite") && !Shown("people"), "no people in Game");
+        // the keys only while Alt is held (0.4 s)
+        Expect.That(!Shown("key badge"), "no key badges by themselves");
+        // running with your edits: no toast says them (edits never toast); the rest of this check reads toasts' words
         studio.Toasts.Quiet = null;
-        Key(ViewKeys.F1);
-        Expect.That(studio.Playing && studio.Running && !Shown("scene panel") && !Shown("tool select") && !Shown("scene selector") && !Shown("session panel"),
-            "F1 hides the editor: the game, the corners and the tool pill gone");
-        Expect.That(Shown("edit") && Shown("pause") && !Shown("restart") && Shown("stop") && Shown("live edit") && !Shown("people") && At("edit").Right <= 1280 - m && At("edit").Y < m + 10
-                    && At("pause").Right == At("stop").X && At("stop").Right == At("live edit").X && At("live edit").Right < At("edit").X,
-            "the editor hidden: only a small pill, the run control (Pause | Stop | Live edit) and Editor; no avatars");
-        foreach (var (key, part) in new[] { ("key pause", "pause"), ("key stop", "stop"), ("key live", "live edit"), ("key editor", "edit") })
-            Expect.That(Shown(key) && At(key).Y > At(part).Bottom && MathF.Abs(At(key).Center.X - At(part).Center.X) < 1,
-                $"its key floats under {part}, centred ({At(key)} under {At(part)})");
-        Expect.That(!Shown("invite"), "no invite circle with the editor hidden");
-        Key(ViewKeys.F1);
-        Expect.That(!studio.Playing && Shown("scene panel") && Shown("stop"), "F1 shows the editor again, still running");
-        Key(ViewKeys.F1);
-        Expect.That(studio.Playing, "and hides it again");
-        Click("edit");
-        Expect.That(!studio.Playing, "the pill's Editor shows it too");
+        Key(ViewKeys.F4);
+        Expect.That(!studio.GameView && studio.Running && Shown("scene panel") && Shown("stop"), "F4: the Editor, still running");
+        Key(ViewKeys.F4);
+        Expect.That(studio.GameView, "and Game again");
+        Click("editor");
+        Expect.That(!studio.GameView, "the pill's Editor too");
+        // Step: running, it pauses and steps
+        sent = studio.Commands.Sent.Count;
+        Key(ViewKeys.F3);
+        Expect.That(studio.Commands.Sent.Skip(sent).Contains("step"), "F3 steps a frame");
 
         // ---- several selected (round 4): "3 objects · 2 Lamp, 1 Oak", a chip each, only what they all have ----
         Expect.That(k.Run("place \"prefabs/lamp.prefab.json\" in World at (-4, 0, 4)", Who.Script).Ok && k.Run("place \"prefabs/lamp.prefab.json\" in World at (-6, 0, 4)", Who.Script).Ok, "two lamps");
@@ -702,7 +702,7 @@ static partial class EditorChecks
         Run(10);
         Expect.Equal("[[0,0,0],[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "a row's field sets its item (a vector as x, y, z)");
         Click("large remove 0");
-        Expect.That(studio.LiveEdit, "a click on the library's window doesn't reach the inspector's Live edit switch under it");
+        Expect.That(k.Live == null || k.Live.SaveEditsChoices.Count == 0, "a click on the library's window doesn't reach the inspector's Save play mode edits under it");
         Expect.Equal("[[5,0,5],[3,0,1],[4,1,0]]", Waypoints(), "a row's x removes it");
         Expect.Equal("Oak · Waypoints: removed row 0", studio.Toasts.Latest, "the toast says it in words");
         Click("large add");

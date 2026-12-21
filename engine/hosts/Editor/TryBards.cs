@@ -181,7 +181,7 @@ static class TryBards
                 }
                 break;
             case "studio":
-                Console.WriteLine("opening the Studio editor (F1 plays and goes back to editing)…");
+                Console.WriteLine("opening the Studio editor (Ctrl P plays and stops, F4 switches Editor | Game)…");
                 return Cli.Run(["--project", project, "--shell", "studio"]);
             case "share":
                 Console.WriteLine("sharing Bards: opening the Studio editor in a session others can join…");

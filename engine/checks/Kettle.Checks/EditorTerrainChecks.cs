@@ -42,7 +42,7 @@ static partial class EditorChecks
         var live = bridge.Start();
         r.Paused = true;
         var c = CanvasAt(1, out _);
-        var studio = new StudioShell(k) { Panels = PanelMode.Focus };
+        var studio = new StudioShell(k) { Panels = PanelMode.Focus, SaveEditsByDefault = true };
         var d = new Driver(studio, c);
         var rest = new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f };
         void Run(int frames) { for (int i = 0; i < frames; i++) studio.Frame(rest, c, null); }
@@ -124,16 +124,16 @@ static partial class EditorChecks
             d.Click(new Vector2(track.X + track.W * 0.25f, track.Center.Y)); Run(2);
             Expect.That(MathF.Abs(studio.BrushRadius - (0.5f + 0.25f * 99.5f)) < 1, $"a click a quarter along Size sets a quarter of it ({studio.BrushRadius})");
 
-            // Live edit off: the running game only, no entry
-            studio.LiveEdit = false; Run(2);
+            // the run not saving edits: the running game only, no entry
+            studio.SaveEditsByDefault = false; Run(2);
             undo = k.History.UndoStack.Count; lines = Lines();
             float h0 = H(under.X, under.Z);
             studio.Frame(rest with { Pointer = mid, Pressed = true, Held = true }, c, null);
             for (int i = 0; i < 8; i++) studio.Frame(rest with { Pointer = mid, Held = true }, c, null);
             studio.Frame(rest with { Pointer = mid, Released = true }, c, null);
             Expect.That(H(under.X, under.Z) > h0 && k.History.UndoStack.Count == undo && Lines() == lines,
-                "with Live edit off the stroke changes the running game only (no entry, the file as it was)");
-            studio.LiveEdit = true; Run(2);
+                "not saving play mode edits, the stroke changes the running game only (no entry, the file as it was)");
+            studio.SaveEditsByDefault = true; Run(2);
 
             // More sculpt brushes: the one picked takes the last sculpt slot
             Click("brush more");

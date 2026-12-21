@@ -151,11 +151,11 @@ sealed class ShellHost : IDisposable
                 if (Settings.Path == null) return;
                 try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
-            if (Settings?.LiveEdit is { } liveEdit) shown.LiveEdit = liveEdit;
-            shown.LiveEditChosen += on =>
+            if (Settings?.SaveEdits is { } saveEdits) shown.SaveEditsByDefault = saveEdits;
+            shown.SaveEditsChosen += on =>
             {
                 if (Settings == null) return;
-                Settings.LiveEdit = on;
+                Settings.SaveEdits = on;
                 if (Settings.Path == null) return;
                 try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
@@ -190,6 +190,9 @@ sealed class ShellHost : IDisposable
     /// <summary>Every command line the shells sent this session, in order.</summary>
     public IEnumerable<string> Sent => Current != null ? sentBefore.Concat(Current.Commands.Sent) : sentBefore;
 
+    /// <summary>Keys held down through every frame until let go ("keys down alt" … "keys up"): Alt for the key badges.</summary>
+    public ViewKeys Holding;
+
     public void Frame(in ShellInput input)
     {
         if (Current == null) return;
@@ -197,6 +200,7 @@ sealed class ShellHost : IDisposable
         // a scripted frame with no time is one fixed step (headless runs tick at 60 Hz), so slides and toasts move
         var step = input;
         if (step.Dt <= 0) step.Dt = 1 / 60f;
+        step.Down |= Holding;
         Thumbnails?.Pump();
         Current.Frame(step, canvas, s.Renderer);
     }

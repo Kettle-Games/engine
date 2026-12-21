@@ -320,7 +320,7 @@ public sealed partial class StudioShell
             if (tool == TerrainTool.Scatter && stroke.Kind == null) { Commands.LastRefusal("nothing to scatter: this scene has no prop field"); return true; }
             try
             {
-                k.Terrain.Begin(brushOn, stroke, Who.Mouse, LayerFor(b), forNowOnly: Running && !LiveEdit);
+                k.Terrain.Begin(brushOn, stroke, Who.Mouse, LayerFor(b), forNowOnly: Running && !SavesByDefault);
                 k.Terrain.Dab(start.X, start.Z);
                 lastDabX = start.X; lastDabZ = start.Z;
             }
