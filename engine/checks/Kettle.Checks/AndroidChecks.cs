@@ -61,7 +61,13 @@ static class AndroidChecks
                 string image = Environment.GetEnvironmentVariable("KETTLE_ANDROID_IMAGE") is { Length: > 0 } i ? i : DefaultImage;
                 if (!Directory.Exists(Path.Combine(new[] { sdk }.Concat(image.Split(';')).ToArray())) || !File.Exists(emulator))
                 {
-                    var (got, gotText) = Sh(sdkmanager, 1200, "--install", image, "emulator", "platform-tools");
+                    // Google's download sometimes comes back broken ("unknown archive"): two more tries before failing
+                    int got = -1; string gotText = "";
+                    for (int attempt = 1; attempt <= 3 && got != 0; attempt++)
+                    {
+                        if (attempt > 1) { Note.Add($"sdkmanager try {attempt}"); Thread.Sleep(10_000); }
+                        (got, gotText) = Sh(sdkmanager, 1200, "--install", image, "emulator", "platform-tools");
+                    }
                     Expect.Equal(0, got, $"sdkmanager fetched {image} ({Free(sdk)} free)\n{Tail(gotText)}");
                 }
                 // one folder for the virtual device, which avdmanager writes and the emulator reads (left to themselves,
