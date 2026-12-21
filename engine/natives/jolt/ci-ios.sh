@@ -13,7 +13,13 @@ dotnet run --project probe/Desktop -c Release --nologo -v quiet > out/osx.txt
 # like engine/pipeline's PublishIos: a simulator app is a Release build, signed ad hoc afterwards
 dotnet build probe/Ios -c Release -r iossimulator-arm64 --nologo -v quiet -p:EnableCodeSigning=false -p:ValidateXcodeVersion=false
 APP="$(find probe/Ios/bin/Release -name 'JoltProbe.Ios.app' -type d | head -1)"
-codesign --force --sign - "$APP"
+# as engine/pipeline's Builder does: drop each binary's linker signature, sign it ad hoc, then the bundle
+# (re-signing only the bundle over the linker's signature gets the app killed at launch: "Code Signature Invalid")
+find "$APP" -type f -perm -u+x ! -name '*.dll' | while read -r f; do
+  if file "$f" | grep -q Mach-O; then codesign --remove-signature "$f" 2>/dev/null || true; codesign --force --timestamp=none --sign - "$f"; fi
+done
+codesign --force --timestamp=none --sign - "$APP"
+codesign --verify --verbose "$APP"
 echo "app: $APP ($(du -sh "$APP" | cut -f1))"
 
 # a simulated iPhone from the newest iOS runtime
