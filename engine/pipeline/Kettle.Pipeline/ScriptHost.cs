@@ -75,7 +75,7 @@ public sealed class ScriptHost : IDisposable
     public SwapReport Reload(Runtime runtime)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        if (Patch(clock) is { } patched) return patched.Methods < 0 ? null : patched.Report;
+        if (Patch(clock, runtime) is { } patched) return patched.Methods < 0 ? null : patched.Report;
         var r = Compile();
         double compiled = clock.Elapsed.TotalMilliseconds;
         if (!r.Ok)
@@ -97,7 +97,7 @@ public sealed class ScriptHost : IDisposable
 
     /// <summary>Edited method bodies patched into the running assembly: null when the edit needs the full build;
     /// Methods -1 when the edited files don't compile (the running code stays).</summary>
-    (int Methods, SwapReport Report)? Patch(System.Diagnostics.Stopwatch clock)
+    (int Methods, SwapReport Report)? Patch(System.Diagnostics.Stopwatch clock, Runtime runtime)
     {
         if (Assembly == null) return null;
         ScriptBuild.Patch p;
@@ -122,7 +122,8 @@ public sealed class ScriptHost : IDisposable
         build.Accept(p);
         Errors = Array.Empty<string>();
         if (p.Delta != null) Patches++;
-        var report = new SwapReport { Patched = p.Methods, InPlace = true };
+        if (p.AddedTypes > 0) runtime.Types.RegisterNew(Assembly);   // a new behaviour can be added at once
+        var report = new SwapReport { Patched = p.Methods, AddedMethods = p.AddedMethods, AddedTypes = p.AddedTypes, InPlace = true };
         Log.Info(FormattableString.Invariant($"{name}: generation {Generation} patched in {clock.Elapsed.TotalMilliseconds:0} ms — {report}"));
         return (p.Methods, report);
     }
