@@ -2033,6 +2033,21 @@ Fixed on the way:
   - Gap for the editor lane: the Studio's "All" panels layout (the headless default) never shares presence. Only the
     focus layout and the Game view do, so `mcp-attach`'s person runs `panels focus`.
 
+## One history with no seam (goal 6, net lane, 2026-12-21)
+
+- The undo timeline is kept on disk (`.kettle/history.jsonl`, `HistoryStore`), so undo, redo, revert, checkpoints and
+  `back` reach past closing the editor, a crash and reopening (`history-no-seam`). Entries read back keep their deltas,
+  so the History panel lists them as before.
+- A scene changed outside Kettle since the last save (a `git pull` in a terminal, another program) becomes one
+  undoable step, "changed outside Kettle". Undoing it puts back the scene as Kettle saved it, and undo carries on past
+  it.
+- Past 6,000 lines the file is compacted to its newest 2,000 entries.
+- **Automatic checkpoints** (`changes-auto`, slow). A project with `changes setup` checkpoints by itself. It does so
+  60 s after the last edit (the editor's loop calls `Changes.Idle`, which allocates nothing while waiting), before
+  get latest, switching branch, merging and restoring, and when the editor closes. Each commit is named
+  "auto (why): what changed". A plain git checkout is never committed to unasked. `changes auto on|off|now` turns it
+  on or off, or makes one now. Named checkpoints are unchanged.
+
 ## Voice and AI tools on Windows (net lane, 2026-12-21)
 
 - `kettle mcp --http 127.0.0.1:PORT`: MCP's Streamable HTTP on loopback, for tools that take only a URL. It needs a

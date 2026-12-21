@@ -190,15 +190,23 @@ static class SessionAgentLatencyChecks
         Expect.That(median <= 1 + slackMedian, $"most of the tool's edits show on the person's next frame (median {median} frames; {load})");
         // the next frame, or the one after when it lands just after a pump; one stall of the whole process may hold one
         // edit longer, never past ten
-        // judged by the clock of the person's own frames, from when the edit had arrived (the probe's time) to when the
-        // frame that showed it began, in 60 Hz frames (at least 1: the next frame). A stall of the frame thread itself
-        // (a loaded runner: 125 ms on macOS CI, then frames back to back to catch up, the session's reader thread a
-        // moment behind) is the machine's: those catch-up frames take no time, so they don't count as frames waited
+        // judged from when the edit had arrived (the probe's time), by the person's own frames: how many began before
+        // the one that showed it, and how long after arriving that one began, in 60 Hz frames; the smaller of the two
+        // (at least 1: the next frame). A loaded runner upsets either count alone, never both: on macOS CI the frame
+        // thread's sleep overran by up to 130 ms (few frames, a long time), then it ran frames back to back to catch up
+        // while the session's reader thread was a moment behind (many frames, no time). Kettle's own delay raises both
+        long FirstFrameAfter(long at)
+        {
+            long n = Math.Min(Volatile.Read(ref frame), frameAt.Length - 1);
+            for (long f = 1; f <= n; f++) if (frameAt[f] >= at) return f;
+            return n;
+        }
         long Waited(int i)
         {
             long f = Math.Min(seenFrame[i], frameAt.Length - 1);
-            double ms = (frameAt[f] - arrivedAt[i]) * 1000.0 / Stopwatch.Frequency;
-            return Math.Max(1, (long)Math.Ceiling(ms / FrameMs));
+            long byCount = f - FirstFrameAfter(arrivedAt[i]) + 1;
+            long byTime = (long)Math.Ceiling((frameAt[f] - arrivedAt[i]) * 1000.0 / Stopwatch.Frequency / FrameMs);
+            return Math.Max(1, Math.Min(byCount, byTime));
         }
         var afterArrival = Enumerable.Range(0, Edits).Select(Waited).OrderBy(x => x).ToList();
         string byArrival = string.Join(" ", Enumerable.Range(0, Edits).Select(Waited));

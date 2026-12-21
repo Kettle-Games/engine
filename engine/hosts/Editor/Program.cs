@@ -743,6 +743,7 @@ static class Cli
                 if (at != 0 && Environment.TickCount64 - at > 250 && Interlocked.CompareExchange(ref changedAt, 0, at) == at)
                     session.ReloadScripts();
                 session.PumpSession();
+                if (session.Kernel.Session == null) session.Kernel.Changes.Idle(DateTime.UtcNow);   // a checkpoint by itself once idle (goal 6)
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
                 if (runner == null || runner.Done) InputDevices.Read();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;
@@ -771,6 +772,9 @@ static class Cli
             File.WriteAllLines(Path.Combine(output, "shell-commands.kcmd"), sent);
         }
         int saved = session.Kernel.Save();
+        if (!headless && session.Kernel.Session == null)
+            try { if (session.Kernel.Changes.Auto("closing") is { } c) Log.Info("checkpoint " + c + " (closing)"); }
+            catch (Kettle.Kernel.CommandError e) { Log.Warn("checkpoint on closing: " + e.Message); }
         foreach (var p in session.Runtime.Problems) Log.Warn("problem: " + p);
         if (runner?.Failure != null) { Log.Error(runner.Failure); return 1; }
         if (runner != null)

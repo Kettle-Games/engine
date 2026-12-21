@@ -26,8 +26,13 @@ public sealed class CommandLog : IDisposable
         return list;
     }
 
+    /// <summary>While set, nothing is appended (an edit that is already in the files: the history's step for a scene
+    /// changed outside Kettle).</summary>
+    internal bool Paused;
+
     public void Append(Who who, string label, Command applied)
     {
+        if (Paused) return;
         if (writer == null)
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
