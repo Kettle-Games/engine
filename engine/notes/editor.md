@@ -5,6 +5,13 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 32 (the game's shader names in the Studio):**
+- Session.Open loads the project's shader-map.json (`Kettle.Render.ShaderMap.Load`) right after the project,
+  before the kernel opens scenes or any script loads, as the player does. Bards (freshly converted, 49 names): its
+  materials now draw with their Kettle shaders in the Studio instead of the lit fallback. The ground's paths, the
+  fog, the trees' colours and the moat's water now match the player's (docs/status/bards/overworld.jpg). Without
+  the map on top, with it below: docs/status/editor/shader-map-town.jpg and shader-map-spawn.jpg.
+
 **Round 31 (Kettle is general: the Bards-only parts of the editor's code move to ports/bards):**
 - `kettle bards` is now `kettle try <unity folder> [--name <n>] [--port <dir>] [--out …] [--play | --studio |
   --build-only | --share | --join <link>] [--reuse]`, for any Unity project (hosts/Editor/TryUnity.cs).
