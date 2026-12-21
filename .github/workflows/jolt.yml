@@ -5,7 +5,7 @@ name: jolt
 on:
   push:
     branches: [jolt]
-    paths: ['engine/natives/jolt/**', '.github/workflows/jolt.yml']
+    paths: ['engine/natives/jolt/**', '!engine/natives/jolt/**/*.md', '.github/workflows/jolt.yml']
   workflow_dispatch:
 
 concurrency:
