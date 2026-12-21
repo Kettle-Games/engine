@@ -163,7 +163,10 @@ static class KillChecks
                 if (who == null)
                 {
                     Expect.Equal(0, p.ExitCode, "the editor ran the rest of the script\n" + Tail(said.ToString(), 3000));
-                    SessionProcessChecks.Finish(server, "kettle serve");
+                    // its output is already being read (into said): wait for it to end, not read it again
+                    if (!server.WaitForExit(120_000)) { server.Kill(true); throw new CheckFailed("kettle serve didn't end after the editor left\n" + Tail(said.ToString(), 3000)); }
+                    server.WaitForExit();
+                    Expect.Equal(0, server.ExitCode, "kettle serve ended cleanly\n" + Tail(said.ToString(), 3000));
                     confirmed = remaining;
                 }
                 // what the server holds: a copy of its folder reopened (killed, ended, or still running: its unsaved edits

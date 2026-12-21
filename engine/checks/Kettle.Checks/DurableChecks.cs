@@ -71,7 +71,9 @@ static class DurableChecks
                 want = KernelChecks.Text(k);
                 undo = string.Join("\n", k.History.UndoStack.Select(e => e.Label));
                 sceneBefore = File.ReadAllText(scene);
-                logBefore = File.ReadAllText(log);
+                // shared: the open kernel keeps its log open for writing, which Windows lets only a sharing reader past
+                using (var r = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+                    logBefore = r.ReadToEnd();
                 Expect.That(k.Run("save", Who.Check).Ok, "the save that is cut short");
             }
             // as the kill left it: the saved line never came, nor the log's emptying; the scene written or not yet
