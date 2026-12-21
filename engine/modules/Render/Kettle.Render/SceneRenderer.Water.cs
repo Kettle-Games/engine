@@ -5,14 +5,14 @@ using Kettle.Platform;
 namespace Kettle.Render;
 
 /// <summary>
-/// Bards' water: a model or shape whose material is on "Bards/Water" (Generate Open World's lakes, ponds, the moat, the
+/// Bards' water: a model or shape whose material is on "Kettle/Water" (Generate Open World's lakes, ponds, the moat, the
 /// swamp and the rivers). It draws in its own pass after the opaque scene (Unity's Transparent-10, before the ground
 /// fog and the see-through draws), reading a copy of the opaque picture and its depth: Shaders/water.hlsl, ported from
 /// Bards' own shader. Rivers' meshes carry their downstream direction in uv1 (their extras).
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    internal const string WaterShader = "Bards/Water";
+    internal const string WaterShader = "Kettle/Water";
 
     [StructLayout(LayoutKind.Sequential)]
     struct WaterData
@@ -43,7 +43,7 @@ public sealed partial class SceneRenderer
 
     internal static bool IsWater(Material m) => m?.shader?.name == WaterShader;
 
-    /// <summary>A sub-mesh of a script's or a scene's mesh on "Bards/Water" (a MeshRenderer's).</summary>
+    /// <summary>A sub-mesh of a script's or a scene's mesh on "Kettle/Water" (a MeshRenderer's).</summary>
     internal void DrawWater(MeshData mesh, int subMesh, in Matrix4x4 world, Material material)
     {
         if (mesh == null || mesh.Indices.Count == 0) return;
@@ -66,7 +66,7 @@ public sealed partial class SceneRenderer
 
     void DisposeWater() => Release(waterPipeline);
 
-    /// <summary>A sub-mesh on "Bards/Water": drawn in the water pass, with the material's look.</summary>
+    /// <summary>A sub-mesh on "Kettle/Water": drawn in the water pass, with the material's look.</summary>
     void AddWater(int mesh, int firstIndex, int indexCount, in Matrix4x4 world, Material m)
     {
         ref var d = ref AddDraw(mesh, firstIndex, indexCount, world, defaultMaterial, false);

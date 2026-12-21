@@ -5,23 +5,23 @@ using Kettle.Platform;
 namespace Kettle.Render;
 
 /// <summary>
-/// Bards' sky and fog. A camera that clears to its skybox, with RenderSettings.skybox on "Bards/Gradient Sky" (Bards'
+/// Bards' sky and fog. A camera that clears to its skybox, with RenderSettings.skybox on "Kettle/Gradient Sky" (Bards'
 /// Atmosphere sets one), draws that sky behind everything (sky.hlsl, Kettle's take on Bards' sky shader) instead of
 /// its background colour. The fog of the lit, grass and foliage shaders takes Atmosphere's globals
-/// (<c>_BardsFogSun</c>, <c>_BardsFogSunColor</c>, <c>_BardsFogHalo</c>, <c>_BardsHeightFog</c>, <c>_BardsFogSky</c>,
-/// <c>_BardsFogZenith</c>, <c>_BardsFogLimit</c>): capped, in the colour of the sky behind, with height fog. Without
+/// (<c>_AtmosphereSun</c>, <c>_AtmosphereSunColor</c>, <c>_AtmosphereHalo</c>, <c>_HeightFog</c>, <c>_AtmosphereSky</c>,
+/// <c>_AtmosphereZenith</c>, <c>_FogLimit</c>): capped, in the colour of the sky behind, with height fog. Without
 /// them (no Atmosphere) the fog is the scene's plain fog, as before.
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    internal const string SkyShader = "Bards/Gradient Sky";
+    internal const string SkyShader = "Kettle/Gradient Sky";
 
     [StructLayout(LayoutKind.Sequential)]
     struct SkyUniforms
     {
         public Matrix4x4 InverseViewProjection;
         public Vector4 CameraPosition, FogColor;
-        public Vector4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+        public Vector4 AtmosphereSun, AtmosphereSunColor, AtmosphereHalo, HeightFog, AtmosphereSky, AtmosphereZenith, FogLimit;
         public Vector4 ZenithColor, HorizonColor, GroundColor, Shape, SunDirection, SunColor, SunShape;
         public Vector4 CloudColor, CloudShadeColor, Clouds, MoonDirection, MoonColor, MoonShape, Stars, StarAxis;
     }
@@ -33,10 +33,10 @@ public sealed partial class SceneRenderer
     /// <summary>Whether last frame drew Bards' sky behind the scene.</summary>
     public bool SkyDrawn => drawSky;
 
-    static readonly int FogSunId = Shader.PropertyToID("_BardsFogSun"), FogSunColorId = Shader.PropertyToID("_BardsFogSunColor"),
-        FogHaloId = Shader.PropertyToID("_BardsFogHalo"), HeightFogId = Shader.PropertyToID("_BardsHeightFog"),
-        FogSkyId = Shader.PropertyToID("_BardsFogSky"), FogZenithId = Shader.PropertyToID("_BardsFogZenith"),
-        FogLimitId = Shader.PropertyToID("_BardsFogLimit"),
+    static readonly int FogSunId = Shader.PropertyToID("_AtmosphereSun"), FogSunColorId = Shader.PropertyToID("_AtmosphereSunColor"),
+        FogHaloId = Shader.PropertyToID("_AtmosphereHalo"), HeightFogId = Shader.PropertyToID("_HeightFog"),
+        FogSkyId = Shader.PropertyToID("_AtmosphereSky"), FogZenithId = Shader.PropertyToID("_AtmosphereZenith"),
+        FogLimitId = Shader.PropertyToID("_FogLimit"),
         ZenithColorId = Shader.PropertyToID("_ZenithColor"), HorizonColorId = Shader.PropertyToID("_HorizonColor"),
         SkyGroundColorId = Shader.PropertyToID("_GroundColor"), SkyCurveId = Shader.PropertyToID("_SkyCurve"),
         GroundSharpnessId = Shader.PropertyToID("_GroundSharpness"), SkySunDirectionId = Shader.PropertyToID("_SunDirection"),
@@ -67,15 +67,15 @@ public sealed partial class SceneRenderer
     static Vector4 LinearColour(Vector4 c) => new(Linear(new Color(c.X, c.Y, c.Z, c.W)), c.W);
 
     /// <summary>Atmosphere's fog globals into the frame (all zero without one).</summary>
-    void BardsFog()
+    void AtmosphereFog()
     {
-        frameData.BardsFogSun = Shader.GetGlobalVector(FogSunId);
-        frameData.BardsFogSunColor = LinearColour(Shader.GetGlobalVector(FogSunColorId));
-        frameData.BardsFogHalo = Shader.GetGlobalVector(FogHaloId);
-        frameData.BardsHeightFog = Shader.GetGlobalVector(HeightFogId);
-        frameData.BardsFogSky = Shader.GetGlobalVector(FogSkyId);
-        frameData.BardsFogZenith = LinearColour(Shader.GetGlobalVector(FogZenithId));
-        frameData.BardsFogLimit = Shader.GetGlobalVector(FogLimitId);
+        frameData.AtmosphereSun = Shader.GetGlobalVector(FogSunId);
+        frameData.AtmosphereSunColor = LinearColour(Shader.GetGlobalVector(FogSunColorId));
+        frameData.AtmosphereHalo = Shader.GetGlobalVector(FogHaloId);
+        frameData.HeightFog = Shader.GetGlobalVector(HeightFogId);
+        frameData.AtmosphereSky = Shader.GetGlobalVector(FogSkyId);
+        frameData.AtmosphereZenith = LinearColour(Shader.GetGlobalVector(FogZenithId));
+        frameData.FogLimit = Shader.GetGlobalVector(FogLimitId);
     }
 
     /// <summary>Whether this frame draws Bards' sky (the camera clears to its skybox, and the skybox is Bards'), and
@@ -92,9 +92,9 @@ public sealed partial class SceneRenderer
         sky.CameraPosition = new Vector4(eye, 1);
         // the fog's colour where fog is on (a volume's or the script's), else the scene's
         sky.FogColor = frameData.FogColor.W > 0 ? frameData.FogColor with { W = 1 } : new Vector4(Linear(lighting.fogColor), 1);
-        sky.BardsFogSun = frameData.BardsFogSun; sky.BardsFogSunColor = frameData.BardsFogSunColor;
-        sky.BardsFogHalo = frameData.BardsFogHalo; sky.BardsHeightFog = frameData.BardsHeightFog;
-        sky.BardsFogSky = frameData.BardsFogSky; sky.BardsFogZenith = frameData.BardsFogZenith; sky.BardsFogLimit = frameData.BardsFogLimit;
+        sky.AtmosphereSun = frameData.AtmosphereSun; sky.AtmosphereSunColor = frameData.AtmosphereSunColor;
+        sky.AtmosphereHalo = frameData.AtmosphereHalo; sky.HeightFog = frameData.HeightFog;
+        sky.AtmosphereSky = frameData.AtmosphereSky; sky.AtmosphereZenith = frameData.AtmosphereZenith; sky.FogLimit = frameData.FogLimit;
         // the defaults are Bards' sky shader's own
         sky.ZenithColor = C(ZenithColorId, new Vector4(0.30f, 0.50f, 0.80f, 1));
         sky.HorizonColor = C(HorizonColorId, new Vector4(0.95f, 0.85f, 0.72f, 1));

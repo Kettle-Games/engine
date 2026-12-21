@@ -6,7 +6,7 @@ using TerrainComponent = Kettle.Terrain.Terrain;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' terrain look: a Terrain whose materialTemplate is on "Bards/Flat Terrain" (Bards' Atmosphere sets
+/// <summary>Bards' terrain look: a Terrain whose materialTemplate is on "Kettle/Flat Terrain" (Bards' Atmosphere sets
 /// it) draws its first layer's picture across it, times _Brightness, in Bards' flat lighting; without that template
 /// it keeps Kettle's two colours.</summary>
 static class FlatTerrainChecks
@@ -46,24 +46,24 @@ static class FlatTerrainChecks
     /// <summary>GroundDetail's globals as Bards' GroundDetail sets them, for the 32 m terrain at (-16, -8).</summary>
     static void SetGroundDetail(Texture2D mask, bool on)
     {
-        Shader.SetGlobalTexture("_BardsRoadMask", mask);
-        Shader.SetGlobalVector("_BardsRoadMaskInfo", new Vector4(64, 4, 8, 32f / 63));
-        Shader.SetGlobalVector("_BardsTerrainRect", new Vector4(-16, -8, 1f / 32, 1f / 32));
-        Shader.SetGlobalVector("_BardsGroundDetail", on ? new Vector4(1, 40, 60, 30) : Vector4.Zero);
-        Shader.SetGlobalVector("_BardsGroundTone", new Vector4(0.1f, 0.08f, 0.5f, 0.04f));
-        Shader.SetGlobalVector("_BardsGroundSpeck", new Vector4(4, 0.2f, 0.3f, 0.2f));
-        Shader.SetGlobalVector("_BardsRoadEdge", new Vector4(0.3f, 0.5f, 0.2f, 0.5f));
-        Shader.SetGlobalVector("_BardsRoadRuts", new Vector4(0.6f, 0.3f, 0.7f, 0.9f));
-        Shader.SetGlobalVector("_BardsStone0", new Vector4(0.6f, 0.3f, 0.08f, 0.8f));
-        Shader.SetGlobalVector("_BardsStone1", new Vector4(0.15f, 0.2f, 0.5f, 0.25f));
-        Shader.SetGlobalVector("_BardsStoneWear", new Vector4(1, 0.5f, 0, 0.1f));
-        Shader.SetGlobalVector("_BardsMoss", new Vector4(0.1f, 0.5f, 0.5f, 0.5f));
-        Shader.SetGlobalVector("_BardsRoadDirtColor", new Vector4(0.25f, 0.16f, 0.08f, 0.5f));
-        Shader.SetGlobalVector("_BardsRoadStoneColor", new Vector4(0.45f, 0.45f, 0.42f, 0.5f));
-        Shader.SetGlobalVector("_BardsMossColor", new Vector4(0.1f, 0.2f, 0.05f, 0.1f));
-        Shader.SetGlobalVector("_BardsStoneTint", new Vector4(0.5f, 0.45f, 0.4f, 0.1f));
-        Shader.SetGlobalVector("_BardsJointColor", new Vector4(0.05f, 0.05f, 0.04f, 0.6f));
-        Shader.SetGlobalVector("_BardsStoneGap", new Vector4(0.5f, 0.1f, 0.15f, 0.6f));
+        Shader.SetGlobalTexture("_RoadMask", mask);
+        Shader.SetGlobalVector("_RoadMaskInfo", new Vector4(64, 4, 8, 32f / 63));
+        Shader.SetGlobalVector("_TerrainRect", new Vector4(-16, -8, 1f / 32, 1f / 32));
+        Shader.SetGlobalVector("_GroundDetail", on ? new Vector4(1, 40, 60, 30) : Vector4.Zero);
+        Shader.SetGlobalVector("_GroundTone", new Vector4(0.1f, 0.08f, 0.5f, 0.04f));
+        Shader.SetGlobalVector("_GroundSpeck", new Vector4(4, 0.2f, 0.3f, 0.2f));
+        Shader.SetGlobalVector("_RoadEdge", new Vector4(0.3f, 0.5f, 0.2f, 0.5f));
+        Shader.SetGlobalVector("_RoadRuts", new Vector4(0.6f, 0.3f, 0.7f, 0.9f));
+        Shader.SetGlobalVector("_Stone0", new Vector4(0.6f, 0.3f, 0.08f, 0.8f));
+        Shader.SetGlobalVector("_Stone1", new Vector4(0.15f, 0.2f, 0.5f, 0.25f));
+        Shader.SetGlobalVector("_StoneWear", new Vector4(1, 0.5f, 0, 0.1f));
+        Shader.SetGlobalVector("_Moss", new Vector4(0.1f, 0.5f, 0.5f, 0.5f));
+        Shader.SetGlobalVector("_RoadDirtColor", new Vector4(0.25f, 0.16f, 0.08f, 0.5f));
+        Shader.SetGlobalVector("_RoadStoneColor", new Vector4(0.45f, 0.45f, 0.42f, 0.5f));
+        Shader.SetGlobalVector("_MossColor", new Vector4(0.1f, 0.2f, 0.05f, 0.1f));
+        Shader.SetGlobalVector("_StoneTint", new Vector4(0.5f, 0.45f, 0.4f, 0.1f));
+        Shader.SetGlobalVector("_JointColor", new Vector4(0.05f, 0.05f, 0.04f, 0.6f));
+        Shader.SetGlobalVector("_StoneGap", new Vector4(0.5f, 0.1f, 0.15f, 0.6f));
     }
 
     [Check("render-flat-terrain", Order = 43)]
@@ -89,7 +89,7 @@ static class FlatTerrainChecks
             var kettle = rr.RenderAndRead(scene);
 
             // on Bards' shader with no layer: its colour in Bards' lighting
-            var template = new Material(Shader.Find("Bards/Flat Terrain")) { name = "Bards Flat Terrain (Atmosphere)" };
+            var template = new Material(Shader.Find("Kettle/Flat Terrain")) { name = "Bards Flat Terrain (Atmosphere)" };
             terrain.materialTemplate = template;
             var flat = rr.RenderAndRead(scene);
             Expect.That(Changed(kettle, flat) > 1000, $"Bards' lighting, not Kettle's: {Changed(kettle, flat)} px");
@@ -201,7 +201,7 @@ static class FlatTerrainChecks
             Expect.Equal(0, Changed(kettle, rr.RenderAndRead(scene)), "without the template, Kettle's two colours");
             Note.Add($"left {left.r:F0},{left.g:F0},{left.b:F0}, right {right.r:F0},{right.g:F0},{right.b:F0}; ground detail: road {roadBox.r:F0},{roadBox.g:F0},{roadBox.b:F0}, spread {spread:F1} (was {plainSpread:F1}), {roadPx} px; {bytes} B over 10 frames");
         }
-        finally { Log.Written -= Count; Shader.SetGlobalVector("_BardsGroundDetail", Vector4.Zero); }
+        finally { Log.Written -= Count; Shader.SetGlobalVector("_GroundDetail", Vector4.Zero); }
         Expect.Equal(0, logged, "no \"not yet\" for Flat Terrain");
     }
 }

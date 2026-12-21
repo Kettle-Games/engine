@@ -4,8 +4,8 @@ using Kettle.Render;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' ground fog: GroundFog's full-screen "Bards/Ground Fog" draw, ray-marched over the terrain's heights
-/// against the depth buffer, and its motion stepped by Graphics.Blit with "Hidden/Bards/Ground Fog Sim".</summary>
+/// <summary>Bards' ground fog: GroundFog's full-screen "Kettle/Ground Fog" draw, ray-marched over the terrain's heights
+/// against the depth buffer, and its motion stepped by Graphics.Blit with "Hidden/Kettle/Ground Fog Sim".</summary>
 static class GroundFogChecks
 {
     const int W = 480, H = 270;
@@ -39,7 +39,7 @@ static class GroundFogChecks
     /// <summary>The values GroundFog sets with its profile's defaults, fog everywhere.</summary>
     static Material FogMaterial(Texture noise)
     {
-        var m = new Material(Shader.Find("Bards/Ground Fog")) { name = "Ground Fog" };
+        var m = new Material(Shader.Find("Kettle/Ground Fog")) { name = "Ground Fog" };
         m.SetTexture("_FogHeightmap", new FloatTexture(2, 2));   // flat ground at the terrain's origin
         m.SetVector("_FogTerrainPos", new Vector4(-200, 0, -200, 1));
         m.SetVector("_FogTerrainSize", new Vector4(400, 60, 400, 2));
@@ -103,7 +103,7 @@ static class GroundFogChecks
         fog.SetVector("_FogAmounts", new Vector4(1, 0, 0.5f, 0.2f));
 
         // its motion: a body standing in it clears it round its feet (the sim, run by Graphics.Blit)
-        var sim = new Material(Shader.Find("Hidden/Bards/Ground Fog Sim")) { name = "Ground Fog Sim" };
+        var sim = new Material(Shader.Find("Hidden/Kettle/Ground Fog Sim")) { name = "Ground Fog Sim" };
         var rts = new[] { new RenderTexture(128, 128, 0, RenderTextureFormat.ARGBHalf), new RenderTexture(128, 128, 0, RenderTextureFormat.ARGBHalf) };
         foreach (var t in rts) t.Create();
         var dist = new Vector4[48]; var vel = new Vector4[48];

@@ -120,8 +120,8 @@ public sealed partial class SceneRenderer : IDisposable
         public int Order;        // its renderer's sorting order (see-through draws sort by it first)
         public int InstanceFirst, InstanceCount;   // instanced: its copies in this frame's instance list (count 0: one)
         public bool OutOfView;   // wholly outside the main camera's view (and past its far plane): not drawn
-        public int Grass;        // grass (Bards/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
-        public int Foliage;      // foliage (Bards/Foliage): its uniforms in this frame's foliage list + 1 (0: not foliage)
+        public int Grass;        // grass (Kettle/Grass): its uniforms in this frame's grass list + 1 (0: not grass)
+        public int Foliage;      // foliage (Kettle/Foliage): its uniforms in this frame's foliage list + 1 (0: not foliage)
         public int Ground;       // a terrain with Bards' ground detail (1; 0: not)
         public int Water;        // Bards' water: its values in this frame's water list + 1 (0: not water; drawn in its own pass)
     }
@@ -137,7 +137,7 @@ public sealed partial class SceneRenderer : IDisposable
         public Vector4 CascadeEnds, CascadeTexel, ShadowParams, CameraForward;
         public Vector4 ClusterGrid, ClusterDepth, Screen;
         public Vector4 FogColor, FogParams;
-        public Vector4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+        public Vector4 AtmosphereSun, AtmosphereSunColor, AtmosphereHalo, HeightFog, AtmosphereSky, AtmosphereZenith, FogLimit;
         public Vector4 Equator;   // Trilight's side ambient, w 1 when set
     }
 
@@ -566,7 +566,7 @@ public sealed partial class SceneRenderer : IDisposable
         frameData.Ground = new Vector4(new Vector3(0.20f, 0.18f, 0.15f) * 0.35f, 0);
         var lighting = SceneLighting.Find(scene);
         if (lighting != null) ApplyLighting(lighting);
-        BardsFog();
+        AtmosphereFog();
         PrepareSky(cam, lighting, viewProjection, camPos);
         PrepareGroundFog(drawViewProjection, finalProj);
         PrepareWater(finalProj);

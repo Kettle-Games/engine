@@ -1,10 +1,10 @@
-// Grass tufts for "Bards/Grass" (Bards' GrassField draws them with Graphics.RenderMeshInstanced): Kettle's take on
+// Grass tufts for "Kettle/Grass" (Bards' GrassField draws them with Graphics.RenderMeshInstanced): Kettle's take on
 // Bards' own grass shader. Each tuft is an instance whose matrix carries its root, its height (the up column's
 // length) and its rank (width ÷ height, 0.8..1.2); the tuft mesh's uv.x is the blade's own random, uv.y how far up
 // the blade the vertex is. Coloured from the ground under the root (its colour map), darker at the root and lighter,
 // tip-tinted at the top, every tuft and blade its own shade, the field broken into warm and cool patches; lit as
 // the ground is, wrapped, its normal a field of soft mounds; the sun shines through the tips. Bent by a slowly
-// turning comb, swells rolling over the field, Bards' wind (_BardsWind) with flutter and gust patches, and pushed
+// turning comb, swells rolling over the field, Bards' wind (_Wind) with flutter and gust patches, and pushed
 // apart round the GrassBenders' feet. Tufts thin out and shrink away with distance, the last fading into the
 // ground's own colour. Two-sided, casts no shadow, takes the sun's.
 // SDL3 GPU bindings as lit.hlsl's (it shares lit.hlsli), plus the instances (instance.hlsli) and the grass's values
@@ -20,7 +20,7 @@ cbuffer GrassVertex : register(b2, space1)
     float4 Fade;        // thin from, draw distance, ground blend from, edge noise (m)
     float4 Thin;        // thin to, far density, widen, fade from
     float4 Motion;      // edge 1/noise scale, wind scale, push amount, time (s)
-    float4 Wind;        // Bards' _BardsWind: xy direction × strength, z gust phase, w gust size
+    float4 Wind;        // Bards' _Wind: xy direction × strength, z gust phase, w gust size
     float4 Wave;        // 1/size, strength, sheen, speed (m/s)
     float4 Sway;        // amount, 2π/length, 2π·speed/length
     float4 Eye;         // camera position, w benders

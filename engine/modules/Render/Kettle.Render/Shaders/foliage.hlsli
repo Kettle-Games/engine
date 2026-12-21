@@ -1,9 +1,9 @@
-// Bards' foliage ("Bards/Foliage": the trees, plants, logs and rocks ScatterField draws with
+// Bards' foliage ("Kettle/Foliage": the trees, plants, logs and rocks ScatterField draws with
 // Graphics.RenderMeshInstanced), where each vertex goes: shared by foliage.hlsl (the colour pass) and
 // foliage-shadow.hlsl (the shadow pass), so a tree's shadow sways with it. Kettle's take on Bards' shader, in two modes:
 // leaves (cards cut out of a dab atlas, turned part way to the view about their centres, fluttering, pushed by bodies
 // walking through) and bark (trunks, stems, logs, rocks: rigid but for the wind). Both bend with Bards' wind
-// (_BardsWind): the whole plant leans away from it, its top most, in gusts rolling across the world.
+// (_Wind): the whole plant leans away from it, its top most, in gusts rolling across the world.
 // A leaf card is marked by its UV channel 1 (xyz its centre in the mesh, w 1) and channel 2 (its corner across and up);
 // the vertex colour shades it. Both come from the mesh's extras (one VertexExtra a vertex, read by SV_VertexID: draws
 // use no vertex offset); a mesh without them is white and has no cards.
@@ -24,9 +24,9 @@ StructuredBuffer<VertexExtra> Extras : register(t1, space0);
 cbuffer FoliageVertex : register(b2, space1)
 {
     float4 Sway;            // wind sway (0: rigid), wind height (mesh space: where the full lean is), flutter (m), billboard 0..1
-    float4 Wind;            // Bards' _BardsWind: xy direction × strength, z gust phase, w gust size
-    float4 Push;            // Bards' _BardsFoliagePush: lean per metre up in a wake at full speed, reach (m), height curve
-    float4 Wake;            // Bards' _BardsBenderWake: trail seconds, full speed (m/s), body height (m)
+    float4 Wind;            // Bards' _Wind: xy direction × strength, z gust phase, w gust size
+    float4 Push;            // Bards' _FoliagePush: lean per metre up in a wake at full speed, reach (m), height curve
+    float4 Wake;            // Bards' _BenderWake: trail seconds, full speed (m/s), body height (m)
     float4 Motion;          // time (s), benders, 1 leaves / 0 bark
     float4 ViewRight;       // the view's right (world): the camera's, the sun's in the shadow pass
     float4 ViewUp;          // the view's up

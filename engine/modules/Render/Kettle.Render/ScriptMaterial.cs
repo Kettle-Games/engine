@@ -27,6 +27,8 @@ public sealed class Shader : Object
         lock (gate)
         {
             if (byName.TryGetValue(name, out s)) return s;
+            if (shaderAliases.TryGetValue(name, out var to)) name = to;
+            if (byName.TryGetValue(name, out s)) return s;
             byName[name] = s = new Shader(name);
         }
         Material.NotYet(name);   // once per name: what a game asks for and doesn't get drawn as its own
@@ -39,9 +41,39 @@ public sealed class Shader : Object
         lock (gate)
         {
             if (ids.TryGetValue(name, out int id)) return id;
+            if (propertyAliases.TryGetValue(name, out var to))
+            {
+                if (!ids.TryGetValue(to, out id)) { ids[to] = id = idNames.Count; idNames.Add(to); }
+                ids[name] = id;   // the game's name, the same id
+                return id;
+            }
             ids[name] = id = idNames.Count;
             idNames.Add(name);
             return id;
+        }
+    }
+
+    static readonly Dictionary<string, string> shaderAliases = new(StringComparer.Ordinal), propertyAliases = new(StringComparer.Ordinal);
+
+    /// <summary>Kettle: a game's own name for one of Kettle's shaders, or for a property or global ("_GameWind" for
+    /// "_Wind"). Find and PropertyToID then give the same shader and id for either name, so a game's materials and
+    /// scripts keep their names (a game's <c>shader-map.json</c>, <see cref="ShaderMap"/>). Made before the name is
+    /// first used; false (and nothing changed) when <paramref name="from"/> already has a shader or an id of its own.</summary>
+    public static bool Alias(string from, string to, bool property)
+    {
+        lock (gate)
+        {
+            if (property)
+            {
+                if (ids.TryGetValue(from, out int had)) return ids.TryGetValue(to, out int want) && had == want;
+                propertyAliases[from] = to;
+            }
+            else
+            {
+                if (byName.TryGetValue(from, out var had)) return had.name == to;
+                shaderAliases[from] = to;
+            }
+            return true;
         }
     }
 
@@ -268,7 +300,7 @@ public sealed class Material : ShaderProperties
     static readonly HashSet<string> warned = new(StringComparer.Ordinal);
 
     /// <summary>Shaders the lit shader stands in for (Unity's and URP's, sprites, UI, particles) or that Kettle draws
-    /// with its own (<c>Bards/Grass</c>).</summary>
+    /// with its own (the "Kettle/…" shaders, docs/Shaders.md).</summary>
     internal static bool Runs(string shader) => shader == null || shader.Length == 0
         || shader.StartsWith("Universal Render Pipeline/", StringComparison.Ordinal) || shader.StartsWith("Standard", StringComparison.Ordinal)
         || shader.StartsWith("Unlit/", StringComparison.Ordinal) || shader.StartsWith("Sprites/", StringComparison.Ordinal)
@@ -276,9 +308,8 @@ public sealed class Material : ShaderProperties
         || shader.StartsWith("Legacy Shaders/", StringComparison.Ordinal) || shader.StartsWith("Mobile/", StringComparison.Ordinal)
         || shader.StartsWith("Kettle", StringComparison.Ordinal) || shader.StartsWith("Hidden/", StringComparison.Ordinal)
         // UI: GameUI draws text as MSDF and clips the map with its round mask; a Graphic's material isn't used
-        || shader.StartsWith("TextMeshPro/", StringComparison.Ordinal) || shader == "Bards/UI Map Circle"
-        || shader == "Bards/Grass" || shader == "Bards/Foliage" || shader == "Bards/Flat Lit" || shader == "Bards/Ground Fog" || shader == "Hidden/Bards/Ground Fog Sim"
-        || shader == "Bards/Gradient Sky" || shader == "Bards/Water" || shader == "Bards/Glass Line" || shader == "Bards/Inspiration Glow" || shader == "Bards/Inspiration Ring" || shader == "Bards/Flat Terrain" || shader == "Bards/Overlay Line" || shader == "Lit";
+        || shader.StartsWith("TextMeshPro/", StringComparison.Ordinal)
+        || shader == "Lit";
 
     /// <summary>Logs once per name that a shader isn't drawn as its own (Shader.Find of it, or a material on it).</summary>
     internal static void NotYet(string shader)
