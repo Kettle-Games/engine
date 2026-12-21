@@ -97,7 +97,7 @@ static class SessionFileEditChecks
             Expect.That(clientMax < 100, $"a client's pump with a file edit took {clientMax:0.0} ms at most (want under 100 ms)");
 
             // the server killed now: its log has the scene edit, not the file edits (they're on disk)
-            string log = File.ReadAllText(Path.Combine(serverDir, ".kettle", "session.log"));
+            string log = string.Join("\n", CommandLog.SharedLines(Path.Combine(serverDir, ".kettle", "session.log")));   // the server still writes it
             Expect.That(log.Contains("FF0000") && !log.Contains("file-"), "the server's log has the scene edit and no file edit");
             recovered = Kernel.Kernel.Open(serverDir);
             Expect.Equal(1, recovered.Recovered, "a server opened after a kill recovers the one scene edit");
