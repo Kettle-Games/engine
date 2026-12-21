@@ -22,10 +22,16 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 - The general check is `try-unity` (was `try-bards`), plus a missing port and a missing `--name` value.
 - `KETTLE_BARDS_COMMAND` is split in two: `KETTLE_JOIN_COMMAND` (what `kettle share` prints for the joiner) and
   `KETTLE_TRY_COMMAND` (the "next time" line). The port's scripts set both.
-- Still to do, waiting on engine's project setting:
-  - the Studio's scatter recognition (StudioScatter, StudioTerrain's prop list);
-  - icons for game-defined types (Atmosphere, DayNightCycle, MusicZone, WaterBody), which will come from the port's
-    manifest.
+- The Studio's scattered items follow `k.Project.Scatter` (kettle.project.json "scatter", from the port's
+  port.json): the type and the instances, kinds, name, kind, position, rotation and scale fields. Without it, no items
+  are picked and the brush has no props. Nothing is matched by shape any more.
+- Hierarchy icons: built in only for Kettle's and Unity's types. A game's types get theirs from `k.Project.Icons`
+  ("icons": {"MusicZone": "music"}), using the editor's icon names. I've asked engine to add Bards' to port.json.
+- Audio capture: a Session keeps the game's sound only for a headless script with a `wav` line, or for
+  `kettle render`. Before, every deterministic Studio session grew a capture buffer for as long as it ran: the
+  11–17 KB a frame of Single[] engine traced to AudioSystem.Grow.
+- Running inspector: fields that read as their own type (float, int, bool, vectors, quaternion, colour) go through
+  FieldBinding.TryRead. An unchanged one makes no Value. The running horse dropped from 297 to 95 B a frame.
 
 **Round 30 (performance pass on the converted Bards Overworld, 1600×900, Focus panels):**
 - Measured with the script's new `measure N LABEL` (the editor's UI frame timed and its bytes counted apart from

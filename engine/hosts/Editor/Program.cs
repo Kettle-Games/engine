@@ -150,7 +150,7 @@ static class Cli
         };
         if (settings.Supersample is < 1 or > 8) throw new ArgumentException("--supersample 1 to 8");
         var shots = shotsFile == null ? null : Kettle.Capture.ShotList.Load(shotsFile, recording?.Marks);
-        using var session = Session.Open(root, deterministic: true);
+        using var session = Session.Open(root, deterministic: true, captureAudio: true);   // the render's soundtrack
         string outDir = Path.GetFullPath(Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "renders",
             Path.GetFileNameWithoutExtension(shotsFile ?? replay ?? session.Kernel.ActiveScene ?? "render")));
         session.OpenRenderer(headless: true, w * settings.Supersample, h * settings.Supersample);
@@ -491,6 +491,10 @@ static class Cli
         using var session = Session.Open(Arg(args, "--project") ?? ".", deterministic: headless);
         string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(session.Project.Root, script));
         if (scriptPath != null && !File.Exists(scriptPath)) scriptPath = Path.GetFullPath(script);
+        // the game's sound is kept only for a script that writes it out (kept, it grows for as long as the game runs)
+        if (headless && scriptPath != null && File.Exists(scriptPath) && File.ReadLines(scriptPath).Any(l => l.TrimStart().StartsWith("wav ", StringComparison.Ordinal))
+            && session.Runtime.System<Kettle.Audio.AudioSystem>() is { } capture)
+            capture.Capture = true;
         string output = Arg(args, "--out") ?? Path.Combine(session.Project.Root, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
         var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
         if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);

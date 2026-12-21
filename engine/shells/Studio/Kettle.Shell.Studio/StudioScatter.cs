@@ -72,6 +72,9 @@ public sealed partial class StudioShell
     int scattersSeen = -1;
     string scattersScene;
 
+    /// <summary>The project's prop-field setting (kettle.project.json "scatter"), or null when it has none.</summary>
+    ScatterSetting Scatter => k.Project?.Scatter;
+
     void RefreshScatters()
     {
         int seen = k.History.Timeline.Count;
@@ -79,11 +82,12 @@ public sealed partial class StudioShell
         scattersSeen = seen; scattersScene = k.ActiveScene;
         scatters.Clear();
         looks.Clear();
-        if (k.ActiveScene == null) return;
+        // the project's prop field (kettle.project.json "scatter": its component type and field names); none, no items
+        if (k.ActiveScene == null || Scatter is not { } sc) return;
         foreach (var o in k.Scene.DepthFirst())
             foreach (var c in o.Components)
-                if (c.Get("instances") is { Kind: ValueKind.Array, Count: > 0 } list && list[0].Kind == ValueKind.Object && list[0].Get("position") is { } p && p.TryVector3(out _))
-                    scatters.Add((o.Id, c, list, c.Get("kinds")));
+                if (c.Type == sc.Type && c.Get(sc.Instances) is { Kind: ValueKind.Array, Count: > 0 } list)
+                    scatters.Add((o.Id, c, list, c.Get(sc.Kinds)));
     }
 
     /// <summary>An item's box: its kind's render bounds in the running game (its first LOD's mesh: trunk and crown),
@@ -93,7 +97,7 @@ public sealed partial class StudioShell
         center = new Vector3(0, 1, 0); extent = new Vector3(0.5f, 1, 0.5f); name = "item";
         if (kinds is not { Kind: ValueKind.Array } || kind < 0 || kind >= kinds.Count) return;
         var kd = kinds[kind];
-        if (kd.Get("name") is { Kind: ValueKind.String } n) name = n.AsString;
+        if (kd.Get(Scatter?.KindName ?? "name") is { Kind: ValueKind.String } n) name = n.AsString;
         if (LooksOf(obj, comp) is { } ls && kind < ls.Length && ls[kind] is { HasBounds: true } look) { center = look.Center; extent = look.Extent; return; }
         if (kd.Get("colliders") is { Kind: ValueKind.Array, Count: > 0 } cs)
         {
@@ -111,7 +115,7 @@ public sealed partial class StudioShell
         try
         {
             if (LiveNow?.Find(obj)?.GetComponent(comp) is { } b
-                && b.GetType().GetField("kinds", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(b) is IList list)
+                && Scatter is { } sc && b.GetType().GetField(sc.Kinds, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(b) is IList list)
             {
                 result = new KindLook[list.Count];
                 for (int i = 0; i < list.Count; i++)
@@ -154,15 +158,16 @@ public sealed partial class StudioShell
 
     PickedItem ReadItem(ObjectId obj, ComponentData comp, Value kinds, Value v, int index)
     {
+        var sc = Scatter;
         var it = new PickedItem { Obj = obj, Comp = comp.Id, Type = comp.Type, Index = index };
-        v.Get("position").TryVector3(out it.Position);
-        if (v.Get("rotation") is { Kind: ValueKind.Array, Count: 4 } r)
+        v.Get(sc.Position)?.TryVector3(out it.Position);
+        if (v.Get(sc.Rotation) is { Kind: ValueKind.Array, Count: 4 } r)
             it.Rotation = new Quaternion((float)r[0].AsNumber, (float)r[1].AsNumber, (float)r[2].AsNumber, (float)r[3].AsNumber);
-        if (v.Get("scale") is { Kind: ValueKind.Number } s) it.Scale = (float)s.AsNumber;
-        int kind = v.Get("kind") is { Kind: ValueKind.Number } kv ? (int)kv.AsNumber : 0;
+        if (v.Get(sc.Scale) is { Kind: ValueKind.Number } s) it.Scale = (float)s.AsNumber;
+        int kind = v.Get(sc.Kind) is { Kind: ValueKind.Number } kv ? (int)kv.AsNumber : 0;
         ItemBox(obj, comp.Id, kinds, kind, out it.Center, out it.Extent, out it.Kind);
         it.KindIndex = kind;
-        it.Address = $"{Ref(obj)}.{comp.Type}.instances[{index.ToString(CultureInfo.InvariantCulture)}]";
+        it.Address = $"{Ref(obj)}.{comp.Type}.{sc.Instances}[{index.ToString(CultureInfo.InvariantCulture)}]";
         it.Texts();
         return it;
     }
@@ -171,7 +176,7 @@ public sealed partial class StudioShell
     PickedItem ItemAt(Vector2 screen, float nearerThan)
     {
         RefreshScatters();
-        if (scatters.Count == 0) return null;
+        if (scatters.Count == 0 || Scatter is not { } sc) return null;
         var (from, dir) = Ray(screen);
         static float Inv(float d) => 1 / (MathF.Abs(d) < 1e-8f ? 1e-8f : d);
         float best = nearerThan;
@@ -192,11 +197,11 @@ public sealed partial class StudioShell
             for (int i = 0; i < list.Count; i++)
             {
                 var v = list[i];
-                if (v.Get("position") is not { } pv || !pv.TryVector3(out var p)) continue;
-                int kind = v.Get("kind") is { Kind: ValueKind.Number } kv ? (int)kv.AsNumber : 0;
+                if (v.Get(sc.Position) is not { } pv || !pv.TryVector3(out var p)) continue;
+                int kind = v.Get(sc.Kind) is { Kind: ValueKind.Number } kv ? (int)kv.AsNumber : 0;
                 if (kind != lastKind) { ItemBox(obj, comp.Id, kinds, kind, out center, out extent, out _); lastKind = kind; }
-                float s = v.Get("scale") is { Kind: ValueKind.Number } sv ? (float)sv.AsNumber : 1;
-                var q = v.Get("rotation") is { Kind: ValueKind.Array, Count: 4 } rv
+                float s = v.Get(sc.Scale) is { Kind: ValueKind.Number } sv ? (float)sv.AsNumber : 1;
+                var q = v.Get(sc.Rotation) is { Kind: ValueKind.Array, Count: 4 } rv
                     ? new Quaternion((float)rv[0].AsNumber, (float)rv[1].AsNumber, (float)rv[2].AsNumber, (float)rv[3].AsNumber) : Quaternion.Identity;
                 var c = p + Vector3.Transform(center * s, q);
                 var rm = Matrix4x4.CreateFromQuaternion(q);
@@ -238,8 +243,8 @@ public sealed partial class StudioShell
         if (seen == itemSeen) return;
         itemSeen = seen;
         var comp = k.Scene.Get(item.Obj)?.GetComponent(item.Comp);
-        if (comp?.Get("instances") is not { Kind: ValueKind.Array } list || item.Index >= list.Count) { item = null; return; }
-        var fresh = ReadItem(item.Obj, comp, comp.Get("kinds"), list[item.Index], item.Index);
+        if (Scatter is not { } sc || comp?.Get(sc.Instances) is not { Kind: ValueKind.Array } list || item.Index >= list.Count) { item = null; return; }
+        var fresh = ReadItem(item.Obj, comp, comp.Get(sc.Kinds), list[item.Index], item.Index);
         fresh.Label = item.Label;
         item = fresh;
     }
@@ -328,19 +333,19 @@ public sealed partial class StudioShell
         switch (dragTool)
         {
             case GizmoTool.Move when dragDelta.Length() > 1e-3f:
-                Commands.Send($"set {at}.position {Lines.V(new Vector3(MathF.Round(p.X, 3), MathF.Round(p.Y, 3), MathF.Round(p.Z, 3)))}");
+                Commands.Send($"set {at}.{Scatter.Position} {Lines.V(new Vector3(MathF.Round(p.X, 3), MathF.Round(p.Y, 3), MathF.Round(p.Z, 3)))}");
                 break;
             case GizmoTool.Rotate when MathF.Abs(TurnDegrees(input)) > 0.05f:
                 Commands.Send(RotationCommand(at, q));
                 break;
             case GizmoTool.Scale when Vector3.Distance(dragScale, Vector3.One) > 1e-3f:
-                Commands.Send($"set {at}.scale {Lines.N(MathF.Round(sc, 3))}");
+                Commands.Send($"set {at}.{Scatter.Scale} {Lines.N(MathF.Round(sc, 3))}");
                 break;
         }
     }
 
-    static string RotationCommand(string at, Quaternion q) =>
-        string.Create(CultureInfo.InvariantCulture, $"set {at}.rotation [{q.X:0.######}, {q.Y:0.######}, {q.Z:0.######}, {q.W:0.######}]");
+    string RotationCommand(string at, Quaternion q) =>
+        string.Create(CultureInfo.InvariantCulture, $"set {at}.{Scatter.Rotation} [{q.X:0.######}, {q.Y:0.######}, {q.Z:0.######}, {q.W:0.######}]");
 
     // ---- the inspector for a picked item: "oak 1489 in Props", its kind, place, turn and size ----
 
@@ -377,7 +382,7 @@ public sealed partial class StudioShell
         y += 16;
         if (ui.TextField(new Rect(x, y, MathF.Min(w, 120), 28), "item scale", item.ScaleText, out var st)
             && float.TryParse(st.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float sn) && sn > 0)
-            Commands.Send($"set {item.Address}.scale {Lines.N(sn)}");
+            Commands.Send($"set {item.Address}.{Scatter.Scale} {Lines.N(sn)}");
     }
 
     string itemWhere, itemBack;
@@ -401,7 +406,7 @@ public sealed partial class StudioShell
             {
                 // a turn is typed in degrees (Unity's order) and saved as the item's quaternion
                 if (rotation) Commands.Send(RotationCommand(item.Address, Quaternion.Normalize(Kettle.Euler.ToQuaternion(With(item.Euler, i, n)))));
-                else Commands.Send($"set {item.Address}.position {Lines.V(With(item.Position, i, n))}");
+                else Commands.Send($"set {item.Address}.{Scatter.Position} {Lines.V(With(item.Position, i, n))}");
             }
         }
         y += 40;
