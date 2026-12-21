@@ -19,7 +19,7 @@ namespace Kettle.Shells;
 public sealed class Thumbnails : IPictureSource, IDisposable
 {
     /// <summary>Changed when the way pictures are made changes, so old cached ones are made again.</summary>
-    public const string Version = "thumb-1";
+    public const string Version = "thumb-2";   // 2: nothing drawn makes no picture (the library shows the kind's tile)
     public const int Size = UiOverlay.PictureSize;
 
     enum State { Queued, Ready, Failed }
@@ -167,6 +167,10 @@ public sealed class Thumbnails : IPictureSource, IDisposable
             Place(item, px);
             item.State = State.Ready;
         }
+        catch (NothingToDraw)
+        {
+            item.State = State.Failed;
+        }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
             item.State = State.Failed;
@@ -238,7 +242,8 @@ public sealed class Thumbnails : IPictureSource, IDisposable
     /// <summary>The components a prefab's picture keeps: what draws, and where (never its scripts).</summary>
     static readonly HashSet<string> Drawn = new(StringComparer.Ordinal) { "Transform", "Shape", "Model" };
 
-    static readonly Color Backdrop = new(0.23f, 0.25f, 0.28f);
+    /// <summary>The pictures' backdrop (the library draws their rounded tiles in it).</summary>
+    public static readonly Color Backdrop = new(0.23f, 0.25f, 0.28f);
 
     void Ready()
     {
@@ -293,6 +298,7 @@ public sealed class Thumbnails : IPictureSource, IDisposable
                 if (r is Model m && m.model != null) ModelPoints(m, points);
                 else { var b = r.bounds; points.Add(b.min); points.Add(b.max); }
             }
+            if (points.Count == 0) throw new NothingToDraw();   // a prefab with no renderer: its kind's tile reads better than an empty backdrop
             var (eye, rotation) = Frame(points);
             stage.SetCamera(eye, rotation, Fov);
             var px = stage.RenderAndRead(stageScene);
@@ -306,6 +312,8 @@ public sealed class Thumbnails : IPictureSource, IDisposable
                 if (stageScene.roots[i] != sun && stageScene.roots[i] != backdrop) stageScene.Destroy(stageScene.roots[i]);
         }
     }
+
+    sealed class NothingToDraw : Exception { }
 
     void ModelPoints(Model m, List<Vector3> points)
     {

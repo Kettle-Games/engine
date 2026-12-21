@@ -5,6 +5,42 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 28, step 3 (board pass, continued):**
+- **The brush wheel (R7Wheel)** is new. While a brush is on, hold Tab to get a 360 px glass disc at the pointer:
+  - the twelve brushes go round it clockwise from the top in the board's order, with the current one in controlOn
+    and the one under the pointer in the accent;
+  - the dark centre names the brush under the pointer, with its hint;
+  - "let go of Tab to pick" sits under the disc.
+  - Let go of Tab over a brush to pick it. Strokes and the brush ring are off while the wheel is open.
+  - The brush ring's key chips gain "Tab brushes". `ViewKeys.Tab` is new (SDL scancode 43). The `editor-terrain-brush`
+    check now covers this.
+- **12/600 labels are bold:** the Editor and Game choices, the pill's words (Library, Local, Terrain), Save play mode
+  edits, tags, toasts' counts and person names. We have no 600 weight, so the bold face is the nearest.
+- **Library under the run pill:** the run pill is now drawn over the library, as in R3Library. On windows narrow
+  enough that the pill would cover the library's head buttons (grid, list, New, Import, close), the library now
+  starts below the pill. Its bottom stays where it was.
+- **R10StartPaused** is shot with the pointer on Pause, so its tip ("Starts paused · Step to advance a frame", F2)
+  shows.
+- I reshot every side-by-side in `docs/status/editor/pass/` after these changes.
+
+**Round 28, step 2 (board pass, continued):**
+- **Nothing selected (R3NothingSelected):** the scene's settings are now label/value rows. Each has its label (88
+  wide), then a 26-high chip. A colour gets a 14 × 14 swatch inside its chip. The subtitle and the footer wrap
+  (`UiCanvas.TextWrap`).
+- **Console (R4Console):**
+  - each entry has a 20 × 20 icon tile (danger for errors, white .22 for warnings, .12 for the rest);
+  - then its text, then where it came from (`Script.cs:line`, the object, or the source);
+  - the repeat chip, and the time in mono, 52 wide;
+  - the switches come after their labels;
+  - Clear has no icon, and the placeholder reads "Filter messages…";
+  - the title is bold.
+  - The command line under the list stays. It isn't on the board, but checks and people use it.
+- **Library (R3Library):**
+  - 84 px pictures in tiles with rounded corners (radius 14); 6 columns, 4 with the pane;
+  - the "Library" title and the category name are bold.
+  - A prefab with nothing to draw no longer gets an empty grey picture: it shows its kind's coloured tile, as on the
+    board. Thumbnails are now version thumb-2, so old cached pictures are remade.
+
 **Round 28, step 1 (board pass on the converted Bards Overworld):** I shot every board's state on the Overworld and put
 it side by side with its board, the board above and ours below, in `docs/status/editor/pass/*.jpg`. The R10RunTest,
 R10RunEdit, R5StopToast, R3*, R4Solid and R7* pictures are after the fixes below; the rest are from before them.

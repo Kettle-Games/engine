@@ -135,6 +135,9 @@ public sealed class UiCanvas
 
     /// <summary>Draws the picture for <paramref name="key"/> if there is one yet (asking for it makes it, a little
     /// later); false while there isn't.</summary>
+    /// <summary>Whether a picture is ready for <paramref name="key"/>.</summary>
+    public bool HasPicture(string key) => PictureAtlas != null && Pictures != null && Pictures.TryGet(key, out _);
+
     public bool Picture(Rect r, string key, Color tint)
     {
         if (PictureAtlas == null || Pictures == null || !Pictures.TryGet(key, out int slot)) return false;
@@ -381,6 +384,30 @@ public sealed class UiCanvas
         float w = Font.Measure(text, size), h = Font.LineHeight(size);
         if (w > r.W + 0.5f) Overflow(text);
         Text(r.X + (r.W - w) / 2, r.Y + (r.H - h) / 2, text, color, size);
+    }
+
+    /// <summary>Text wrapped at spaces to lines no wider than <paramref name="maxW"/>. Returns how many lines it took.</summary>
+    public int TextWrap(float x, float y, float maxW, ReadOnlySpan<char> text, Color color, TextSize size = TextSize.Normal, float lineH = 0)
+    {
+        if (lineH <= 0) lineH = LineHeight(size);
+        int lines = 0;
+        while (text.Length > 0)
+        {
+            int end = text.Length;
+            if (Measure(text, size) > maxW)
+            {
+                // the last space that keeps the line within maxW (else the first space: a word too long goes alone)
+                int fit = -1;
+                for (int i = 0; i < text.Length; i++)
+                    if (text[i] == ' ') { if (Measure(text[..i], size) <= maxW) fit = i; else break; }
+                if (fit < 0) fit = text.IndexOf(' ');
+                if (fit > 0) end = fit;
+            }
+            Text(x, y + lines * lineH, text[..end], color, size);
+            lines++;
+            text = end < text.Length ? text[(end + 1)..] : default;
+        }
+        return lines;
     }
 
     /// <summary>Text cut to <paramref name="maxW"/> with an ellipsis when it doesn't fit ("Atmosphere Gr…"). Returns its width.</summary>
