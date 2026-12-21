@@ -156,8 +156,7 @@ public sealed partial class FocusChrome
         if (hover && !scenesOpen) c.RoundFill(name, BtnRadius, HoverFill);
         if (hover) ui.Over(name);
         float tx = name.X + 8;
-        c.Text(tx + 0.6f, ui.TextY(name), "Scenes", Theme.Text);   // 700: drawn twice, a hair apart
-        tx += c.Text(tx, ui.TextY(name), "Scenes", Theme.Text) + 6;
+        tx += c.Text(tx, ui.TextY(name), "Scenes", Theme.Text, TextSize.Bold) + 6;   // 700
         Icons.Draw(c, Icon.ChevronDown, new Vector2(tx + 5.5f, name.Center.Y), 11, Theme.Text);
         if (ui.Clicked(name)) act = SceneAction.Scenes;
         if (IconButton(ui, toggle, Icon.PanelLeft, "scene panel", lit: open, radius: EndRadius, iconSize: 16)) act = SceneAction.Panel;
@@ -767,7 +766,7 @@ public sealed partial class FocusChrome
     public static bool Section(Widgets ui, Rect row, string title, string plusId = null, bool plusLit = false)
     {
         var c = ui.Canvas;
-        c.Text(row.X + 10, ui.TextY(row), title, Theme.Text);
+        c.Text(row.X + 10, ui.TextY(row), title, Theme.Text, TextSize.Bold);
         return plusId != null && IconButton(ui, new Rect(row.Right - 4 - 26, row.Center.Y - 13, 26, 26), Icon.Add, plusId, lit: plusLit);
     }
 }

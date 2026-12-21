@@ -585,3 +585,25 @@ Results:
 - The same soak now goes 1298 → 1607 MB, with the screen open and every slot drawn.
 - render-camera-targets: 20 slots from one camera add 40 MB, from 1 renderer, in 0.3 s. Before, they added 2.5 GB
   and took 18 s.
+
+## Unity vs Kettle: Bards' UI screens at golden hour and at night (2026-12-21)
+
+Unity's 16 screenshots (branch claude/jolly-wright-j7buel) against the built Kettle Bards with the Day Cycle
+asset's startHour 18 or 23 and advance 0 in a scratch copy: `docs/status/render/unity-vs-kettle-{golden,night}-{world,menus}.png`
+(Unity left, Kettle right).
+
+- Lighting, fog and grading match closely at golden hour; the menus' dimmed world behind them (tint) matches at
+  both times. Whole-frame means: golden 94/64/15 (Unity) vs 101/62/14; night 21/37/59 vs 9/30/54.
+- Night is bluer in Kettle: the red channel is ~13 levels lower everywhere (grass, distance, caravan), green and blue
+  within a few. The darkest tenth of pixels is darker in Kettle at both times (golden green p10 15 → 0, night red
+  p10 9 → 1). Likely the Khronos PBR Neutral tonemapper's toe: it subtracts the smallest channel's offset from all
+  three, so a dark, saturated pixel's smallest channel goes to ~0; URP's Neutral is a per-channel curve. Undoing the
+  toe on the Kettle shots and applying half of it lands night's median on Unity's (21/40/59 vs 21/39/62) but moves
+  golden's blue away (21 vs 9), and the frames are framed differently, so it isn't changed yet: it needs a same-frame
+  reference before touching the tonemapper every scene goes through.
+- Slot previews (instruments, hats) were black squares: fixed, they keep the tile behind (e57028b). Unity's shots
+  show the tiles empty (its previews hadn't drawn yet).
+- Not render: the HUD's camera sits close to the caravan with the player out of view (Unity frames the player in
+  front of it); the "Swell / G major, 4/4" title and the "Night falls." toast are missing; the caravan screen frames
+  the player smaller; list bullets are squares (Unity: diamonds), the push-to-talk hint isn't italic, key captions
+  "delta"/"scroll" are lower case, and the map disc has a light inner rim Unity's lacks. Sent to engine.

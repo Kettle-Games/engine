@@ -20,7 +20,9 @@ public readonly record struct Rect(float X, float Y, float W, float H)
     public (Rect right, Rect rest) TakeRight(float w) => (new(Math.Max(X, Right - w), Y, Math.Min(w, W), H), new(X, Y, Math.Max(0, W - w), H));
 }
 
-public enum TextSize { Normal, Large, Small }
+/// <summary>The baked faces: the UI font at three sizes, then its bold at the normal and large sizes (titles,
+/// headers: the spec's 600/700) and a monospaced face at the small size (values in chips).</summary>
+public enum TextSize { Normal, Large, Small, Bold, LargeBold, Mono }
 
 [StructLayout(LayoutKind.Sequential)]
 public struct UiVertex

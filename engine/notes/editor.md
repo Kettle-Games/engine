@@ -5,6 +5,33 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3h:**
+- **New check `editor-spawned`:** a checks-only Bow on Meadow's Oak spawns an Arrow that Arrow Flight moves. The check
+  covers the tag, the dashed box following the arrow, "spawned at … by Oak" and Position driven by Arrow Flight. The
+  shipped Meadow is unchanged; the Bow and Arrow Flight scripts are in the checks assembly.
+- **The inspector opens by itself** when a spawned object is selected. Before, it only showed if already pinned.
+- **Edit toasts:** only someone else's edits toast now (a peer's or an agent's), following EditorSpec 4.10's "Edits
+  never toast". Script and disk edits no longer do; that was the "Oak · added a component" toast. Undo still says what
+  it undid.
+- **Mono font:** the mono face is now Go Mono (BSD-3-Clause), embedded in Kettle.UI, so it's the same on every machine.
+  The system mono lookup is gone. It's listed in THIRD_PARTY.md, with its licence beside the font. Roboto Mono, which
+  the Coordinator suggested, is now OFL in google/fonts, which isn't on our list.
+- The picture `docs/status/editor/r10-spawned-arrow.png` was taken again: no toast, Go Mono values.
+
+**Round 27, step 3g:** fixed the dashed box of a spawned object, which was drawn at the scene's idea of its place
+(the origin for an id the scene doesn't have). It now follows the running game's own transform. Added the script verb
+`live read every S`: a headless script's frames take no real time, so 0 lets a picture show a value moving. Picture:
+`docs/status/editor/r10-spawned-arrow.png`. To make it I added a Bow script to a scratch copy of Meadow (not in the
+repo); it spawns an Arrow cube with an Arrow Flight script that moves it. The picture shows the tag, the dashed box in
+flight, "spawned at 00:00 by Oak", and the gear line "Arrow Flight" under Position.
+
+**Round 27, step 3f:** `UiFont` now bakes three more faces: `TextSize.Bold` and `LargeBold`, from the UI font's own bold
+file beside it (segoeui → seguisb/segoeuib, X.ttf → X-Bold.ttf, X-Regular → X-SemiBold/-Bold), and `TextSize.Mono` at the
+small size (Consolas, DejaVu Sans Mono, Liberation Mono or Menlo). A face that isn't found falls back to the regular one.
+The double-drawn bold is gone. These now use the bold face: the "Scenes" name, section titles, scene headers, the
+selected hierarchy row, component titles, the inspector's title and the terrain titles. Numbers and vector chips use
+mono. Picture: `docs/status/editor/r10-weights-mono.png` (board above).
+
 **Round 27, step 3e (the Coordinator's review):**
 - **Spawned inspector:** Rotation and Scale show X Y Z. The subtitle reads "Prefab · spawned at 01:52 by Bard", from
   engine's `LiveObjectSpawnedAt` and `LiveObjectSpawnedBy` (0399c0a).

@@ -26,7 +26,7 @@ public sealed unsafe class UiFont
         m.AddRange(new[] { 0x2026, 0x2192, 0x2190, 0x2014, 0x2022, 0x2191, 0x2193, 0x2318, 0x203A, 0x201C, 0x201D, 0x2018, 0x2019 });
         return m.ToArray();
     }
-    readonly Face[] faces = new Face[3];
+    readonly Face[] faces = new Face[6];
 
     public struct Glyph { public float U0, V0, U1, V1, X, Y, W, H, Advance; }
 
@@ -42,29 +42,59 @@ public sealed unsafe class UiFont
     /// <summary>A white block's atlas point for an atlas of <paramref name="size"/> (no font: the overlay's own).</summary>
     public static System.Numerics.Vector2 WhiteFor(int size) => new(1.5f / size, 1.5f / size);
 
-    public UiFont(string path, float normal = 13, float large = 19, float scale = 1, float small = 0, UiSpriteSet sprites = null)
+    /// <param name="boldPath">The bold face (titles); null or missing: the regular one.</param>
+    /// <param name="monoPath">A monospaced face (values); null or missing: the bundled Go Mono.</param>
+    public UiFont(string path, float normal = 13, float large = 19, float scale = 1, float small = 0, UiSpriteSet sprites = null, string boldPath = null, string monoPath = null)
     {
         if (small <= 0) small = MathF.Round(normal * 0.77f);
         Path = path;
         Scale = scale = Math.Clamp(scale, 0.5f, 4);
-        byte[] data = File.ReadAllBytes(path);
+        byte[] regular = File.ReadAllBytes(path);
+        byte[] bold = ReadOr(boldPath, regular), mono = ReadOr(monoPath, BundledMono() ?? regular);
+        var data = new[] { regular, regular, regular, bold, bold, mono };
         var baked = BakeSprites(sprites, scale);
         // the smallest square atlas the three sizes fit in
         for (int size = 512; ; size *= 2)
         {
             if (size > 4096) throw new InvalidDataException($"{path}: {normal}/{large}/{small} pt at {scale}x doesn't fit a 4096 atlas");
             var atlas = new byte[size * size];
-            if (Bake(data, atlas, size, new[] { normal * scale, large * scale, small * scale }, out int top) && Pack(baked, atlas, size, top))
+            if (Bake(data, atlas, size, new[] { normal * scale, large * scale, small * scale, normal * scale, large * scale, small * scale }, out int top) && Pack(baked, atlas, size, top))
             { AtlasSize = size; Atlas = atlas; break; }
         }
         White = WhiteFor(AtlasSize);
     }
 
-    bool Bake(byte[] data, byte[] atlas, int size, float[] pixels, out int top)
+    static byte[] bundledMono;
+
+    /// <summary>Go Mono, carried in this assembly (BSD-3-Clause): the same mono on every machine, phones and CI too.</summary>
+    public static byte[] BundledMono()
+    {
+        if (bundledMono != null) return bundledMono;
+        using var s = typeof(UiFont).Assembly.GetManifestResourceStream("Kettle.UI.GoMono.ttf");
+        if (s == null) return null;
+        var bytes = new byte[s.Length];
+        s.ReadExactly(bytes);
+        return bundledMono = bytes;
+    }
+
+    static byte[] ReadOr(string path, byte[] fallback)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return fallback;
+        try { return File.ReadAllBytes(path); } catch (IOException) { return fallback; }
+    }
+
+    bool Bake(byte[][] data, byte[] atlas, int size, float[] pixels, out int top)
     {
         top = 0;
         for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) atlas[y * size + x] = 255;
         top = 4;
+        for (int f = 0; f < pixels.Length; f++)
+            if (!BakeFace(data[f], atlas, size, f, pixels[f], ref top)) return false;
+        return true;
+    }
+
+    bool BakeFace(byte[] data, byte[] atlas, int size, int f, float facePixels, ref int top)
+    {
         fixed (byte* d = data)
         {
             int offset = stbtt_GetFontOffsetForIndex(d, 0);
@@ -74,9 +104,8 @@ public sealed unsafe class UiFont
             // a size is the em, as CSS's font-size (the spec's 11 px labels): stb_truetype's bake takes the height
             // from ascent to descent, which is 1.16 em in DejaVu and 1.21 in Inter, so it gets that much more
             float emToHeight = stbtt_ScaleForMappingEmToPixels(info, 1) / stbtt_ScaleForPixelHeight(info, 1);
-            for (int f = 0; f < pixels.Length; f++)
             {
-                float h = pixels[f] * emToHeight;
+                float h = facePixels * emToHeight;
                 int bw = size, bh = size - top;
                 if (bh <= 0) return false;
                 var bitmap = new byte[bw * bh];
@@ -92,7 +121,7 @@ public sealed unsafe class UiFont
                 int ascent, descent, gap;
                 stbtt_GetFontVMetrics(info, &ascent, &descent, &gap);
                 float k = 1 / Scale;   // pixels back to points
-                var face = new Face { Size = pixels[f] * k, Ascent = ascent * s * k, LineHeight = (ascent - descent + gap) * s * k };
+                var face = new Face { Size = facePixels * k, Ascent = ascent * s * k, LineHeight = (ascent - descent + gap) * s * k };
                 for (int i = 0; i < Ascii; i++)
                 {
                     var c = baked[i];
@@ -250,6 +279,24 @@ public sealed unsafe class UiFont
         yield return "/Library/Fonts/Arial.ttf";
     }
 
+    /// <summary>A font file's bold beside it (segoeui.ttf → segoeuib.ttf, DejaVuSans.ttf → DejaVuSans-Bold.ttf,
+    /// Inter-Regular.ttf → Inter-SemiBold.ttf or -Bold), or null.</summary>
+    public static string BoldOf(string path)
+    {
+        string dir = System.IO.Path.GetDirectoryName(path) ?? "", name = System.IO.Path.GetFileNameWithoutExtension(path), ext = System.IO.Path.GetExtension(path);
+        var tries = new List<string>();
+        if (name.Equals("segoeui", StringComparison.OrdinalIgnoreCase)) { tries.Add("seguisb"); tries.Add("segoeuib"); }
+        if (name.EndsWith("-Regular", StringComparison.Ordinal)) { string b = name[..^8]; tries.Add(b + "-SemiBold"); tries.Add(b + "-Bold"); }
+        tries.Add(name + "-Bold");
+        tries.Add(name + " Bold");
+        foreach (var t in tries)
+        {
+            string p = System.IO.Path.Combine(dir, t + ext);
+            if (File.Exists(p)) return p;
+        }
+        return null;
+    }
+
     /// <summary>The first font found among <paramref name="preferred"/> (file paths), then the system's usual UI
     /// fonts, baked at these sizes (points) and scale; or null.</summary>
     public static UiFont LoadSystem(float normal = 13, float large = 19, float scale = 1, IEnumerable<string> preferred = null, float small = 0, UiSpriteSet sprites = null)
@@ -257,7 +304,7 @@ public sealed unsafe class UiFont
         foreach (var p in (preferred ?? Array.Empty<string>()).Concat(SystemCandidates()))
         {
             if (string.IsNullOrEmpty(p) || !File.Exists(p)) continue;
-            try { return new UiFont(p, normal, large, scale, small, sprites); }
+            try { return new UiFont(p, normal, large, scale, small, sprites, BoldOf(p)); }
             catch (InvalidDataException e) { Log.Warn(e.Message); }
         }
         Log.Warn("no UI font found; text won't be drawn");

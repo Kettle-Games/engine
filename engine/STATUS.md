@@ -698,6 +698,9 @@ runner; the UI overlay is now made only when a shell is used.
   - `live-sessions-share` runs on Windows CI too: a second copy joins by the printed link, at the machine's network
     address. Run twice, the second time only what changed is copied.
   - How to, with the firewall prompts and what to expect: [docs/TrySession.md](docs/TrySession.md).
+- Scenes opened beside, scenes closed, objects moved between scenes (and undone), and a run's per-object save-edits
+  switches, across two peers with a viewer refused, including a peer that drops and comes back mid-run
+  (`session-scenes-run`). Opening and closing stay with each person; moves and switches reach every copy.
 - Connection trouble (checks `live-sessions-drop`, `live-sessions-sleep` and `live-sessions-host-restart`): a dropped
   link, a sleeping laptop and a host restart each reconnect and catch up by themselves, with no edit lost or made
   twice. The Studio shows what happened as a toast ("Lost the link…", "Back in the session: caught up with 3 edits; 1

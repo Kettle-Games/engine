@@ -88,7 +88,7 @@ public sealed partial class StudioShell : IShell
         Commands.ForNow = () => Running && !SavesByDefault;
         Commands.SentForNow += SaidForNow;
         // edits never toast (EditorSpec 4.10): you see them where you made them; Stop's toast keeps the unsaved ones
-        chrome.Toasts.Quiet = e => e.Kind == EntryKind.Do && e.Who is Who.Mouse or Who.Shell or Who.Bar;
+        chrome.Toasts.Quiet = e => e.Kind == EntryKind.Do && e.Who is not (Who.Peer or Who.Agent);   // edits never toast (EditorSpec 4.10): only someone else's
         listen = ConsoleLogged;
         Log.Written += listen;
         listenFeed = FeedChanged;
@@ -268,7 +268,9 @@ public sealed partial class StudioShell : IShell
 
         var selected = Selected();
         if (selected != inspectorAwayFor) inspectorAway = false;
-        bool inspectorOpen = PinRight || Brush != null || (!selected.IsNone || File != null) && !inspectorAway;
+        // a spawned object selected while running opens it too (its live inspector)
+        bool spawnedPicked = selected.IsNone && Running && k.Selection.Selected.Count == 1 && k.ActiveScene != null && !k.Scene.Contains(k.Selection.Selected[0]);
+        bool inspectorOpen = PinRight || Brush != null || (!selected.IsNone || spawnedPicked || File != null) && !inspectorAway;
         // H, I: the corners' panels; P: the library; Q W E R: the tools; X: local or world
         if (keys && !input.RightHeld && !input.Is(ViewKeys.Ctrl))
         {
@@ -1099,6 +1101,10 @@ public sealed partial class StudioShell : IShell
         return any ? box : ScreenBoxOf(OwnBox(id));
     }
 
+    /// <summary>The selected spawned object's dashed box and tag as last drawn in the view (null: none drawn).</summary>
+    public (Rect box, string tag)? SpawnedShown { get; private set; }
+    /// <summary>The inspector's subtitle as last built ("Bard.prefab · Overworld › Player", "spawned at 01:52 by Bard").</summary>
+    public string InspectorSubtitle => model?.Where;
     ObjectId spawnedTagOf;
     string spawnedTag;
 
@@ -1123,12 +1129,14 @@ public sealed partial class StudioShell : IShell
     /// bounds (an empty, a light, the game not built yet).</summary>
     Matrix4x4? RendererBox(ObjectId id)
     {
-        if (LiveNow?.Find(id)?.GetComponent<Renderer>() is not { } r) return null;
+        if (LiveNow?.Find(id) is not { } e || e.GetComponent<Renderer>() is not { } r) return null;
         var b = r.localBounds;
         if (b.size.X <= 0 && b.size.Y <= 0 && b.size.Z <= 0) return null;
         // a flat thing (a plane, a quad) still gets a thin box
         var size = Vector3.Max(b.size, new Vector3(0.01f));
-        return Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(b.center) * Placement.World(k.Scene, id);
+        // where it is: the scene's place for its own objects (as edited), the running game's for what it spawned
+        var world = k.Scene.Contains(id) || e.transform == null ? Placement.World(k.Scene, id) : e.transform.localToWorldMatrix;
+        return Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(b.center) * world;
     }
 
     Rect? ScreenBoxOf(Matrix4x4 m)
@@ -1188,11 +1196,13 @@ public sealed partial class StudioShell : IShell
         if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && Picking.Unit(OpenScene, PickAt(input.Pointer)) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
             c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
+        SpawnedShown = null;
         // a spawned object selected (EditorSpec 4.8, R10Spawned): its outline dashed, its tag "Arrow · spawned"
         if (id.IsNone && k.Selection.Selected.Count == 1 && SpawnedBox(k.Selection.Selected[0]) is { } spawnedBox)
         {
             FocusChrome.Dashed(c, spawnedBox, Theme.Accent, 7, 5, 2);
             FocusChrome.Tag(c, spawnedBox.X, spawnedBox.Bottom + 6, spawnedTag, Theme.Accent);
+            SpawnedShown = (spawnedBox, spawnedTag);
         }
         if (!id.IsNone)
         {
@@ -2034,8 +2044,7 @@ public sealed partial class StudioShell : IShell
         float nx = row.X + 15 + 5 + 8 + 13 + 8;
         float cw = count != null ? c.Measure(count, TextSize.Small) : 0;
         var clip = c.ClipWithin(new Rect(nx, row.Y, row.Right - 10 - cw - 8 - nx, row.H));
-        c.Text(nx, ui.TextY(row), name, Theme.Text);
-        c.Text(nx + 0.6f, ui.TextY(row), name, Theme.Text);
+        c.Text(nx, ui.TextY(row), name, Theme.Text, TextSize.Bold);
         c.Clip(clip);
         if (count != null) c.Text(row.Right - 10 - cw, row.Y + MathF.Round((row.H - c.LineHeight(TextSize.Small)) / 2), count, Theme.Text with { a = 0.7f }, TextSize.Small);
         if (ui.Clicked(twisty)) return 1;
@@ -2079,8 +2088,7 @@ public sealed partial class StudioShell : IShell
         var shadow = c.TextShadow;
         if (selected) c.TextShadow = default;
         var clip = c.ClipWithin(new Rect(nx, row.Y, Math.Max(0, right - nx), row.H));
-        c.Text(nx, ui.TextY(row), name, ink);
-        if (selected) c.Text(nx + 0.6f, ui.TextY(row), name, ink);
+        c.Text(nx, ui.TextY(row), name, ink, selected ? TextSize.Bold : TextSize.Normal);
         c.Clip(clip);
         c.TextShadow = shadow;
         if (showSwitch && FocusChrome.Switch(ui, sw, "row active", active)) return 3;
@@ -2208,7 +2216,7 @@ public sealed partial class StudioShell : IShell
                     if (ui.Toggle(tick, card.EnabledId, card.On)) Commands.Send(card.On ? card.OffCommand : card.OnCommand);
                     hx += 20;
                 }
-                hx += c.Text(hx, ui.TextY(head), card.Title, card.On ? Theme.Text : Theme.Dim) + 8;
+                hx += c.Text(hx, ui.TextY(head), card.Title, card.On ? Theme.Text : Theme.Dim, TextSize.Bold) + 8;
                 if (People.Shared && People.EditingIn(model.Id, comp.Id) is { } inHere)
                     FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
                 float right = head.Right - (card.RemoveId != null ? 26 : 4);
@@ -2330,7 +2338,7 @@ public sealed partial class StudioShell : IShell
         {
             ui.Place("inspector name", nameRow);
             var was = c.ClipWithin(nameRow);
-            c.Text(x, y, o.Name, Theme.Text, TextSize.Large);
+            c.Text(x, y, o.Name, Theme.Text, TextSize.LargeBold);
             c.Clip(was);
             if (nameRow.Contains(ui.Input.Pointer)) ui.Over(nameRow);
             if (ui.Clicked(nameRow) && spawned == null) ui.Focus("inspector name");
@@ -2393,7 +2401,7 @@ public sealed partial class StudioShell : IShell
                     Icons.Draw(c, open ? Icon.ChevronDown : Icon.ChevronRight, new Vector2(hx + 4, head.Center.Y), 10, Theme.Dim);
                     hx += 16;
                 }
-                hx += c.Text(hx, ui.TextY(head), card.Nice, card.On ? Theme.Text : Theme.Dim) + 8;
+                hx += c.Text(hx, ui.TextY(head), card.Nice, card.On ? Theme.Text : Theme.Dim, TextSize.Bold) + 8;
                 if (People.Shared && People.EditingIn(id, comp.Id) is { } inHere)
                     FocusChrome.Avatar(c, new Vector2(hx + 6, head.Center.Y), inHere, 8);
                 float right = head.Right - 6;
@@ -2516,7 +2524,7 @@ public sealed partial class StudioShell : IShell
         else if (f.One)
         {
             // Rotation and Scale as one number
-            if (ui.TextField(edit, f.Id, f.OneText, out var t, size: TextSize.Small) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
+            if (ui.TextField(edit, f.Id, f.OneText, out var t, size: TextSize.Mono) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
                 SetVector(f, f.F.name == "localScale" ? 3 : 1, n);
         }
         else if (f.PartIds != null)
@@ -2527,7 +2535,7 @@ public sealed partial class StudioShell : IShell
             {
                 var chip = new Rect(edit.X + i * (w + 5), edit.Y, w, edit.H);
                 // one chip: its axis letter (10/700, the axis colour) inside it, then the number
-                bool typed = ui.TextField(chip, f.PartIds[i], f.PartText[i], out var t, size: TextSize.Small, lead: 12);
+                bool typed = ui.TextField(chip, f.PartIds[i], f.PartText[i], out var t, size: TextSize.Mono, lead: 12);
                 float axisY = chip.Y + MathF.Round((chip.H - c.LineHeight(TextSize.Small)) / 2);
                 c.Text(chip.X + 7, axisY, AxisLetters[i], AxisColours[i], TextSize.Small);
                 c.Text(chip.X + 7.5f, axisY, AxisLetters[i], AxisColours[i], TextSize.Small);
@@ -2958,7 +2966,7 @@ public sealed partial class StudioShell : IShell
             float w = (r.W - 2 * Theme.Gap) / 3;
             for (int i = 0; i < 3; i++)
             {
-                if (ui.TextField(new Rect(r.X + i * (w + Theme.Gap), r.Y, w, r.H), f.PartIds[i], f.PartText[i], out var t, size: TextSize.Small)
+                if (ui.TextField(new Rect(r.X + i * (w + Theme.Gap), r.Y, w, r.H), f.PartIds[i], f.PartText[i], out var t, size: TextSize.Mono)
                     && float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
                     SetVector(f, i, n);
             }
@@ -2966,7 +2974,7 @@ public sealed partial class StudioShell : IShell
         }
         if (value.Kind == ValueKind.Number)
         {
-            if (ui.TextField(r, f.Id, f.Text, out var t, size: TextSize.Small))
+            if (ui.TextField(r, f.Id, f.Text, out var t, size: TextSize.Mono))
             {
                 if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) SetValue(f, t.Trim());
                 else Commands.LastRefusal($"\"{t}\" isn't a number");

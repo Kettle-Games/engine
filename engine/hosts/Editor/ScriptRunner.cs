@@ -319,6 +319,13 @@ sealed class ScriptRunner
                 else throw new InvalidOperationException("save edits default: run `shell studio` first");
                 Console.WriteLine("      save edits default " + w[3]);
                 return 0;
+            case "live" when w.Length == 4 && w[1] == "read" && w[2] == "every":
+                // how often a running object's inspector reads the game again (LiveBridge.LiveObjectEvery): a headless
+                // script's frames take no real time, so a picture of a value moving needs 0
+                if (s.Kernel.Live is not { } liveBridge) throw new InvalidOperationException("live read every: nothing runs");
+                liveBridge.LiveObjectEvery = double.Parse(w[3], CultureInfo.InvariantCulture);
+                Console.WriteLine("      live read every " + w[3]);
+                return 0;
             case "theme":
                 if (w.Length != 2) throw new FormatException("theme frost|dark|FILE");
                 shells.UseTheme(w[1].Trim('"'));

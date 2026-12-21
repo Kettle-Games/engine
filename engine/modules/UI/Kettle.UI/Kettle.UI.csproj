@@ -11,4 +11,8 @@
     <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
     <PackageReference Include="StbTrueTypeSharp" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Go Mono (BSD-3-Clause, the Go project's fonts): values in chips; the same on every machine -->
+    <EmbeddedResource Include="Fonts/GoMono.ttf" LogicalName="Kettle.UI.GoMono.ttf" />
+  </ItemGroup>
 </Project>
