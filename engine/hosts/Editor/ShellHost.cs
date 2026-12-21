@@ -1,5 +1,6 @@
 using System.Numerics;
 using Kettle;
+using Kettle.Kernel;
 using Kettle.Shells;
 using Kettle.Shells.Level;
 using Kettle.Shells.Studio;
@@ -14,7 +15,8 @@ sealed class ShellHost : IDisposable
     UiCanvas canvas;
     readonly List<string> sentBefore = new();
     public IShell Current { get; private set; }
-    public static readonly string[] Names = { "level", "studio", "template", "director", "none" };
+    /// <summary>Every shell's name (found: <see cref="ShellCatalog"/>), and "none".</summary>
+    public static IEnumerable<string> Names => ShellCatalog.Names.Append("none");
     /// <summary>The UI scale in force (pixels per point).</summary>
     public float Scale { get; private set; } = 1;
     public UiCanvas Canvas => canvas;
@@ -156,14 +158,10 @@ sealed class ShellHost : IDisposable
         if (name != "none") Ready();
         Current = name switch
         {
-            "level" => new LevelShell(s.Kernel),
-            "studio" => new StudioShell(s.Kernel),
-            "template" => new Kettle.Shells.Template.TemplateShell(s.Kernel),
-            "director" => new Kettle.Shells.Director.DirectorShell(s.Kernel),
             "none" => null,
-            _ => throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
+            _ => ShellCatalog.Make(name, s.Kernel) ?? throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
         };
-        if (Current != null) Current.Panels = panels;
+        if (Current != null) { Current.Panels = panels; Current.Commands.Host = RunHostLine; }
         if (Current is StudioShell shown)
         {
             // the kettle menu's Quit and Theme, and Invite's clipboard, reach the window through the host
@@ -220,6 +218,63 @@ sealed class ShellHost : IDisposable
         Log.Info("shell: " + name);
     }
 
+    string shotAsked;
+
+    /// <summary>A shell's host line (<see cref="CommandSender.Host"/>): <c>shot FILE</c> is taken after this frame's shell
+    /// draws (so it shows the UI too); <c>capture start FILE</c> / <c>capture stop</c> start and stop a clip of the game,
+    /// as F9 does. FILE is under the project; a path out of it is refused.</summary>
+    Answer RunHostLine(string line)
+    {
+        if (s.Renderer == null) return new Answer(false, "no screen here: run with a renderer to take pictures");
+        var w = line.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        try
+        {
+            if (w.Length == 2 && w[0] == "shot")
+            {
+                if (s.Live.Active == null) return new Answer(false, "no scene is running");
+                shotAsked = UnderProject(w[1]);
+                return new Answer(true, "Screenshot → " + Path.GetRelativePath(s.Project.Root, shotAsked));
+            }
+            if (w.Length == 3 && w[0] == "capture" && w[1] == "start")
+            {
+                string path = UnderProject(w[2]);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                s.StartCapture(path);
+                return new Answer(true, "Recording → " + Path.GetRelativePath(s.Project.Root, path));
+            }
+            if (w.Length == 2 && w[0] == "capture" && w[1] == "stop")
+                return new Answer(true, s.StopCapture().Replace(Path.GetFullPath(s.Project.Root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, ""));
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or ArgumentException or UnauthorizedAccessException)
+        { return new Answer(false, e.Message); }
+        return new Answer(false, "the editor runs `shot FILE`, `capture start FILE` and `capture stop`, not: " + line);
+    }
+
+    string UnderProject(string file)
+    {
+        string root = Path.GetFullPath(s.Project.Root);
+        string path = Path.GetFullPath(Path.Combine(root, file));
+        if (!path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new ArgumentException("pictures go under the project: " + file);
+        return path;
+    }
+
+    /// <summary>The screenshot a shell asked for, after its frame.</summary>
+    void TakeShot()
+    {
+        string path = shotAsked;
+        shotAsked = null;
+        var scene = s.Live.Active;
+        if (scene == null || s.Renderer == null) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            Kettle.Platform.GpuDevice.WritePng(path, s.Renderer.RenderAndRead(scene), s.Device.Width, s.Device.Height);
+            Log.Info("shell screenshot → " + path);
+        }
+        catch (IOException e) { Log.Warn($"screenshot not written: {e.Message}"); }
+    }
+
     /// <summary>The last session's crash report in a toast (its own method: the closure is made only here, not every frame).</summary>
     static void OfferCrash(StudioShell studio)
     {
@@ -255,6 +310,7 @@ sealed class ShellHost : IDisposable
         step.Down |= Holding;
         Thumbnails?.Pump();
         Current.Frame(step, canvas, s.Renderer);
+        if (shotAsked != null) TakeShot();
     }
 
     /// <summary>A click (press and release in one frame) at a screen point, then a quiet frame.</summary>
@@ -302,6 +358,22 @@ sealed class ShellHost : IDisposable
         if (!release) { Resting = to; return; }
         Frame(new ShellInput { Pointer = to, Released = left, Down = hold });
         Frame(new ShellInput { Pointer = to });
+    }
+
+    /// <summary>Two fingers on the view's middle, <paramref name="spread"/> points apart side by side, spread to
+    /// <paramref name="spreadTo"/> while their middle moves by <paramref name="move"/>, then lifted (a pinch).</summary>
+    public void TwoFingers(float spread, float spreadTo, Vector2 move, int steps = 10)
+    {
+        var mid = ViewCentre();
+        static ShellInput At(Vector2 m, float sp) =>
+            new() { Pointer = m - new Vector2(sp / 2, 0), Finger2 = m + new Vector2(sp / 2, 0), Fingers = 2, Held = true };
+        Frame(new ShellInput { Pointer = mid - new Vector2(spread / 2, 0), Fingers = 1, Held = true, Pressed = true });
+        Frame(At(mid, spread));
+        for (int i = 1; i <= steps; i++) Frame(At(mid + move * (i / (float)steps), spread + (spreadTo - spread) * i / steps));
+        var end = mid + move - new Vector2(spreadTo / 2, 0);
+        Frame(new ShellInput { Pointer = end, Fingers = 1, Held = true });
+        Frame(new ShellInput { Pointer = end, Released = true });
+        Frame(new ShellInput { Pointer = mid + move });
     }
 
     /// <summary>Lets go of a drag left held ("drag … held"): the button comes up where it rests.</summary>

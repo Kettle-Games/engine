@@ -16,10 +16,18 @@ using Rect = Kettle.UI.Rect;
 /// <item>the wheel: dolly towards the pivot; F: frame the selection</item>
 /// </list>
 /// <see cref="TopDown"/> switches to a straight-down orthographic view (the level shell's grid): right- or middle-drag
-/// and Alt + left-drag pan, the wheel zooms at the pointer, F frames.</summary>
+/// and Alt + left-drag pan, the wheel zooms at the pointer, F frames.
+/// <para>With <see cref="Style"/> <see cref="ShellInputStyle.Touch"/> (a touch shell) a one-finger drag (the left button)
+/// orbits, or pans top-down, without Alt; and on any shell two fingers pinch to zoom (the spread) and pan together (their
+/// middle carries the world).</para></summary>
 public sealed class SceneCamera
 {
-    public enum Gesture { None, Look, Pan, Orbit, Zoom }
+    public enum Gesture { None, Look, Pan, Orbit, Zoom, Pinch }
+
+    /// <summary>Touch: a plain one-finger (left) drag orbits, as Alt + left-drag does on the desktop.</summary>
+    public ShellInputStyle Style;
+    Vector2 pinchMid;
+    float pinchSpread;
 
     public Vector3 Pivot;
     /// <summary>Degrees: 0 looks along +Z; the heading turns right as it falls.</summary>
@@ -72,12 +80,30 @@ public sealed class SceneCamera
         bool alt = input.Is(ViewKeys.Alt);
         bool inView = view.Contains(input.Pointer) && !overUi;
 
+        // two fingers: a pinch (zoom by the spread, pan by the middle), from wherever the gesture was
+        if (input.Fingers >= 2 && (Active != Gesture.None || inView))
+        {
+            var mid = (input.Pointer + input.Finger2) / 2;
+            float spread = Vector2.Distance(input.Pointer, input.Finger2);
+            if (Active != Gesture.Pinch) { Active = Gesture.Pinch; pinchMid = mid; pinchSpread = spread; }
+            Pinch(mid, spread);
+            framing = -1;
+            Compute();
+            return true;
+        }
+        if (Active == Gesture.Pinch)
+        {
+            // a finger lifted: the gesture ends, and the one left doesn't orbit until it's lifted too
+            if (input.Held && input.Fingers == 1) { Compute(); return true; }
+            Active = Gesture.None;
+        }
+
         // which gesture, if any: started in the view, held until its button is let go
         if (Active == Gesture.None && inView)
         {
             if (input.RightHeld) Active = alt ? Gesture.Zoom : TopDown ? Gesture.Pan : Gesture.Look;
             else if (input.MiddleHeld) Active = Gesture.Pan;
-            else if (alt && input.Held && input.Pressed) Active = TopDown ? Gesture.Pan : Gesture.Orbit;
+            else if ((alt || Style == ShellInputStyle.Touch) && input.Held && input.Pressed) Active = TopDown ? Gesture.Pan : Gesture.Orbit;
         }
         else if (Active is Gesture.Look or Gesture.Zoom && !input.RightHeld) Active = Gesture.None;
         else if (Active == Gesture.Pan && !input.RightHeld && !input.MiddleHeld && !input.Held) Active = Gesture.None;
@@ -152,6 +178,27 @@ public sealed class SceneCamera
         Yaw -= d.X * TurnRate;
         Pitch = Math.Clamp(Pitch + d.Y * TurnRate, -89, 89);
         if (Yaw > 180) Yaw -= 360; else if (Yaw < -180) Yaw += 360;
+    }
+
+    /// <summary>Two fingers moved: the world under their middle follows it, and spreading them comes closer.</summary>
+    void Pinch(Vector2 mid, float spread)
+    {
+        Compute();
+        var before = Ground(pinchMid);
+        if (pinchSpread > 1 && spread > 1)
+        {
+            float k = spread / pinchSpread;
+            if (TopDown) Zoom2D = Math.Clamp(Zoom2D * k, 2, 400);
+            else Distance = Math.Clamp(Distance / k, 0.2f, 5000);
+        }
+        Compute();
+        if (TopDown)
+        {
+            // the ground that was under the fingers' middle is under it again
+            if (before is { } b && Ground(mid) is { } a) Pivot += b - a;
+        }
+        else Pivot += (-Right * (mid.X - pinchMid.X) + Up * (mid.Y - pinchMid.Y)) * MetresPerPoint();
+        pinchMid = mid; pinchSpread = spread;
     }
 
     float MetresPerPoint() => 2 * Distance * MathF.Tan(Fov * MathF.PI / 360) / Math.Max(1, view.H);

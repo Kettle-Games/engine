@@ -1,5 +1,6 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using Kettle.Shells;
 
 namespace Kettle.Checks;
 
@@ -45,6 +46,9 @@ static class ShellContractChecks
         "Kettle.Render.SceneRenderer::SetView", "Kettle.Render.SceneRenderer::SetCamera",
         "Kettle.Render.SceneRenderer::UseSceneCamera", "Kettle.Render.SceneRenderer::get_Width",
         "Kettle.Render.SceneRenderer::get_Height", "Kettle.Render.SceneRenderer::get_SceneViewCamera",
+        // the overlay: a look drawn in the editor's view only, a drawn box and a scene camera's view, by id
+        "Kettle.Render.SceneRenderer::LookOf", "Kettle.Render.SceneRenderer::DrawInView",
+        "Kettle.Render.SceneRenderer::TryBounds", "Kettle.Render.SceneRenderer::TryCameraView",
     };
 
     /// <summary>System members that write files or reach into objects by reflection.</summary>
@@ -71,6 +75,7 @@ static class ShellContractChecks
                 return member != null && CoreWrite(type, member) ? "writes scene data in place" : null;
             case "Kettle.Render":
                 if (type == "Kettle.Render.SceneRenderer" && (member == null || Viewport.Contains(full))) return null;
+                if (type == "Kettle.Render.ViewLook") return null;   // the overlay's look (a handle: no mesh or material in reach)
                 return "the renderer beyond the viewport";
             default:
                 if (assembly.StartsWith("Kettle", StringComparison.Ordinal)) return "a module or platform layer under the kernel";
@@ -139,6 +144,10 @@ static class ShellContractChecks
         var dlls = ShellAssemblies();
         Expect.That(dlls.Any(d => d.EndsWith("Kettle.Shell.Studio.dll")) && dlls.Any(d => d.EndsWith("Kettle.Shell.Template.dll")),
                     "the shells are all here: " + string.Join(", ", dlls.Select(Path.GetFileName)));
+        // every shell is found, nothing lists them: one IShell per shell assembly, named by its class
+        var names = ShellCatalog.Names.ToList();
+        Expect.That(names.Count == dlls.Length - 1 && names.Contains("studio") && names.Contains("level") && names.Contains("template"),
+                    $"the catalog finds every shell ({string.Join(", ", names)}) in {dlls.Length - 1} shell assemblies");
         int refs = 0;
         foreach (var dll in dlls)
         {

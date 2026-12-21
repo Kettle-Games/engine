@@ -37,7 +37,7 @@ static class StudioChecks
             Git(dir, "add", "-A");
             Git(dir, "commit", "-q", "-m", "start");
         }
-        var (code, text) = MeadowChecks.Kettle("--headless", "--project", dir, "--script", "checks/studio.kcmd", "--size", "1280x720");
+        var (code, text) = MeadowChecks.Kettle("--headless", "--write", "--project", dir, "--script", "checks/studio.kcmd", "--size", "1280x720");   // in place: a git checkout is otherwise copied
         Expect.Equal(0, code, "kettle --headless --script checks/studio.kcmd\n" + text);
         string outDir = Path.Combine(dir, "build", "script", "studio");
 

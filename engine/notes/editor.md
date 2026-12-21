@@ -5,6 +5,40 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 39 (past the kernel: the renderer's overlay):** Studio draws the scatter item's drag ghost with
+`SceneRenderer.DrawInView`, reads a kind's look with `LookOf` (bounds and hull from `ViewLook`), and looks through a
+scene camera with `TryCameraView`. Graphics, RenderParams, Material and Mesh are off past-the-kernel.txt (38 → 34).
+Renderer and Camera stay: `RendererBox` needs a renderer's oriented local box, also in checks with no SceneRenderer
+(`TryBounds` is a world box of the last drawn scene), and the camera menu lists cameras the game spawned.
+
+**Round 38 (the Director's gaps, 2–6):**
+- **Form** (2, 4): `IShell.Form` (a `ShellForm`: size in points and `ShellInputStyle` Desktop | Touch; default
+  Desktop 1280 × 720, `ShellForm.Phone` 390 × 844 touch). scene-camera and editor-big-scene lay each shell out at its
+  size (`CanvasFor(shell)`) and try its style's gestures: desktop shells the Unity set, touch shells one-finger orbit,
+  pinch, two-finger pan, top-down pinch and a tap. Director is Phone. Shells.md "Its form" lists both sets.
+- **Multi-touch** (3): `ShellInput.Fingers` / `Finger2`; `SceneCamera.Style = Touch` orbits with one finger, and any
+  shell's camera pinches (spread zooms, middle pans; top-down keeps the ground under the fingers). Script verb
+  `pinch A B [by DX DY]`. The window needs platform finger events: asked engine (`Kettle.Platform.Touch`).
+  Picture: docs/status/editor/director-pinch.png.
+- **Host lines** (5): `CommandSender.Host` runs `shot FILE` / `capture start FILE` / `capture stop` (the editor sets
+  it on every shell; paths under the project; the shot is taken after the shell's frame so it shows the UI). Director's
+  own `HostLine` is gone. Check `editor-shell-capture` (slow: runs the editor, Record clip / Stop clip / Screenshot
+  write a .y4m and a .png). Shells.md row 8.
+- **Names** (6): Director's feed asks `k.Session.MadeBy(entry)` on the next frame ("Mira · …"). Inside
+  `Feed.Changed` it's still null (SessionClient records `by` after ApplyShared publishes); told net. Check
+  `shell-director-names`.
+
+**Round 37 (the Director's gaps, 1: a shell is one folder):**
+- `ShellCatalog` (shells/Common) finds every shell: each `Kettle.Shell.*.dll` beside the program, each public
+  `IShell` with a `(Kernel)` constructor, named by its class without "Shell". The editor and the checks reference
+  `shells/*/Kettle.Shell.*/Kettle.Shell.*.csproj` by a wildcard; the editor's module.json says `"shells"`
+  (the `layers` check expands both). ShellHost's names, `shell NAME`'s error and `--shell` come from it;
+  `scene-camera` and `editor-big-scene` take `ShellCatalog.Each(k)`; `shell-contract` checks the catalog finds one
+  per shell assembly. Shells.md's "Starting a new shell" is now: copy, rename, run.
+- Seen on the way (not fixed): in `editor-huge-scene`, a Studio made while something is selected starts its camera
+  on the selection, and focus mode then takes ~13 ms a frame there (0.75 ms looking at the origin). The check
+  makes every shell first, as before; the cost near a dense spot is worth a look (hover picking?).
+
 **Round 36 (no Save in the Template; the list shrinks):**
 - The Template's pill is Play, Undo, Redo, **Checkpoint** (`checkpoint "Checkpoint N"`): Kettle has no Save step
   (goal 6) and agents copy the Template. docs/Shells.md says so under Commands; `shell-template` checks Checkpoint.

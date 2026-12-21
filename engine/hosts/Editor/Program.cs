@@ -56,7 +56,7 @@ static class Cli
     }
 
     static void Help() => Console.WriteLine("""
-        kettle [--project <folder>] [--headless [--write]] [--script <file.kcmd>] [--shell level|studio|template|none] [--out <folder>] [--size WxH] [--no-render]
+        kettle [--project <folder>] [--headless [--write]] [--script <file.kcmd>] [--shell NAME|none] [--out <folder>] [--size WxH] [--no-render]
                [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>] [--panels focus|all]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end;
@@ -83,7 +83,7 @@ static class Cli
         kettle targets [--project <folder>]      list targets with the project's overrides applied
         kettle do [--project <folder>] [--no-save] ["<line>" …]
                                                  run command-language lines (or stdin) on the project; `kettle do help`
-        kettle mcp [--project <folder>] [--join <host> --token <t> [--name N] [--role agent]] [--size WxH] [--shell none|level|studio|template]
+        kettle mcp [--project <folder>] [--join <host> --token <t> [--name N] [--role agent]] [--size WxH] [--shell NAME|none]
                                                  an MCP server on stdin/stdout for agents (Claude Code and others): run
                                                  commands, query, select, undo, screenshots, the feed and log, play/pause/
                                                  step, open (docs/Agents.md)

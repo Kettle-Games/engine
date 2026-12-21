@@ -45,11 +45,8 @@ Kettle.Shell.Studio.dll   Kettle.DataComponent
 Kettle.Shell.Studio.dll   Kettle.FieldBinding
 Kettle.Shell.Studio.dll   Kettle.ObjectData::set_Active      # on a copy it makes of a live object (Keep as prefab)
 Kettle.Shell.Studio.dll   Kettle.ComponentData::Set          # the same copy's live values
-# Drawing in the view beyond its camera: scatter instances under the brush (Graphics.RenderMesh), a game camera to
-# look through, mesh bounds to frame and pick. To do: a viewport overlay API in the renderer for shells.
-Kettle.Shell.Studio.dll   Kettle.Render.Graphics
-Kettle.Shell.Studio.dll   Kettle.Render.RenderParams
-Kettle.Shell.Studio.dll   Kettle.Render.Material
-Kettle.Shell.Studio.dll   Kettle.Render.Mesh
+# The running game's renderers and cameras: a renderer's own box (oriented, from its local bounds, also without a
+# renderer in checks) to frame and pick, and the cameras the game spawned for the camera menu. Drawing and looking
+# through go through the renderer's overlay (LookOf, DrawInView, TryCameraView).
 Kettle.Shell.Studio.dll   Kettle.Render.Renderer
 Kettle.Shell.Studio.dll   Kettle.Render.Camera

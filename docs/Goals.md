@@ -74,10 +74,10 @@ glass, fonts, layout) as data.
     camera spots, capture, the change feed, Play and Stop; 0 B a frame, nothing past the kernel) in about 10 minutes
     on 21 Dec (`shell-director`).
 - **Gap:**
-  - What the proof found: registering a shell takes about 8 edits instead of one; checks assume desktop gestures and
-    a 1280×720 canvas; one pointer, so no pinch; capture has no kernel command, so shells can't record; the feed
-    can't name which person made a change. Listed in `shells/Director/README.md`.
-  - Studio's remaining exceptions to the contract (38), removed as the kernel gains what they need.
+  - What the proof found is fixed: a shell is one folder (found automatically), declares its form (desktop or touch,
+    and its size), gets multi-touch (pinch, two-finger pan), can record clips and take shots, and its feed names
+    people. Left: finger events from the platform layer in a real window (engine).
+  - Studio's remaining exceptions to the contract (34), removed as the kernel gains what they need.
 
 ## 4. Easy video and audio capture for social media
 

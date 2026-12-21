@@ -77,12 +77,13 @@ public sealed partial class StudioShell
     bool LookThroughView(SceneRenderer renderer)
     {
         if (LookThrough.IsNone || renderer == null) return false;
-        if (k.Live?.Active?.Find(LookThrough) is not { destroyed: false } e || e.GetComponent<Camera>() is not { } cam) { LookThrough = ObjectId.None; return false; }
-        var world = cam.transform.localToWorldMatrix;
-        if (!Matrix4x4.Decompose(world, out _, out var rot, out var eye)) return false;
-        Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(eye), out var view);
         float aspect = screenH > 0 ? screenW / screenH : 16 / 9f;
-        var proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(cam.fov * MathF.PI / 180, aspect, cam.near, cam.far);
+        if (!renderer.TryCameraView(LookThrough, aspect, out var view, out var proj, out var eye))
+        {
+            // gone, or not a camera; before the first frame drawn the renderer knows no scene yet: keep it for the next
+            if (k.Live?.Active?.Find(LookThrough) is not { destroyed: false }) LookThrough = ObjectId.None;
+            return false;
+        }
         renderer.SetView(view, proj, eye);
         return true;
     }

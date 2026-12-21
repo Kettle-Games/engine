@@ -26,10 +26,8 @@
     <ProjectReference Include="../../modules/UI/Kettle.UI/Kettle.UI.csproj" />
     <ProjectReference Include="../../modules/Capture/Kettle.Capture/Kettle.Capture.csproj" />
     <ProjectReference Include="../../shells/Common/Kettle.Shell/Kettle.Shell.csproj" />
-    <ProjectReference Include="../../shells/Level/Kettle.Shell.Level/Kettle.Shell.Level.csproj" />
-    <ProjectReference Include="../../shells/Director/Kettle.Shell.Director/Kettle.Shell.Director.csproj" />
-    <ProjectReference Include="../../shells/Template/Kettle.Shell.Template/Kettle.Shell.Template.csproj" />
-    <ProjectReference Include="../../shells/Studio/Kettle.Shell.Studio/Kettle.Shell.Studio.csproj" />
+    <!-- every shell: shells/<Name>/Kettle.Shell.<Name> (docs/Shells.md; nothing else lists them) -->
+    <ProjectReference Include="../../shells/*/Kettle.Shell.*/Kettle.Shell.*.csproj" />
     <PackageReference Include="StbImageSharp" />
   </ItemGroup>
   <ItemGroup>
