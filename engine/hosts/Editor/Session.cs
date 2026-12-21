@@ -152,6 +152,9 @@ sealed class Session : IDisposable
     public static Session Open(string folder, bool deterministic, bool captureAudio = false)
     {
         var project = Project.Load(folder);
+        // the game's shader and property names (shader-map.json, a port's), before any scene, material or script uses them
+        int aliased = Kettle.Render.ShaderMap.Load(project.Root);
+        if (aliased > 0) Log.Info($"shader map: {aliased} name(s)");
         var kernel = Kettle.Kernel.Kernel.Open(project.Root);
         try
         {

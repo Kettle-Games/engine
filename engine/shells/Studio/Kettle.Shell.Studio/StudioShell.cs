@@ -163,6 +163,13 @@ public sealed partial class StudioShell : IShell
         Inspector(right);
         Bottom(bottom);
         ViewToggle();
+        // toasts as in the focus layout, centred over the view, above the bottom panel
+        chrome.DrawToasts(ui, input.Dt, 2 * (view.X + view.W / 2), bottom.Y - PanelGap);
+        // in a session, others (and an attached tool) see where you look, what you've selected and what you edit, as in
+        // the focus layout
+        People.Sync();
+        People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
+                     dragAxis >= 0 ? DragWord : null, Selected(), default, null, false);
         if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt)) ViewOrBrush(input);
         else BrushIdle(input);
         AltPick(input);

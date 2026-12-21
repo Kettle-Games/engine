@@ -17,7 +17,7 @@ static class GlassLineChecks
         return k;
     }
 
-    [Check("render-glass-line", Order = 43)]
+    [Check("render-frosted-line", Order = 43)]
     static void GlassLine()
     {
         using var rr = RenderChecks.NewRenderer(W, H);

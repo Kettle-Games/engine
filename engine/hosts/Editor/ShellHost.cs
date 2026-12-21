@@ -119,6 +119,10 @@ sealed class ShellHost : IDisposable
         set { panels = value; if (Current != null) Current.Panels = value; }
     }
 
+    /// <summary>The last session's crash file, when it crashed (<see cref="CrashReport.Unseen"/> at launch): the first
+    /// Studio shell offers it in a toast, once.</summary>
+    public static string LastCrash;
+
     public void Switch(string name)
     {
         if (Current != null) sentBefore.AddRange(Current.Commands.Sent);
@@ -187,6 +191,24 @@ sealed class ShellHost : IDisposable
         Log.Info("shell: " + name);
     }
 
+    /// <summary>The last session's crash report in a toast (its own method: the closure is made only here, not every frame).</summary>
+    static void OfferCrash(StudioShell studio)
+    {
+        string crash = LastCrash;
+        LastCrash = null;
+        studio.Toasts.Offer("The last session crashed · its report is saved", "Open report", () => OpenFile(crash),
+                            Kettle.Kernel.Who.Kernel, Icon.Error, bold: "crashed", hold: 8);
+        Log.Info("offered the last session's crash report: " + crash);
+    }
+
+    /// <summary>Opens a file with the system's own viewer (the crash report).</summary>
+    static void OpenFile(string path)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        { Log.Warn($"couldn't open {path}: {e.Message}"); }
+    }
+
     /// <summary>Every command line the shells sent this session, in order.</summary>
     public IEnumerable<string> Sent => Current != null ? sentBefore.Concat(Current.Commands.Sent) : sentBefore;
 
@@ -196,6 +218,7 @@ sealed class ShellHost : IDisposable
     public void Frame(in ShellInput input)
     {
         if (Current == null) return;
+        if (LastCrash != null && Current is StudioShell studio) OfferCrash(studio);   // the first frame a Studio shell draws, once
         if (bakedTheme != Theme.Version) Rebake();   // the theme changed: once, not per frame
         // a scripted frame with no time is one fixed step (headless runs tick at 60 Hz), so slides and toasts move
         var step = input;

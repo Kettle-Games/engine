@@ -127,6 +127,9 @@ kept per object ("Save play mode edits"); a script moving something is never mis
   - History of any object, property or file across checkpoints, and restoring one as an undoable edit
     (`changes-git`); checkpoints are git commits underneath, made by the engine.
   - The History panel: the timeline, who did what, checkpoints, the selection's history.
+  - Files moved or renamed outside the editor (git, the file manager, an agent) keep their IDs, so no reference
+    breaks (`files-moved-outside`).
+  - Hot reload keeps a removed type's fields as data and brings them back when the type returns.
 - **Gap:**
   - One history with no seam: today undo reaches back through the current session (and a crash), and checkpoints
     reach further. Undo and "show me this object a week ago" should work the same after closing the editor, a
@@ -140,10 +143,8 @@ kept per object ("Save play mode edits"); a script moving something is never mis
   - An editor that drops out of a shared session and reconnects loses nothing (partly done: catch-up after going
     offline).
   - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
-  - Files moved or renamed outside the editor (git, the file manager, an agent) keep their IDs, so no reference
-    breaks (done on a branch, in review).
   - Components whose script doesn't compile keep their saved fields through the next write: with no Save step, this
-    is the one silent data-loss path (engine lane, after the Bards cleanup).
+    is the one silent data-loss path (engine lane; hot reload already keeps them).
 
 ## 7. Outside AI tools drive the game live, voice included
 

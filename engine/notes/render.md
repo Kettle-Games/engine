@@ -855,3 +855,18 @@ whole program.
   - editor Session.cs passes `projectRoot: Project.Root` to Library.
   - The converter must copy engine/ports/bards/shaders/ into the project (engine lane).
 
+
+#### Check names (21 Dec)
+render-bards-sky → render-gradient-sky, render-glass-line → render-frosted-line, render-inspiration-glow →
+render-rim-glow (earlier names above are the old ones). Their pictures keep their file names.
+
+## render-ground-fog and "GPU device removed" on Windows (21 Dec)
+
+Windows CI hit `DXGI_ERROR_DEVICE_REMOVED: Plug-and-play stop` twice, both times in this check (render edab6f4, editor
+234bf02). The runner draws in software, and there the check took 12.7-13.5 s against 3-5 s for the next-slowest
+render checks. The shader itself is bounded: at most 64 march steps (24 asked), one shadow tap and a few noise taps
+per step, and a 128² sim with 48 bodies. Nothing is unbounded, and no single draw is huge. The cost was the number of
+drawn frames: about 80 full-screen marches, 60 of them only to move the sim along. The check now draws the fog on
+every sixth sim step. The blits queue and run in order on the next drawn frame, which the check already relied on,
+so the cleared picture is pixel-identical (0 px off). Locally it takes 4.8 s. If the dropouts still happen, the next
+step is to split the check (picture / motion / late steps) so no single check holds the adapter that long.
