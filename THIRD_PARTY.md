@@ -8,6 +8,7 @@ Kettle uses these packages from NuGet, each with its native binaries. All are un
 | Vortice.Dxc (DirectX Shader Compiler) | 3.9.0 | MIT (bindings), NCSA/MIT (DXC) | HLSL → DXIL |
 | JoltPhysicsSharp (Jolt Physics) | 2.30.0 | MIT | physics (C# bindings) |
 | JoltPhysics.Native (joltc + Jolt Physics) | 1.4.0 | MIT | physics (native library, pulled in by JoltPhysicsSharp) |
+| Kettle.Jolt.Native.iOS / .Browser (joltc add2fad + Jolt Physics 5.7.0, built by us) | 1.4.0 | MIT | physics on iPhone and the browser; built from source in `engine/natives/jolt` (the one exception to NuGet-only, see engine/THIRD_PARTY.md) |
 | LiteNetLib | 2.1.5 | MIT | UDP transport |
 | Microsoft.CodeAnalysis.CSharp (Roslyn) | 4.14.0 | MIT | build-time only: the RPC source generator (`src/Kettle.Net/Generators`) |
 | StbImageSharp | 2.30.16 | public domain / MIT | PNG/JPG/TGA decoding |
