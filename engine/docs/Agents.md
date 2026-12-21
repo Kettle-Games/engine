@@ -65,7 +65,7 @@ editing, their scene, and whether they're editing or playing. It follows them li
 
 **How soon they see it.** An edit from an attached tool reaches the person's editor in about 1.5 ms over loopback
 TLS. In the `agent-latency` check, about 52 of 60 edits showed on the person's next 60 Hz frame, and none took
-more than 2 frames. The check fails if the median is over 1 frame, the worst is over 3, or transport takes 8.3 ms or
+more than 2 frames. The check fails if the median is over 1 frame, more than one edit takes over 3 frames (or any over 10), or transport takes 8.3 ms or
 more at the 95th percentile.
 
 ## The loop: look, change, check, undo
