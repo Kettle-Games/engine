@@ -905,3 +905,17 @@ edge is a vertex of both chunks, so they meet without seams).
 - Not yet: a sculpt dab still re-sends whole
   rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
   Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.
+
+## Viewport overlay for shells (21 Dec, asked by editor)
+
+So that shells stop reaching into Kettle.Render's types (engine/shells/past-the-kernel.txt), SceneRenderer.Overlay.cs
+gives them:
+- `SceneRenderer.LookOf(object data)` → a `ViewLook`: the first mesh among a game data object's fields (a Mesh, a
+  Mesh[] or a List<Mesh>) and its materials (a Material[] or a Material), with `Bounds` and `Vertices()` (a copy, for
+  a hull). Read it once and keep it.
+- `DrawInView(in ViewLook, in Matrix4x4)`: each part drawn with its material in the editor's view only, for one frame.
+  With no editor's view, it draws nothing (not in the game's cameras).
+- `TryLocalBounds(LiveScene, ObjectId, out Bounds)`: a live object's renderer box in its own space.
+- `TryCameraView(LiveScene, ObjectId, aspect, out view, out projection, out eye)`: looking through a scene camera
+  with its own projection (FOV or orthographic, near, far).
+Checked by `render-view-overlay` (drawn only in the view and only that frame; boxes and views by id; 0 B a frame).
