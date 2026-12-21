@@ -72,6 +72,9 @@ public sealed unsafe class GpuTexture : IDisposable
         return Transfer;
     }
 
+    /// <summary>Handed back to the device (disposed): checks that a cache frees what it made.</summary>
+    public bool Released => Handle == null;
+
     public void Dispose()
     {
         if (device.Handle != null)
