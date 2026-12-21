@@ -977,3 +977,16 @@ while a server starts or revokes one, and two writers also shared one `.tmp` fil
 hold `invites.json.lock` (FileShare.None, waiting up to 10 s) for the change. New check: `live-sessions-invites-together`
 (4 writers × 25 invites at once: all 100 kept and valid). Without the lock the writers crash on the shared temp file.
 The hard-kill check now makes its invites before starting the server.
+
+### Scene commands and a run's save-edits across two peers (21 Dec)
+
+`session-scenes-run` (fast, Order 89) uses an in-memory room. Bo and Mira are editors and Vic is a viewer, each with a
+running game:
+- `open "p" additive` and `close "p"` stay with each person. Nothing is sent: the server's seq doesn't move.
+- `move #id to scene "p" under/at` and its undo reach the server and every copy (each opens the scene the command
+  names). Both scenes are compared to the server's. The viewer's move is refused, and nothing reaches the session.
+- During a run, `save edits #id on|off` reaches everyone's LiveBridge. The viewer's switch is refused.
+- Mira's link drops mid-run. Her redials find nothing while Bo switches the Player off and moves the oak back. Then she
+  comes back in: both switches are off for her, the oak is back, and the scenes are the server's.
+- Back in, Mira moves the Player into the cave and undoes it. Then she closes the cave: hers alone, Bo and the server
+  still have it.

@@ -453,12 +453,14 @@ next frame; the check steps a frame between).
 
 ## Questions
 
+(21 Dec: dropped four answered since: the editor now sets ReadFile and Resources.Loader; Steam's relay is
+under NetworkManager; the rewriter makes private nested types internal for ahead-of-time lists; render loads `.mat`
+through `Runtime.AssetLoaders`.)
+
 - A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
   Bards' only sheet is TextMesh Pro's emoji.
 - Data assets' own sub-objects (objects inside the same `.asset`) aren't brought over: their fields read null. Bards'
   design assets have none.
-- The editor (hosts/Editor, the editor lane's folder) doesn't set `Runtime.ReadFile` or `Resources.Loader` yet, so
-  assets load in the player only. It's a two-line change, routed through the Coordinator.
 - Anti-aliasing: Kettle's is temporal, so Bards' 2×/4×/8× choices all mean "on". The menu's labels are unchanged
   (the menu is ported as is). A render scale above 1 (Bards offers 125% and 150%) draws at 100%: the renderer takes
   0.5 to 1.
@@ -466,12 +468,6 @@ next frame; the check steps a frame between).
   yet: they're 3D meshes, not UI.
 - The game UI's texture copies stay until the overlay is disposed, even after their Texture2D is destroyed. Bards
   makes few UI textures, so this is fine for now.
-- Rooms are LAN or forwarded-port only (no relay), so playing across the internet needs a port forward until a relay
-  or Steam transport goes under NetworkManager.Transport. The room codes stay the same either way.
-- A list of a private nested type (60 in Bards) can't be kept for ahead-of-time code, so a built player can't make
-  one from a file. The safer fix is a converter rule making such nested types internal; not done yet.
-- A script field of type Material (RadialMenu's segmentMaterial, SongbirdRig's bodyMaterial) naming a `.mat` isn't
-  read yet: Material is the render lane's, and Core has no way for a module to add an asset type. Asked.
 - **Bards' map picture is upside down, in Unity too** (found 20 Dec, comparing with WorldPreview). The M screen shows
   the mountain's light contour bands south of the spawn, with the Babble (which runs north to the tarn) heading
   south from the moat, where the meadow and then the swamp are.

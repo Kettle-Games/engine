@@ -160,12 +160,12 @@ public sealed partial class StudioShell
     }
 
     /// <summary>Preferences (from the kettle menu): yours, kept on this computer, not the project's. One so far:
-    /// Save play mode edits, where every object starts each run (EditorSpec 4.6; off unless changed).</summary>
+    /// Save play mode edits, where every object starts each run (EditorSpec 4.6; off unless changed). No hints.</summary>
     void PreferencesPanel(Rect under)
     {
         var c = ui.Canvas;
         const float w = 300;
-        var panel = new Rect(under.X, under.Y, w, 12 + 28 + 8 + 34 + 4 + 34 + 12);
+        var panel = new Rect(under.X, under.Y, w, 12 + 28 + 8 + 34 + 10);
         ui.Panel(panel, 20);
         ui.Place("preferences panel", panel);
         float x = panel.X + 18, y = panel.Y + 12;
@@ -179,10 +179,6 @@ public sealed partial class StudioShell
         c.Text(box.X + 10, ui.TextY(box), "Save play mode edits", Theme.Text);
         var sw = new Rect(box.Right - 10 - 24, box.Center.Y - 7, 24, 14);
         if (FocusChrome.Switch(ui, sw, "preferences save edits switch", on) || ui.Clicked(box)) ChooseSaveEditsByDefault(!on);
-        y = box.Bottom + 4;
-        var note = new Rect(x, y, w - 36, 34);
-        c.Text(note.X, note.Y + 2, on ? "Each run starts keeping your edits at Stop." : "Each run's edits last until Stop.", Theme.Dim, TextSize.Small);
-        c.Text(note.X, note.Y + 17, "Ctrl L changes it for one object.", Theme.Dim, TextSize.Small);
     }
 
     void Separator(Rect panel, ref float y)
