@@ -41,7 +41,7 @@ public sealed class ConsoleEntry
     internal int CountOf, PaneChars;
     internal List<string> Wrapped;
     internal string[] Frames;
-    internal string Where, OpenText, SelectText, ToastText, RowWhere;
+    internal string Where, OpenText, SelectText, ToastText, ToastBold, ToastMono, RowWhere;
 
     public bool IsError => Kind == Kinds.Error;
 }
@@ -295,36 +295,75 @@ public sealed partial class StudioShell
         if (ConsoleOpen) ConsoleWindow(input);
     }
 
-    /// <summary>One toast for the newest new error, above the pill: the exception, where, Open and Pause on errors.</summary>
+    /// <summary>One toast for the newest new error, above the pill (EditorSpec 4.10, R4Error): an error icon in a 22 × 22
+    /// danger tile, "**NullReferenceException** in `HorseGait.Update` · line 88 · Horse 2", then Open and Pause on errors
+    /// (26 high, radius 8, 11). It goes after 8 s unless the pointer is on it; a click on its icon puts it away.</summary>
     void ErrorToast(in ShellInput input, float bottom)
     {
         var e = errorToast;
         if (e == null || ConsoleOpen) return;
         var c = ui.Canvas;
-        string text = e.ToastText ??= Lines.Short(e.Summary, 80);
-        float openW = FocusChrome.WordWidth(c, Icon.None, "Open") + 22, pauseW = FocusChrome.WordWidth(c, Icon.None, "Pause on errors") + 22;
-        float w = 16 + 18 + MathF.Ceiling(c.Measure(text)) + 14 + openW + 4 + pauseW + 8 + 30;
-        var r = new Rect(MathF.Round((screenW - w) / 2), bottom - 44, w, 44);
+        // the words, made once: the exception bold, where in mono, the rest plain (a plain error: its text alone)
+        if (e.ToastText == null)
+        {
+            if (e.Exception != null)
+            {
+                e.ToastBold = e.Exception;
+                e.ToastMono = e.Script + "." + e.Phase;
+                e.ToastText = (e.Line > 0 ? $" · line {e.Line}" : "") + (e.Object != null ? $" · {e.Object}" : "");
+            }
+            else { e.ToastBold = e.ToastMono = null; e.ToastText = Lines.Short(e.Summary, 80); }
+        }
+        float boldW = e.ToastBold != null ? MathF.Ceiling(c.Measure(e.ToastBold, TextSize.Bold)) : 0;
+        float inW = e.ToastMono != null ? MathF.Ceiling(c.Measure(" in ")) : 0;
+        float monoW = e.ToastMono != null ? MathF.Ceiling(c.Measure(e.ToastMono, TextSize.Mono)) : 0;
+        float restW = MathF.Ceiling(c.Measure(e.ToastText));
+        float openW = MathF.Ceiling(c.Measure("Open", TextSize.Small)) + 18, pauseW = MathF.Ceiling(c.Measure("Pause on errors", TextSize.Small)) + 18;
+        const float h = 38, pad = 6;
+        float textW = boldW + inW + monoW + restW;
+        float w = pad + 22 + 10 + textW + 10 + openW + 6 + pauseW + pad;
+        var r = new Rect(MathF.Round((screenW - w) / 2), bottom - h, w, h);
         bool over = r.Contains(input.Pointer);
         if (!over) toastLeft -= input.Dt;
         if (toastLeft <= 0) { errorToast = null; return; }
         ui.Place("console toast", r);
-        ui.Panel(r, 16);
+        ui.Panel(r, 14);
         ui.Over(r);
-        Icons.Draw(c, Icon.Warning, new Vector2(r.X + 24, r.Center.Y), 16, Theme.Error);
-        c.Text(r.X + 40, ui.TextY(r), text, Theme.Text);
-        float x = r.X + 40 + MathF.Ceiling(c.Measure(text)) + 14;
-        var open = new Rect(x, r.Y + 8, openW, 28);
-        c.RoundFill(open, 9, new Color(1, 1, 1, 0.10f));
-        if (FocusChrome.WordButton(ui, open, Icon.None, "Open", "console toast open"))
+        var tile = new Rect(r.X + pad + 2, r.Center.Y - 11, 22, 22);
+        c.RoundFill(tile, 7, Theme.Error);
+        Icons.Draw(c, Icon.Error, tile.Center, 14, Color.white);
+        ui.Place("console toast close", tile);
+        if (ui.Clicked(tile)) { errorToast = null; return; }
+        float x = tile.Right + 10, ty = ui.TextY(r);
+        if (e.ToastBold != null) { c.Text(x, ui.TextY(r, TextSize.Bold), e.ToastBold, Theme.Text, TextSize.Bold); x += boldW; }
+        if (e.ToastMono != null)
+        {
+            c.Text(x, ty, " in ", Theme.Text); x += inW;
+            c.Text(x, ui.TextY(r, TextSize.Mono), e.ToastMono, Theme.Text, TextSize.Mono); x += monoW;
+        }
+        c.Text(x, ty, e.ToastText, Theme.Text);
+        x += restW + 10;
+        var open = new Rect(x, r.Center.Y - 13, openW, 26);
+        if (ToastButton(open, "Open", "console toast open", false, input))
         {
             ToggleConsole(true);
             ConsoleChosen = e;
             errorToast = null;
         }
-        var pauseB = new Rect(open.Right + 4, r.Y + 8, pauseW, 28);
-        if (FocusChrome.WordButton(ui, pauseB, Icon.None, "Pause on errors", "console toast pause", lit: PauseOnErrors)) PauseOnErrors = !PauseOnErrors;
-        if (FocusChrome.IconButton(ui, new Rect(r.Right - 34, r.Y + 9, 26, 26), Icon.Close, "console toast close")) errorToast = null;
+        var pauseB = new Rect(open.Right + 6, open.Y, pauseW, 26);
+        if (ToastButton(pauseB, "Pause on errors", "console toast pause", PauseOnErrors, input)) PauseOnErrors = !PauseOnErrors;
+    }
+
+    /// <summary>A toast's plain button: 26 high, radius 8, white .14 (.22 under the pointer, the accent when on), 11.</summary>
+    bool ToastButton(Rect r, string label, string id, bool on, in ShellInput input)
+    {
+        var c = ui.Canvas;
+        ui.Place(id, r);
+        bool hover = r.Contains(input.Pointer);
+        c.RoundFill(r, 8, on ? Theme.Accent : new Color(1, 1, 1, hover ? 0.22f : 0.14f));
+        float tw = c.Measure(label, TextSize.Small);
+        c.Text(MathF.Round(r.Center.X - tw / 2), ui.TextY(r, TextSize.Small), label, on ? Theme.OnAccent : Theme.Text, TextSize.Small);
+        return ui.Clicked(r);
     }
 
     /// <summary>The console window over the middle, the game dimmed behind it.</summary>
