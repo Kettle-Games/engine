@@ -225,7 +225,7 @@ public abstract partial class NetworkBehaviour
         if (info.Receive == null) return;
         rpcInbound = true;
         try { info.Receive(this, args, (ulong)sender); }
-        catch (Exception e) { Log.Warn($"{GetType().Name}.{info.Name} threw: {e.Message}"); }
+        catch (Exception e) { Log.Error($"{GetType().Name}.{info.Name} threw: {e.Message}"); }
         finally { rpcInbound = false; rpcPass = RpcPass.None; }
     }
 }

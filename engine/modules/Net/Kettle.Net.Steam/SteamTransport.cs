@@ -191,7 +191,7 @@ public sealed class SteamTransport : IPeerTransport, IRoomCodes
         data.CopyTo(buffer);
         reader.SetSource(buffer, 0, data.Length);
         try { Received?.Invoke(id, reader, reliable ? NetDelivery.Reliable : NetDelivery.Unreliable); }
-        catch (Exception e) { Log.Warn("net: receive: " + e); }
+        catch (Exception e) { Log.Error("net: receive: " + e); }
     }
 
     public void Send(int connectionId, byte[] data, int length, NetDelivery delivery)

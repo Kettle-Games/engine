@@ -2012,7 +2012,7 @@ Fixed on the way:
     sees. Fix: selecting no longer wiped the camera from a person's presence (`SessionClient.PresentSelection`).
   - **Latency** (`agent-latency`, a fast check over loopback TLS with a serve loop): about 52 of 60 tool edits show
     on the person's next 60 Hz frame, and the worst takes 2 frames. Transport is about 1.6 ms median and 3.4 ms at
-    the 95th percentile. Budget: median ≤ 1 frame, all but one edit ≤ 3 frames and none over 10, 95th percentile under 8.3 ms. The serve loop now
+    the 95th percentile. Budget: median ≤ 1 frame, all but one edit ≤ 3 frames and none over 10, widened only by a loaded machine's measured TLS delay, 95th percentile under 8.3 ms. The serve loop now
     waits on `StreamWire.Arrived` instead of `Thread.Sleep(1)`, which takes about 15 ms on Windows.
   - **One undo for a burst.** The `group` tool (begin/end, labelled) makes a burst one step.
     - Locally it is the kernel's own group: one feed line and one undo.

@@ -236,7 +236,7 @@ namespace Kettle.Net
         {
             reader.SetSource(packet.RawData, packet.Position, packet.AvailableBytes);
             try { Received?.Invoke(IsServer ? peer.Id + 1 : 0, reader, method == DeliveryMethod.Unreliable ? NetDelivery.Unreliable : NetDelivery.Reliable); }
-            catch (Exception e) { Log.Warn("net: receive: " + e); }
+            catch (Exception e) { Log.Error("net: receive: " + e); }
         }
 
         void INetEventListener.OnNetworkReceiveUnconnected(IPEndPoint remoteEndPoint, NetPacketReader reader, UnconnectedMessageType messageType) { }

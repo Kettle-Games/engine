@@ -1148,3 +1148,17 @@ two real losses:
   answered, by an op, a checkpoint or grouped message, or a refusal, all of which now carry the id. The server
   skips one it already took, as with edits, and records it in people.json (`Taken`). Undo and redo now wait while
   offline, in their place after the person's edits, instead of being refused. 1 in about 200 runs.
+
+### agent-latency under load; errors that are errors (Dec 21)
+
+- **agent-latency on loaded runners:** macOS CI saw 4–6 frames on many edits. Under `yes` loops on twice the cores
+  here, the transport's 95th percentile went from 3 ms to 12–16 ms. A wake-latency baseline didn't see the load:
+  Linux wakes sleepers at once. What moves is CPU for socket and TLS work. The check now runs a bare loopback TLS
+  stream (no session code, a timestamped line every 4 ms) beside the edits. The budget grows by 4 × its 95th
+  percentile minus the 2 ms that takes idle (four CPU hand-offs per edit), rounded to whole frames. Idle that is 0,
+  as before. Loaded, it passed 6 of 6 runs (worst 2–3 frames). The probe also yields now instead of spinning a core.
+- **Log.Error for real failures** (engine's A1 fails checks on errors): exceptions in game callbacks (RPCs,
+  OnNetworkSpawn and Despawn, ownership hooks, NetworkManager and scene events), receive-loop exceptions (UDP,
+  Steam), an RPC hash not found (different code on two machines), and spawning a missing prefab, a non-prefab, or a
+  prefab without a NetworkObject. Misuse with a clear message (a client spawning, a non-owner writing) stays a
+  warning.

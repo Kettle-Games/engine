@@ -228,8 +228,8 @@ public sealed class NetworkManager
         Raise(OnClientStopped, server);
     }
 
-    static void Raise(Action a) { try { a?.Invoke(); } catch (Exception e) { Log.Warn("net: a NetworkManager event threw: " + e.Message); } }
-    static void Raise<T>(Action<T> a, T v) { try { a?.Invoke(v); } catch (Exception e) { Log.Warn("net: a NetworkManager event threw: " + e.Message); } }
+    static void Raise(Action a) { try { a?.Invoke(); } catch (Exception e) { Log.Error("net: a NetworkManager event threw: " + e.Message); } }
+    static void Raise<T>(Action<T> a, T v) { try { a?.Invoke(v); } catch (Exception e) { Log.Error("net: a NetworkManager event threw: " + e.Message); } }
 }
 
 public enum SceneEventType : byte { Load, Unload, Synchronize, ReSynchronize, LoadEventCompleted, UnloadEventCompleted, LoadComplete, UnloadComplete, SynchronizeComplete, ActiveSceneChanged, ObjectSceneChanged }
@@ -296,7 +296,7 @@ public sealed class NetworkSceneManager
             if (type == SceneEventType.LoadComplete) OnLoadComplete?.Invoke(e.ClientId, scene, mode);
             if (type == SceneEventType.LoadEventCompleted) OnLoadEventCompleted?.Invoke(scene, mode, e.ClientsThatCompleted, e.ClientsThatTimedOut);
         }
-        catch (Exception x) { Log.Warn($"net: a scene event handler threw: {x.Message}"); }
+        catch (Exception x) { Log.Error($"net: a scene event handler threw: {x.Message}"); }
     }
 }
 
