@@ -90,6 +90,12 @@ public sealed class AgentTools
         - `game` plays, stops, pauses and steps the running game; edits apply to it live.
         - Nothing is written to the project's files until `run save` (a killed server's edits are recovered on reopen).
         A refused line says why and what would work; nothing after it runs.
+        When a person is talking to you (a voice tool), or sharing the editor with you:
+        - Call `context` first: it says what they have selected, where they're looking and what they just did, so
+          "this", "that one" and "over there" have a meaning.
+        - Put each request inside `group` begin/end with a short label: one sentence, one step they can undo.
+        - Act without asking for confirmation: every change can be undone. Ask only when the request is ambiguous.
+        - Reply in one short sentence saying what changed.
         """;
 
     public IEnumerable<Tool> All() => new[]

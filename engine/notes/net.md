@@ -1169,3 +1169,40 @@ two real losses:
 The landmark rule (anchor only on a predecessor ours didn't move) is what makes both merge directions agree. Without
 it, a reorder on one side shifted the anchor the other side's move or addition hung on. Changed outside my folders:
 kernel/Merge.cs and Changes.cs (assigned goal 9); told engine.
+
+### Goal 9: a real remote (Dec 21)
+
+`changes-remote` uses `git init --bare` as origin, ada's Meadow copy and bo's clone (the merge driver is per clone, so
+bo runs `changes setup`; .gitattributes came with the clone). `Share` now turns a rejected push into "someone shared
+first" and refuses while a merge or conflict is open (before, it pushed the unmerged local commit and git refused it
+with its own text). Get latest after a session checkpoint needs no second save: the pull's merge commit is the
+checkpoint.
+
+### Goal 9: restore closed files (Dec 21)
+
+`RestoreFile` no longer needs the scene open. Non-scene files are a `Group` of `DeleteFile` + `CreateFile` with the
+same ID (so sessions carry the bytes and undo works); a deleted file's old ID comes from `kettle.assets.json` at that
+checkpoint. `SourceControl.ShowBytes` uses `cat-file --filters`, then `git lfs smudge` when it still gets a pointer
+(this container's global config smudges with `--skip`). `changes restore` takes a path that isn't there any more when
+its extension is a known file type (an object address can look like a path).
+
+### Voice tools: HTTP transport, launcher, instructions (Dec 21)
+
+From docs/research/voice-tools.md, items 1–4. `McpServer.ServeHttp` + `McpHttp`: our own minimal HTTP/1.1 over a
+loopback TcpListener (no HttpListener: on Windows it wants URL ACLs; no ASP.NET). One JSON-RPC message per POST, a
+JSON reply or 202; GET is 405 (no server-sent stream: we never send requests or notifications). Requests go through
+the same one-at-a-time queue as stdio, on the engine thread. Guarded by a bearer token (fixed-time compare), a
+loopback Host (DNS rebinding) and no non-loopback Origin (web pages). Mcp-Session-Id is issued but not enforced: one
+user's tools, nothing held per session (noted as the simpler choice). `kettle install-cli` writes a launcher, and on
+Windows adds its folder to the user's PATH. It's in hosts/Editor (editor's folder; told editor). Checks:
+mcp-protocol-http (fast, the protocol checks through HTTP plus the guards), mcp-http (slow, the real server and the
+launcher).
+
+### agent-latency on macOS (Dec 21)
+
+The diagnostics showed the transport at 0.4–0.8 ms for edits counted 6–8 frames late, with the person's frame thread
+pausing for 125 ms. After that pause it ran frames back to back, and the session's reader thread came back a moment
+later. So lateness is now measured from when the probe had the edit to when the frame that showed it began, in 60 Hz
+frames by the frame thread's own clock: at most 2 (one may take 4). The count from sending, and the longest frame gap,
+are reported, not judged.
+

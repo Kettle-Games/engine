@@ -101,6 +101,37 @@ public sealed class SourceControl
         return r.Code == 0 ? r.Out : null;
     }
 
+    /// <summary>A file's bytes as they were at <paramref name="rev"/>, as a checkout would write them (Git LFS and line
+    /// endings applied), or null if it didn't exist.</summary>
+    public byte[] ShowBytes(string rev, string projectPath)
+    {
+        var b = Bytes(null, "cat-file", "--filters", rev + ":" + RepoPath(projectPath));
+        // a Git LFS pointer (the smudge filter skipped, as some set-ups do): smudge it from the local store, fetching if needed
+        if (b != null && b.AsSpan().StartsWith("version https://git-lfs.github.com/spec/"u8))
+            b = Bytes(b, "lfs", "smudge", "--", RepoPath(projectPath)) ?? b;
+        return b;
+    }
+
+    byte[] Bytes(byte[] input, params string[] args)
+    {
+        var psi = new ProcessStartInfo("git") { WorkingDirectory = Top, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = input != null, UseShellExecute = false };
+        psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        psi.Environment["GIT_LFS_SKIP_SMUDGE"] = "0";
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        try
+        {
+            using var p = Process.Start(psi)!;
+            var err = p.StandardError.ReadToEndAsync();
+            var feed = input == null ? Task.CompletedTask : Task.Run(() => { p.StandardInput.BaseStream.Write(input); p.StandardInput.Close(); });
+            using var ms = new MemoryStream();
+            p.StandardOutput.BaseStream.CopyTo(ms);
+            p.WaitForExit();
+            feed.Wait(); _ = err.Result;
+            return p.ExitCode == 0 ? ms.ToArray() : null;
+        }
+        catch (System.ComponentModel.Win32Exception) { return null; }
+    }
+
     /// <summary>Project files that differ between two revisions (<paramref name="to"/> null: the files on disk),
     /// as project paths.</summary>
     public List<string> ChangedBetween(string from, string to)

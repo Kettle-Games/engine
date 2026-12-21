@@ -63,6 +63,36 @@ public sealed class McpServer
         }
     }
 
+    /// <summary>Serves MCP's Streamable HTTP transport on a loopback address until <paramref name="stop"/>: each POST
+    /// carries one JSON-RPC message and gets its reply as JSON (a notification: 202). Every request needs
+    /// <c>Authorization: Bearer &lt;token&gt;</c>, a loopback Host, and no Origin but a loopback one (no web page can
+    /// reach it). Requests are handled on the caller's thread one at a time, as on stdio; <paramref name="idle"/> runs
+    /// between them. <paramref name="listening"/> gets the port once it's open (0 asks for any free one).</summary>
+    public void ServeHttp(System.Net.IPAddress address, int port, string token, CancellationToken stop, Action<int> listening = null, Action idle = null, int idleMs = 15)
+    {
+        if (!System.Net.IPAddress.IsLoopback(address)) throw new ArgumentException($"{address} isn't a loopback address: kettle mcp --http serves this machine only (127.0.0.1 or ::1)");
+        if (string.IsNullOrEmpty(token)) throw new ArgumentException("the HTTP transport needs a token");
+        var listener = new System.Net.Sockets.TcpListener(address, port);
+        listener.Start();
+        var http = new McpHttp(listener, token);
+        listening?.Invoke(((System.Net.IPEndPoint)listener.LocalEndpoint).Port);
+        using var reg = stop.Register(() => { http.Queue.CompleteAdding(); listener.Stop(); });
+        var accept = new Thread(http.Accept) { IsBackground = true, Name = "mcp http" };
+        accept.Start();
+        try
+        {
+            while (!http.Queue.IsCompleted)
+            {
+                if (!http.Queue.TryTake(out var job, idleMs)) { idle?.Invoke(); continue; }
+                string reply;
+                try { reply = Handle(job.line); }
+                catch (Exception e) { job.done.TrySetException(e); continue; }
+                job.done.TrySetResult(reply);
+            }
+        }
+        finally { listener.Stop(); }
+    }
+
     /// <summary>One message in, its reply out (null for a notification). Public for checks.</summary>
     public string Handle(string line)
     {

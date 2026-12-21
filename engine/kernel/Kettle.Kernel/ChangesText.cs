@@ -51,7 +51,7 @@ public sealed partial class CommandText
             }
             case "restore":
             {
-                string file = FileArgument(s);
+                string file = FileArgument(s, gone: true);
                 ObjectId obj = default;
                 if (file == null) { var (o, c, f) = LooseAddress(s); if (!c.IsNone) throw new CommandError("restore takes an object or a file"); obj = o; }
                 if (s.Word() != "from") throw new CommandError("changes restore <obj>|<file> from <checkpoint>");
@@ -79,12 +79,15 @@ public sealed partial class CommandText
     }
 
     /// <summary>A project file named as the next word (it must be in the file index or on disk), else null.</summary>
-    string FileArgument(Scanner s)
+    /// <summary>A file path, if the next word is one. <paramref name="gone"/>: also a file that isn't there now (one to
+    /// restore), recognised by a file type's extension, since an object address can look like a path too.</summary>
+    string FileArgument(Scanner s, bool gone = false)
     {
         string w = s.Peek();
         if (w.Length == 0 || w.StartsWith('#')) return null;
         string p = Unquote(w);
-        bool known = k.Workspace.Files.Get(p) != null || k.Workspace.Scenes.ContainsKey(p) || (k.Workspace.Root != null && System.IO.File.Exists(k.Workspace.Abs(p)));
+        bool known = k.Workspace.Files.Get(p) != null || k.Workspace.Scenes.ContainsKey(p) || (k.Workspace.Root != null && System.IO.File.Exists(k.Workspace.Abs(p)))
+            || (gone && FileIndex.TypeOf(p) != "file");
         if (!known || !p.Contains('.')) return null;
         s.Word();
         return p;
