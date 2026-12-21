@@ -193,6 +193,29 @@ sealed class ScriptRunner
                 studio.UndoMine(redo: w[0] == "redo");   // as Ctrl Z / Ctrl Shift Z: with the studio's toasts
                 Console.WriteLine($"      {line}: {studio.Toasts.Latest}");
                 return 0;
+            case "time" when w.Length >= 2:
+            {
+                // time LINE: the line (a host verb or a command), then one whole frame (the game's tick, the shell, the
+                // picture), timed from the line's start to that frame drawn: what someone waits after `play` or `reload`
+                string rest = line.TrimStart()[4..].Trim();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                int wait = Host(rest);
+                if (wait < 0)
+                {
+                    var a = s.Run(rest, Who);
+                    Commands++;
+                    if (!a.Ok) throw new InvalidOperationException($"`{rest}` was refused: {a.Text}");
+                }
+                double command = clock.Elapsed.TotalMilliseconds;
+                s.PumpSession();
+                s.FollowGame();
+                s.Runtime.Tick(0);
+                shells.Frame(new Kettle.Shells.ShellInput { Pointer = shells.Resting });
+                if (s.Renderer != null) s.RenderFrame();
+                Frames++;
+                Console.WriteLine(FormattableString.Invariant($"      time {rest}: {clock.Elapsed.TotalMilliseconds:0.0} ms to the next frame drawn (the line {command:0.0} ms)"));
+                return wait > 0 ? wait : 0;
+            }
             case "frames":
             case "wait":
                 if (w.Length != 2 || !int.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) || n < 1)
@@ -439,9 +462,10 @@ sealed class ScriptRunner
             case "reload":
             {
                 if (w.Length != 1) throw new FormatException("reload");
+                var clock = System.Diagnostics.Stopwatch.StartNew();
                 var r = s.ReloadScripts();
                 Console.WriteLine(r == null ? $"      reload: compile errors, old code kept: {string.Join("; ", s.ScriptHost?.Errors ?? Array.Empty<string>())}"
-                                            : $"      reload: generation {s.ScriptHost.Generation}, {r}");
+                                            : FormattableString.Invariant($"      reload: generation {s.ScriptHost.Generation}, {r} ({clock.Elapsed.TotalMilliseconds:0} ms)"));
                 return 0;
             }
             case "write":

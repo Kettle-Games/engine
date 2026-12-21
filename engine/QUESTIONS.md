@@ -17,19 +17,23 @@ only in their notes. Below it, the judgement calls taken while working unattende
 6. **Bards fixes to OK** (on a Bards branch, never its `main`): the upside-down map (one line); the boar's guarded box
    at Bellow Woods 1; a nameplate in the hat (optional).
 
+7. **Offer Jolt fixes upstream** to JoltPhysicsSharp (we haven't contacted anyone): first the one-line fix for its
+   duplicated `JPH_ContactListener_SetProcs` import, which breaks every browser build; later our iOS and browser
+   build jobs, so we could drop our own packages ([natives/jolt/README.md](natives/jolt/README.md)).
+
 **Only you can do**
-7. **Try Bards on your PC** (`.\engine\ports\bards\try-bards.ps1`, [ports/bards/TryBards.md](ports/bards/TryBards.md)). Ultra (milestone 15)
+8. **Try Bards on your PC** (`.\engine\ports\bards\try-bards.ps1`, [ports/bards/TryBards.md](ports/bards/TryBards.md)). Ultra (milestone 15)
    waits for this.
-8. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
+9. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
    places, a sunset at a known hour.
-9. **Second machine, Steam and devices:** a two-machine session ([ports/bards/TrySession.md](ports/bards/TrySession.md)), a Steam
+10. **Second machine, Steam and devices:** a two-machine session ([ports/bards/TrySession.md](ports/bards/TrySession.md)), a Steam
    test with two accounts, a real headset. You have an iPhone and an Apple developer account: what's left is a
    signing key and provisioning profile from it, added as CI secrets, for builds that install on your iPhone.
-10. **Two branches waiting for you:** `claude/dreamy-ride-9ngtos` (`docs/Authorship.md`) and
+11. **Two branches waiting for you:** `claude/dreamy-ride-9ngtos` (`docs/Authorship.md`) and
     `claude/jolly-wright-j7buel` (16 Unity screenshots).
 
 **Defaults taken that you can overturn**
-11. HDR output off by default. The editor follows your spec over the boards in four places (Play an equal third of
+12. HDR output off by default. The editor follows your spec over the boards in four places (Play an equal third of
     the run pill; the camera list centred on its button; Terrain in the tool pill; Move the default tool). Go Mono
     (BSD) for monospace text. Bards' look numbers kept as Kettle's own documented defaults. The Bards port folder
     inside `engine/` (`engine/ports/bards`).

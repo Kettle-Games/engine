@@ -34,11 +34,13 @@ reloads live, code hot-reloads under the running game, and the shipped player is
     error keeps the old code running (`hot-reload`, `editor-reload`).
   - Every edit (mouse, command, script, agent, peer) shows on the next frame and is saved; nothing to enter or exit.
   - Player start budget: start to exit in 250 ms or less, checked on every push (`foundations`).
-  - Bards' Overworld opens in about 0.1 s in the kernel and about 1 s in the editor.
+  - Bards' Overworld opens in about 0.1 s in the kernel.
+  - The editor loop is timed in CI (`editor-loop`, `bards-editor-loop`). On a 4-core software-GPU machine: Meadow
+    opens in 4.5–5 s, a script change runs in 0.55 s, Play in 0.01 s; Bards opens in 19–20 s, a script change takes
+    8–12 s (compiling 100k lines), Play 1.6 s. Targets: open under 3 s, script change under 1 s, Play under 0.5 s.
 - **Gap:**
-  - Measure and budget the editor loop, not just the player: editor open to first frame, script save to new code
-    running, Play to first frame, for Meadow and for Bards. Targets to start with: script change running in under
-    1 s, editor open under 3 s, Play under 0.5 s. Each becomes a CI budget like the player's.
+  - Meet the targets: method-body edits patched in place with .NET's own hot reload deltas (a spike shows Bards'
+    edits in 0.1–0.4 s, every field and static kept); a compiled-scripts cache for opening.
   - Hot reload of a whole Bards-sized project: compile only the changed files' assembly, keep a warm compiler.
   - State that survives a reload beyond fields (statics start fresh today).
   - The real numbers on the user's PC (the PC test).
@@ -185,8 +187,9 @@ beside the others.
 
 - **Have:** builds for Windows, Linux, Steam Deck, Mac, iPhone/iPad, Android and Quest (`build-two-targets`, the
   per-platform checks); the table of what runs today is in `engine/STATUS.md` ("Platforms: what runs today").
-- **Gap:** Jolt for iPhone (built ourselves; a spike is on it); later, the web (Jolt for wasm in the same pass if it
-  comes cheaply, SDL built for the browser); real
+- **Gap:** Jolt is built ourselves for iPhone and the browser (`engine/natives/jolt`), matching Linux to the bit;
+  wiring it into the iPhone player is next, and a device build waits for Xcode 27 on CI. Later, the web (SDL built
+  for the browser); real
   devices (an iPhone, a headset) and Apple signing; consoles (research done, partner access needed).
 
 ## 9. Merging without conflicts

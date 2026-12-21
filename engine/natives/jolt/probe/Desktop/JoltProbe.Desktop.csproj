@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- the reference run: Linux x64 (or any desktop) with the official JoltPhysics.Native -->
+  <PropertyGroup>
+    <!-- not an engine module: the "checks" layer keeps engine/checks' layers rule happy (no references, no module.json) -->
+    <KettleLayer>checks</KettleLayer>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FallingSphere.cs" />
+    <PackageReference Include="JoltPhysicsSharp" />
+  </ItemGroup>
+</Project>

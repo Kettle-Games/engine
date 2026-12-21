@@ -1,0 +1,11 @@
+<Project>
+  <!-- the same JoltPhysicsSharp as engine/Directory.Packages.props; our packages carry versions.env's JOLT_NATIVE_VERSION -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
+    <PackageVersion Include="Kettle.Jolt.Native.Browser" Version="1.4.0" />
+    <PackageVersion Include="Kettle.Jolt.Native.iOS" Version="1.4.0" />
+  </ItemGroup>
+</Project>
