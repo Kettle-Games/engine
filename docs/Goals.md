@@ -174,6 +174,8 @@ enough to follow speech.
   - A grouped burst is one feed line in every copy of a session.
   - A scripted "voice tool" and a person edit the same scene at once through the entry; nothing is lost or crossed
     and each undoes their own (`mcp-voice-and-person`).
+  - `kettle mcp --http` (loopback, per-run token) for tools that only take a URL; `kettle install-cli`; Windows
+    setup snippets for Claude Code and Codex in `engine/docs/Agents.md` (picks in `engine/docs/research/voice-tools.md`).
 - **Gap:** none known; the real test is the user's own voice tool on their PC.
 
 ## 8. One project, every platform
@@ -195,8 +197,11 @@ and then it comes back as data with both values to pick from.
 
 - **Have:** the merge driver, registered by `kettle new`; conflicts as data, resolved as undoable edits
   (`scene-merge`, `changes-git`); terrain strokes merge like text.
-- **Gap:** sibling order moved on both sides; restore for files that aren't open; `share`/`get latest` checked
-  against a real remote; pictures of what changed in the Changes panel.
+  - Children reordered on both sides merge as both meant (`scene-merge-order`).
+  - `share` and `get latest` checked against a real remote with two clones, during a live session too
+    (`changes-remote`).
+  - Restore for files that aren't open, one undoable step, IDs kept, Git LFS files whole (`changes-restore-closed`).
+- **Gap:** pictures of what changed in the Changes panel.
 
 ## 10. Lean, fast, and yours
 
