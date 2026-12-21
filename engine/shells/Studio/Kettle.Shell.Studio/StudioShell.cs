@@ -2048,7 +2048,7 @@ public sealed partial class StudioShell : IShell
     {
         var c = ui.Canvas;
         if (widgetId != null) ui.Place(widgetId, row);
-        bool hover = row.Contains(ui.Input.Pointer);
+        bool hover = row.Contains(ui.Input.Pointer) && !rowDragging;   // a row dragging over others lights none (the drop line says where)
         if (hover) ui.Over(row);
         if (selected) c.RoundFill(row, 9, Theme.Accent);
         else if (hover) c.RoundFill(row, 9, new Color(1, 1, 1, 0.1f));
