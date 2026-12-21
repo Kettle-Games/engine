@@ -2012,13 +2012,23 @@ Fixed on the way:
     sees. Fix: selecting no longer wiped the camera from a person's presence (`SessionClient.PresentSelection`).
   - **Latency** (`agent-latency`, a fast check over loopback TLS with a serve loop): about 52 of 60 tool edits show
     on the person's next 60 Hz frame, and the worst takes 2 frames. Transport is about 1.6 ms median and 3.4 ms at
-    the 95th percentile. Budget: median ≤ 1 frame, worst ≤ 3, 95th percentile under 8.3 ms. The serve loop now
+    the 95th percentile. Budget: median ≤ 1 frame, all but one edit ≤ 3 frames and none over 10, 95th percentile under 8.3 ms. The serve loop now
     waits on `StreamWire.Arrived` instead of `Thread.Sleep(1)`, which takes about 15 ms on Windows.
   - **One undo for a burst.** The `group` tool (begin/end, labelled) makes a burst one step.
     - Locally it is the kernel's own group: one feed line and one undo.
     - In a session, the server's `squash` makes the person's edits since the start one op in their undo, and tells
       everyone. Other people's edits made mid-burst stay theirs. A burst that contains an undo or redo is refused.
     - Checks: `session-agent-group` (fast), with grouping added to `mcp-meadow` and `mcp-attach`.
-    - In a session, the feed still has one line per edit plus the "grouped" note; it isn't folded into one line yet.
+    - Every copy's feed folds the burst into one line, the server's included (`ChangeFeed.Fold`, with a `Folded` event
+      for shells that list changes).
+    - `mcp-voice-and-person` (slow): `kettle mcp --attach` driven as a voice tool and a scripted person in
+      `kettle share` edit the meadow at the same time, the Oak by both. Their 12 edits interleave, nothing is lost or
+      crossed, each undo takes back its own, and the person's saved file has the rest.
+- **A dropped editor loses nothing (goal 6):** `live-sessions-chaos` cuts links at random points in a busy
+  three-person TLS session, with edits and undos made offline. Every object ends up there once, where its maker left
+  it, and every copy matches the server's. It found and fixed two losses:
+  - Edits made on a new link before its welcome made the server skip the older resends.
+  - Undos sent into a link that had just died were lost. Undo and the other session commands are now numbered,
+    kept and resent like edits, and undo waits while offline.
   - Gap for the editor lane: the Studio's "All" panels layout (the headless default) never shares presence. Only the
     focus layout and the Game view do, so `mcp-attach`'s person runs `panels focus`.

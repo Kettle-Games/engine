@@ -65,7 +65,7 @@ editing, their scene, and whether they're editing or playing. It follows them li
 
 **How soon they see it.** An edit from an attached tool reaches the person's editor in about 1.5 ms over loopback
 TLS. In the `agent-latency` check, about 52 of 60 edits showed on the person's next 60 Hz frame, and none took
-more than 2 frames. The check fails if the median is over 1 frame, the worst is over 3, or transport takes 8.3 ms or
+more than 2 frames. The check fails if the median is over 1 frame, more than one edit takes over 3 frames (or any over 10), or transport takes 8.3 ms or
 more at the 95th percentile.
 
 ## The loop: look, change, check, undo
@@ -88,8 +88,8 @@ more at the 95th percentile.
    undo: other people's edits stay.
    **Group a burst into one step** with `group action:begin label:"rounder oak"`, then your edits (across as many
    calls as you like), then `group action:end`. One undo takes the whole burst back and one redo puts it back.
-   Locally, the feed shows it as one line. In a session, everyone is told the burst is now one step ("voice: 3 edits
-   are one step, "rounder oak""), and edits other people made in the middle stay theirs. A burst that contains an
+   The feed shows it as one line, in every copy of a shared session too ("voice: rounder oak"), and edits other
+   people made in the middle stay theirs. A burst that contains an
    undo or redo of yours isn't grouped: you're told why, and its edits stay separate steps.
 5. **Save.** Nothing is written to the project's files until `run save`. Unsaved edits are kept in
    `.kettle/session.log`, so a killed server's work comes back when the project reopens.

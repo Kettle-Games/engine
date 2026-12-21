@@ -92,6 +92,28 @@ public sealed class ChangeFeed
         while (recent.Count > Keep) recent.Dequeue();
         Changed?.Invoke(e);
     }
+
+    /// <summary>Raised when entries were folded into one (a grouped burst in a session): the one, and the entries it
+    /// replaced. A shell that lists changes swaps those lines for the one.</summary>
+    public event Action<Entry, IReadOnlyList<Entry>> Folded;
+
+    /// <summary>Replaces the kept entries <paramref name="parts"/> picks with <paramref name="into"/>, in the place of
+    /// the last of them (the feed's order otherwise stays); returns the entries replaced (none: nothing changes).</summary>
+    public IReadOnlyList<Entry> Fold(Func<Entry, bool> parts, Func<IReadOnlyList<Entry>, Entry> into)
+    {
+        var all = recent.ToList();
+        var taken = all.Where(parts).ToList();
+        if (taken.Count == 0) return taken;
+        var one = into(taken);
+        recent.Clear();
+        foreach (var e in all)
+        {
+            if (e == taken[^1]) recent.Enqueue(one);
+            else if (!taken.Contains(e)) recent.Enqueue(e);
+        }
+        Folded?.Invoke(one, taken);
+        return taken;
+    }
 }
 
 /// <summary>What is selected, hovered and pointed at, in the kernel (never in a shell), so every client resolves

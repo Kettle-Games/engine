@@ -7,7 +7,7 @@ using StbImageSharp;
 namespace Kettle.Checks;
 
 /// <summary>`kettle mcp`: the protocol on its own, then Meadow driven through the real server as an agent would.</summary>
-static class McpChecks
+static partial class McpChecks
 {
     sealed class FakeHost : IAgentHost
     {
