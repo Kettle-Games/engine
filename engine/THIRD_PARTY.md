@@ -27,8 +27,8 @@ Copied from main (this repository, not third-party): `pipeline/Kettle.Pipeline/S
 wrapper (`modules/Physics/Kettle.Physics/PhysicsWorld*.cs`, `Shapes.cs`) and the audio mixer (`modules/Audio/Kettle.Audio/Mixer.cs`).
 
 Fonts: one is shipped, **Go Mono** (Bigelow & Holmes for the Go project; BSD-3-Clause, the Go project's licence,
-copied with it as `modules/UI/Kettle.UI/Fonts/GoMono-LICENSE.txt`). It's in `modules/UI/Kettle.UI/Fonts/GoMono.ttf`,
-embedded in Kettle.UI and taken from golang.org/x/image `font/gofont/ttfs/Go-Mono.ttf`
+copied with it as `hosts/Editor/Fonts/GoMono-LICENSE.txt`). It's in `hosts/Editor/Fonts/GoMono.ttf`,
+shipped beside the editor as a file (never in a game's player) and taken from golang.org/x/image `font/gofont/ttfs/Go-Mono.ttf`
 (sha256 8bc66a01…1ed7), and it's the editor's mono face for values. Otherwise the UI reads a system font (Segoe UI on
 Windows, DejaVu Sans / Liberation Sans / Noto Sans on Linux, Arial on macOS) and its bold beside it; a project font
 file comes later.

@@ -108,7 +108,7 @@ public sealed partial class SceneRenderer
     /// <summary>A Texture2D as data (not colour): linear, rows as stored (row 0 at v = 0, Unity's uv).</summary>
     GpuTexture LinearTexture(Texture2D t)
     {
-        if (t == null) return whiteTexture;
+        if (t == null || t.destroyed) return whiteTexture;
         if (linearTextures.TryGetValue(t, out var had) && had.version == t.version) return had.tex;
         if (had.tex != null && had.tex.Width == t.width && had.tex.Height == t.height && t.ChangedRows(had.version, out int y0, out int y1))
         {

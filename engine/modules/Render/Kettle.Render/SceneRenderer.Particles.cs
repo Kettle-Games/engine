@@ -53,6 +53,7 @@ public sealed partial class SceneRenderer
     Matrix4x4 particleViewProjection;
     readonly List<GpuTexture> madeTextures = new();
     readonly List<Texture2D> madeFor = new();   // the script textures they were made for (same order)
+    int destroyedSeen = Texture2D.DestroyedCount;   // DestroyedCount when the caches were last swept
 
     /// <summary>Billboards drawn last frame (for checks).</summary>
     public int BillboardsDrawn { get; private set; }
@@ -131,7 +132,7 @@ public sealed partial class SceneRenderer
     /// (Unity's row 0 is the bottom) and read as sRGB, as the game UI does.</summary>
     GpuTexture ResolveTexture(Texture2D t)
     {
-        if (t == null) return whiteTexture;
+        if (t == null || t.destroyed) return whiteTexture;   // destroyed: as Unity's missing texture, never uploaded again
         // only a texture this renderer made (another renderer, or the UI, may have cached its own there)
         if (t.gpu is GpuTexture g && t.gpuVersion == t.version && madeTextures.Contains(g)) return g;
         // only some rows changed (a brush painting it): just those go, with the frame's uploads
@@ -155,6 +156,27 @@ public sealed partial class SceneRenderer
         madeTextures.Add(tex); madeFor.Add(t);
         t.gpu = tex; t.gpuVersion = t.version;
         return tex;
+    }
+
+    /// <summary>Frees this renderer's GPU copies of destroyed Texture2Ds (Object.Destroy). Looked for only when
+    /// <see cref="Texture2D.DestroyedCount"/> has moved, so a frame normally costs one read.</summary>
+    void SweepDestroyedTextures()
+    {
+        int n = Texture2D.DestroyedCount;
+        if (n == destroyedSeen) return;
+        destroyedSeen = n;
+        for (int i = madeFor.Count - 1; i >= 0; i--)
+        {
+            var t = madeFor[i];
+            if (!t.destroyed) continue;
+            var tex = madeTextures[i];
+            grassGrounds.Remove(tex);   // the material made round it goes too
+            if (ReferenceEquals(t.gpu, tex)) { t.gpu = null; t.gpuVersion = -1; }
+            tex.Dispose();
+            madeTextures.RemoveAt(i); madeFor.RemoveAt(i);
+        }
+        foreach (var (t, had) in linearTextures)
+            if (t.destroyed) { had.tex.Dispose(); linearTextures.Remove(t); }   // removing while enumerating is allowed
     }
 
     void BeginBillboards(in Matrix4x4 view, in Matrix4x4 drawViewProjection, Vector3 eye)
