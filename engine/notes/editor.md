@@ -5,6 +5,28 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 31 (Kettle is general: the Bards-only parts of the editor's code move to ports/bards):**
+- `kettle bards` is now `kettle try <unity folder> [--name <n>] [--port <dir>] [--out …] [--play | --studio |
+  --build-only | --share | --join <link>] [--reuse]`, for any Unity project (hosts/Editor/TryUnity.cs).
+  - It needs the folder given; nothing about where Bards lives is in the engine any more.
+  - `--name` defaults to the folder's name and gives the default output folder (local app data, Kettle/<name>).
+  - `--port` is passed to convert-unity. A port's port.json `name` and `source` (engine's) are used when no name
+    or folder is given, so `kettle try --port ports/bards` alone works.
+  - A folder made by the old `kettle bards` (its `.kettle-bards` marker) is still recognised as one it may empty.
+- Bards' defaults live only in ports/bards/:
+  - try-bards.sh and try-bards.ps1: they find Bards (the folder given, else KETTLE_BARDS, C:\Projects\bards, or a
+    bards folder beside the repository) and call `kettle try` with `--name Bards` and `--port ports/bards`
+    (engine's port folder);
+  - TryBards.md and TrySession.md (moved from docs/);
+  - checks/TryBardsScriptChecks.cs (`try-bards-script`). The checks project compiles `ports/*/checks/**`.
+- The general check is `try-unity` (was `try-bards`), plus a missing port and a missing `--name` value.
+- `KETTLE_BARDS_COMMAND` is split in two: `KETTLE_JOIN_COMMAND` (what `kettle share` prints for the joiner) and
+  `KETTLE_TRY_COMMAND` (the "next time" line). The port's scripts set both.
+- Still to do, waiting on engine's project setting:
+  - the Studio's scatter recognition (StudioScatter, StudioTerrain's prop list);
+  - icons for game-defined types (Atmosphere, DayNightCycle, MusicZone, WaterBody), which will come from the port's
+    manifest.
+
 **Round 30 (performance pass on the converted Bards Overworld, 1600×900, Focus panels):**
 - Measured with the script's new `measure N LABEL` (the editor's UI frame timed and its bytes counted apart from
   the game's tick; frames that allocated are listed with their bytes). Pinned by the slow check
