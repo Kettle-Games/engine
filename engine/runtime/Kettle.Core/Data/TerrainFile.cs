@@ -148,17 +148,34 @@ public class TerrainFile
                 d.Detail.Add(td);
             }
         if (r.TryGetProperty("layers", out var layers))
-            foreach (var l in layers.EnumerateArray())
-            {
-                var layer = new TerrainEditLayer();
-                if (l.TryGetProperty("name", out var n)) layer.Name = n.GetString();
-                if (l.TryGetProperty("visible", out var vis)) layer.Visible = vis.GetBoolean();
-                if (l.TryGetProperty("opacity", out var op)) layer.Opacity = op.GetSingle();
-                if (l.TryGetProperty("strokes", out var strokes))
-                    foreach (var s in strokes.EnumerateArray()) layer.Strokes.Add(ReadStroke(s, where));
-                d.Layers.Add(layer);
-            }
+            foreach (var l in layers.EnumerateArray()) d.Layers.Add(ReadLayer(l, where));
         return d;
+    }
+
+    static TerrainEditLayer ReadLayer(JsonElement l, string where)
+    {
+        var layer = new TerrainEditLayer();
+        if (l.TryGetProperty("name", out var n)) layer.Name = n.GetString();
+        if (l.TryGetProperty("visible", out var vis)) layer.Visible = vis.GetBoolean();
+        if (l.TryGetProperty("opacity", out var op)) layer.Opacity = op.GetSingle();
+        if (l.TryGetProperty("strokes", out var strokes))
+            foreach (var s in strokes.EnumerateArray()) layer.Strokes.Add(ReadStroke(s, where));
+        return layer;
+    }
+
+    /// <summary>One edit layer from its JSON (as the file writes it: name, visible, opacity, strokes).</summary>
+    public static TerrainEditLayer LayerFromJson(string json, string where = "layer")
+    {
+        using var doc = JsonDocument.Parse(json);
+        return ReadLayer(doc.RootElement, where);
+    }
+
+    /// <summary>One edit layer's JSON, as the file writes it.</summary>
+    public static string LayerToJson(TerrainEditLayer l)
+    {
+        var sb = new StringBuilder();
+        WriteLayer(sb, l, "    ");
+        return sb.ToString();
     }
 
     public static TerrainFile Parse(string json, string where = "terrain") => Parse(json, where, new TerrainFile());
@@ -246,20 +263,25 @@ public class TerrainFile
         sb.Append("  \"layers\": [");
         for (int li = 0; li < Layers.Count; li++)
         {
-            var l = Layers[li];
-            sb.Append(li == 0 ? "\n" : ",\n").Append("    {\"name\": ");
-            Value.WriteString(sb, l.Name);
-            if (!l.Visible) sb.Append(", \"visible\": false");
-            sb.Append($", \"opacity\": {N(l.Opacity)}, \"strokes\": [");
-            for (int si = 0; si < l.Strokes.Count; si++)
-            {
-                sb.Append(si == 0 ? "\n      " : ",\n      ");
-                WriteStroke(sb, l.Strokes[si]);
-            }
-            sb.Append(l.Strokes.Count > 0 ? "\n    ]}" : "]}");
+            sb.Append(li == 0 ? "\n" : ",\n").Append("    ");
+            WriteLayer(sb, Layers[li], "    ");
         }
         sb.Append(Layers.Count > 0 ? "\n  ]\n}\n" : "]\n}\n");
         return sb.ToString();
+    }
+
+    static void WriteLayer(StringBuilder sb, TerrainEditLayer l, string indent)
+    {
+        sb.Append("{\"name\": ");
+        Value.WriteString(sb, l.Name);
+        if (!l.Visible) sb.Append(", \"visible\": false");
+        sb.Append($", \"opacity\": {N(l.Opacity)}, \"strokes\": [");
+        for (int si = 0; si < l.Strokes.Count; si++)
+        {
+            sb.Append(si == 0 ? "\n" : ",\n").Append(indent).Append("  ");
+            WriteStroke(sb, l.Strokes[si]);
+        }
+        sb.Append(l.Strokes.Count > 0 ? "\n" + indent + "]}" : "]}");
     }
 
     static void WriteStroke(StringBuilder sb, TerrainStroke s)

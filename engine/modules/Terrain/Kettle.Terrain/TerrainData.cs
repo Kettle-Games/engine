@@ -118,8 +118,7 @@ public sealed class TerrainData : Object
         var l = Layer(layer, false);
         if (l == null || index < 0 || index >= l.Strokes.Count) return null;
         var s = l.Strokes[index];
-        l.Strokes.RemoveAt(index);
-        if (l.Strokes.Count == 0 && l == Layers[^1]) Layers.Remove(l);   // a layer the stroke made goes with it
+        l.Strokes.RemoveAt(index);   // the layer stays (its file says when it goes: Take)
         if (HeightRaster.Shapes(s.Tool) && l.Visible && Heights != null) Rebuild();
         return s;
     }

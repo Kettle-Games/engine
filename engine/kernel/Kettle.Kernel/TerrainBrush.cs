@@ -18,8 +18,10 @@ public sealed class TerrainStrokeEdit : Command
     /// Index. An undo carries it: others' strokes before it (shared sessions, per-person undo, reverting an earlier one)
     /// move its index, so the matching stroke nearest Index is taken out.</summary>
     public readonly string Expect;
-    public TerrainStrokeEdit(string path, string layer, int index, string stroke, string expect = null)
-    { Path = path; Layer = layer ?? "Layer"; Index = index; Stroke = stroke; Expect = stroke == null ? expect : null; }
+    /// <summary>Taking one out: the layer goes too once empty (the undo of a stroke whose layer it made).</summary>
+    public readonly bool DropLayer;
+    public TerrainStrokeEdit(string path, string layer, int index, string stroke, string expect = null, bool dropLayer = false)
+    { Path = path; Layer = layer ?? "Layer"; Index = index; Stroke = stroke; Expect = stroke == null ? expect : null; DropLayer = stroke == null && dropLayer; }
     public override string Op => "file-terrain-stroke";
 
     public override Command Apply(Workspace w, List<Delta> deltas)
@@ -32,12 +34,13 @@ public sealed class TerrainStrokeEdit : Command
             try { s = TerrainFile.StrokeFromJson(Stroke); }
             catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException) { throw new CommandError("a stroke: " + ex.Message); }
             var l = f.Layers.Find(x => x.Name == Layer);
-            if (l == null) f.Layers.Add(l = new TerrainEditLayer { Name = Layer });
+            bool made = l == null;
+            if (made) f.Layers.Add(l = new TerrainEditLayer { Name = Layer });
             int at = Index < 0 || Index > l.Strokes.Count ? l.Strokes.Count : Index;
             l.Strokes.Insert(at, s);
             TerrainBrush.Write(w, Path, f);
             deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: "terrain stroke", New: Where(at, Stroke), Path: Path, OldPath: Path));
-            return new TerrainStrokeEdit(Path, Layer, at, null, expect: TerrainFile.StrokeToJson(s));
+            return new TerrainStrokeEdit(Path, Layer, at, null, expect: TerrainFile.StrokeToJson(s), dropLayer: made);
         }
         var layer = f.Layers.Find(x => x.Name == Layer) ?? throw new CommandError($"{Path} has no layer \"{Layer}\"");
         int index = Index;
@@ -53,7 +56,7 @@ public sealed class TerrainStrokeEdit : Command
         else if (index < 0 || index >= layer.Strokes.Count) throw new CommandError($"layer \"{Layer}\" of {Path} has {layer.Strokes.Count} strokes: no stroke {index}");
         string was = TerrainFile.StrokeToJson(layer.Strokes[index]);
         layer.Strokes.RemoveAt(index);
-        if (layer.Strokes.Count == 0 && layer == f.Layers[^1]) f.Layers.Remove(layer);   // the layer its first stroke made
+        if (DropLayer && layer.Strokes.Count == 0) f.Layers.Remove(layer);   // the layer its stroke made
         TerrainBrush.Write(w, Path, f);
         deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: "terrain stroke", Old: Where(index, was), Path: Path, OldPath: Path));
         return new TerrainStrokeEdit(Path, Layer, index, was);
@@ -68,9 +71,10 @@ public sealed class TerrainStrokeEdit : Command
     }
 
     public override Value ToValue() => Obj(("op", S(Op)), ("path", S(Path)), ("layer", S(Layer)), ("index", Value.Of(Index)), ("stroke", Stroke == null ? Value.Null : S(Stroke)),
-        ("expect", Expect == null ? Value.Null : S(Expect)));
+        ("expect", Expect == null ? Value.Null : S(Expect)), ("dropLayer", Value.Of(DropLayer)));
     internal static Command From(Value v) => new TerrainStrokeEdit(v.Get("path").AsString, v.Get("layer").AsString, (int)v.Get("index").AsNumber,
-        v.Get("stroke") is { Kind: ValueKind.String } s ? s.AsString : null, v.Get("expect") is { Kind: ValueKind.String } x ? x.AsString : null);
+        v.Get("stroke") is { Kind: ValueKind.String } s ? s.AsString : null, v.Get("expect") is { Kind: ValueKind.String } x ? x.AsString : null,
+        v.Get("dropLayer") is { Kind: ValueKind.Bool } dl && dl.AsBool);
 }
 
 /// <summary><c>file-terrain-entry</c>: a paint layer (<c>"paint"</c>: a picture or a colour to paint with) or a detail
@@ -283,7 +287,7 @@ public sealed class TerrainBrush
 public sealed partial class LiveBridge
 {
     /// <summary>A terrain file's stroke, paint layer or detail map changed: the loaded terrain follows.</summary>
-    static bool IsTerrain(Delta d) => d.Kind == DeltaKind.FileMoved && d.Path == d.OldPath && d.Field is "terrain stroke" or "terrain paint" or "terrain detail";
+    static bool IsTerrain(Delta d) => d.Kind == DeltaKind.FileMoved && d.Path == d.OldPath && d.Field is "terrain stroke" or "terrain paint" or "terrain detail" or "terrain layer";
 
     void TerrainFollow(Delta d)
     {
@@ -310,7 +314,9 @@ public sealed partial class CommandText
     /// <c>color #rrggbb</c> (paint), <c>kind "Name"</c> and <c>density n</c> (scatter: props per 100 m²; erase: a kind
     /// only), <c>map "Name"</c> and <c>density 0..1</c> (detail: 0 takes it away), <c>in "Edit layer"</c>.
     /// Also <c>terrain begin &lt;tool&gt; &lt;terrain&gt; [options]</c>, <c>terrain dab (x, z) [pressure]</c>,
-    /// <c>terrain end</c>, <c>terrain cancel</c>; <c>terrain paint-layer &lt;terrain&gt; "Name" color #rrggbb | picture
+    /// <c>terrain end</c>, <c>terrain cancel</c>; <c>terrain layers &lt;terrain&gt;</c>; <c>terrain layer &lt;terrain&gt;
+    /// "Name" add | hide | show | opacity n | rename "New" | move n | delete</c>; <c>terrain stroke &lt;terrain&gt; "Layer"
+    /// n delete | to "Layer" [n] | strength s | radius m</c>; <c>terrain paint-layer &lt;terrain&gt; "Name" color #rrggbb | picture
     /// "path" [tile m]</c>; <c>terrain detail-map &lt;terrain&gt; "Name" "picture" [channel n]</c>; <c>terrain strokes
     /// &lt;terrain&gt;</c>. <c>now terrain …</c>: the running game only (Live edit off).
     /// </summary>
@@ -333,6 +339,9 @@ public sealed partial class CommandText
             case "end": { s.End(); var e = brush.End(); return Answer.Yes(e != null ? $"#{e.Seq} {e.Label}" : "done (for now)"); }
             case "cancel": { s.End(); brush.Cancel(); return Answer.Yes("stroke thrown away"); }
             case "strokes": { var t = brush.Find(s.Text()); s.End(); return Answer.Yes(Strokes(t)); }
+            case "layers": { var t = brush.Find(s.Text()); s.End(); return Answer.Yes(Layers(t)); }
+            case "layer": return EditLayer(s, who);
+            case "stroke": return EditStroke(s, who);
             case "paint-layer": return PaintLayer(s, who);
             case "detail-map": return DetailMap(s, who);
         }
@@ -446,6 +455,93 @@ public sealed partial class CommandText
         var entry = Value.Object(("name", Value.Of(name)), ("map", Value.Of(map)), ("channel", Value.Of(channel)));
         var e = k.Do(new TerrainEntryEdit(on.Path, "detail", -1, entry), who, $"Detail map {name}");
         return Answer.Yes($"#{e.Seq} detail map \"{name}\" on {on.Name}");
+    }
+
+    /// <summary><c>terrain layer &lt;terrain&gt; "Name" add | hide | show | opacity n | rename "New" | move n | delete</c>:
+    /// an edit layer changed with its strokes kept (later layers apply over earlier ones; move 0 applies it first).</summary>
+    Answer EditLayer(Scanner s, Who who)
+    {
+        var on = k.Terrain.Find(s.Text());
+        string name = s.Text();
+        string act = s.AtEnd ? throw new CommandError("terrain layer <terrain> \"Name\" add | hide | show | opacity n | rename \"New\" | move n | delete") : s.Word().ToLowerInvariant();
+        TerrainLayerEdit c = act switch
+        {
+            "add" => new TerrainLayerEdit(on.Path, name, "layer", Value.ParseJson("{\"name\": \"\", \"opacity\": 1, \"strokes\": []}")),
+            "hide" => new TerrainLayerEdit(on.Path, name, "visible", Value.False),
+            "show" => new TerrainLayerEdit(on.Path, name, "visible", Value.True),
+            "opacity" or "weight" => new TerrainLayerEdit(on.Path, name, "opacity", Value.Of(Num(s))),
+            "rename" => new TerrainLayerEdit(on.Path, name, "name", Value.Of(s.Text())),
+            "move" => new TerrainLayerEdit(on.Path, name, "index", Value.Of(Num(s))),
+            "delete" => new TerrainLayerEdit(on.Path, name, "layer", Value.Null),
+            _ => throw new CommandError($"\"{act}\": a layer takes add, hide, show, opacity n, rename \"New\", move n or delete"),
+        };
+        s.End();
+        string label = act switch
+        {
+            "add" => $"Terrain layer {name}", "hide" => $"Hide layer {name}", "show" => $"Show layer {name}", "rename" => $"Rename layer {name}",
+            "move" => $"Move layer {name}", "delete" => $"Delete layer {name}", _ => $"Layer {name} opacity",
+        };
+        var e = k.Do(c, who, label);
+        return Answer.Yes($"#{e.Seq} {c.Describe(k.Workspace)}");
+    }
+
+    /// <summary><c>terrain stroke &lt;terrain&gt; "Layer" n delete | to "Other layer" [n] | strength s | radius m</c>: one
+    /// kept stroke (n from 0 in its layer, as <c>terrain layers</c> lists them) taken out, moved to another layer (made
+    /// if missing; at its end, or at n), or re-weighted.</summary>
+    Answer EditStroke(Scanner s, Who who)
+    {
+        var on = k.Terrain.Find(s.Text());
+        string layer = s.Text();
+        int index = (int)Num(s);
+        var f = TerrainBrush.Read(k.Workspace, on.Path);
+        var l = f.Layers.Find(x => x.Name == layer) ?? throw new CommandError($"{on.Path} has no layer \"{layer}\"");
+        if (index < 0 || index >= l.Strokes.Count) throw new CommandError($"layer \"{layer}\" has {l.Strokes.Count} strokes: no stroke {index}");
+        var stroke = l.Strokes[index];
+        string json = TerrainFile.StrokeToJson(stroke), tool = stroke.Tool.ToString().ToLowerInvariant();
+        string act = s.Word().ToLowerInvariant();
+        Command c; string label;
+        switch (act)
+        {
+            case "delete":
+                c = new TerrainStrokeEdit(on.Path, layer, index, null, expect: json); label = $"Delete {tool} stroke";
+                break;
+            case "to":
+            {
+                string other = s.Text();
+                int at = s.AtEnd ? -1 : (int)Num(s);
+                if (other == layer) throw new CommandError($"the stroke is in \"{layer}\" already");
+                c = new Group($"Move {tool} stroke to {other}", [new TerrainStrokeEdit(on.Path, layer, index, null, expect: json), new TerrainStrokeEdit(on.Path, other, at, json)]);
+                label = $"Move {tool} stroke to {other}";
+                break;
+            }
+            case "strength" or "radius":
+            {
+                var changed = stroke.Clone();
+                float v = Num(s);
+                if (act == "strength") changed.Strength = v; else changed.Radius = Math.Max(0.1f, v);
+                c = new Group($"Stroke {act}", [new TerrainStrokeEdit(on.Path, layer, index, null, expect: json), new TerrainStrokeEdit(on.Path, layer, index, TerrainFile.StrokeToJson(changed))]);
+                label = $"{tool} stroke {act}";
+                break;
+            }
+            default: throw new CommandError($"\"{act}\": a stroke takes delete, to \"Layer\" [n], strength s or radius m");
+        }
+        s.End();
+        var e = k.Do(c, who, label);
+        return Answer.Yes($"#{e.Seq} {label} ({on.Name}, layer \"{layer}\" stroke {index})");
+    }
+
+    string Layers(TerrainBrush.Target t)
+    {
+        var f = TerrainBrush.Read(k.Workspace, t.Path);
+        if (f.Layers.Count == 0) return $"{t.Name} ({t.Path}): no edit layers";
+        var sb = new StringBuilder($"{t.Name} ({t.Path}), applied in this order:");
+        for (int i = 0; i < f.Layers.Count; i++)
+        {
+            var l = f.Layers[i];
+            sb.Append($"\n  {i} \"{l.Name}\"{(l.Visible ? "" : " hidden")}, opacity {l.Opacity.ToString("0.##", CultureInfo.InvariantCulture)}: ");
+            sb.Append(l.Strokes.Count == 0 ? "no strokes" : string.Join(", ", l.Strokes.Select((x, j) => $"{j} {x.Tool.ToString().ToLowerInvariant()}")));
+        }
+        return sb.ToString();
     }
 
     string Strokes(TerrainBrush.Target t)
