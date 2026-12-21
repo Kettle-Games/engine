@@ -70,10 +70,14 @@ glass, fonts, layout) as data.
     (`shell-contract`); today's exceptions are listed with reasons and the list can only shrink.
   - A template shell (`shells/Template`, about 150 lines, 0 B a frame) an agent copies to start a new one.
   - Skins: themes are files by name, editable live by a user or an agent, in every host (`editor-skins`).
+  - The proof: a fresh agent, using only `docs/Shells.md` and the template, built `shells/Director` (a phone shell:
+    camera spots, capture, the change feed, Play and Stop; 0 B a frame, nothing past the kernel) in about 10 minutes
+    on 21 Dec (`shell-director`).
 - **Gap:**
-  - The proof: an agent builds a new small shell from the template in one session (a phone "director" shell:
-    camera, capture and the change feed). Started 21 Dec on branch `shell-proof`.
-  - Studio's 40 exceptions to the contract, removed as the kernel gains what they need.
+  - What the proof found: registering a shell takes about 8 edits instead of one; checks assume desktop gestures and
+    a 1280×720 canvas; one pointer, so no pinch; capture has no kernel command, so shells can't record; the feed
+    can't name which person made a change. Listed in `shells/Director/README.md`.
+  - Studio's remaining exceptions to the contract (38), removed as the kernel gains what they need.
 
 ## 4. Easy video and audio capture for social media
 
