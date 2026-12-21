@@ -284,8 +284,133 @@ public sealed class ChangesPanel
 
     public IReadOnlyList<string> Listed => changes;
 
+    // ---- pictures of what changed (goal 9): `changes pictures KIND` draws them; the panel shows each scene's pair ----
+
+    sealed class Shown
+    {
+        public ChangeView View;
+        public string Before, After, BeforeFull, AfterFull, Title;
+        public bool Written;
+        public int Looked;
+        // the texts as drawn, made again only when the panel's width changes
+        public int Fit = -1;
+        public string ShortTitle;
+        public string[] ShortLines;
+    }
+    string picturesHead;
+    string picturesHeadFor;
+    // the panel's texts, made again when the list or the width changes, not every frame
+    List<string> headFor;
+    string headBranch, headText;
+    readonly List<string> changeTexts = new();
+    static readonly string[] ButtonLabels = { "Get latest", "Share", "Refresh", "Pictures" };
+    int changeTextsFit = -1;
+    readonly List<Shown> shown = new();
+    /// <summary>Which pictures are shown: since, incoming or conflicts (null: none asked for yet).</summary>
+    public string PicturesKind { get; private set; }
+    /// <summary>Why there are none (nothing changed, nothing incoming, git couldn't fetch); null when there are.</summary>
+    public string PicturesNote { get; private set; }
+    /// <summary>The scenes shown, by title.</summary>
+    public IEnumerable<string> PictureTitles => shown.Select(x => x.Title);
+
+    /// <summary>Asks for the pictures of one kind: the kernel says what changed (incoming fetches first), and the
+    /// `changes pictures` command has the host draw them (after this frame).</summary>
+    public void ShowPictures(string kind)
+    {
+        shown.Clear();
+        PicturesKind = kind;
+        PicturesNote = null;
+        List<ChangeView> views;
+        try
+        {
+            views = kind switch
+            {
+                "incoming" => ChangePictures.Incoming(k),
+                "conflicts" => ChangePictures.Conflicts(k),
+                _ => ChangePictures.Since(k),
+            };
+        }
+        catch (Exception e) when (e is CommandError or InvalidOperationException or IOException) { PicturesNote = e.Message; return; }
+        if (views.Count == 0)
+        {
+            PicturesNote = kind switch { "incoming" => "nothing incoming", "conflicts" => "no conflicts", _ => "nothing changed since the last checkpoint" };
+            return;
+        }
+        string root = k.Workspace.Root;
+        foreach (var v in views)
+        {
+            string name = System.IO.Path.GetFileName(v.Scene).Replace(".scene.json", "", StringComparison.Ordinal);
+            string dir = "build/changes/" + v.Kind + "/" + name + "/";
+            shown.Add(new Shown
+            {
+                View = v, Title = v.Title, Before = dir + "before.png", After = dir + "after.png",
+                BeforeFull = root == null ? null : System.IO.Path.Combine(root, dir + "before.png"),
+                AfterFull = root == null ? null : System.IO.Path.Combine(root, dir + "after.png"),
+            });
+        }
+        // drawn files from an earlier ask would show until the new ones are written: they wait for this command's answer
+        if (!send.Send("changes pictures " + kind)) { PicturesNote = "the pictures weren't drawn"; shown.Clear(); }
+    }
+
+    /// <summary>Each scene's title, its before and after side by side (16:9, labelled), and its first changes in words;
+    /// the height used.</summary>
+    float DrawPictures(Widgets ui, Rect area)
+    {
+        var c = ui.Canvas;
+        float y = area.Y;
+        if (!ReferenceEquals(picturesHeadFor, PicturesNote ?? PicturesKind))
+        {
+            picturesHeadFor = PicturesNote ?? PicturesKind;
+            string head = PicturesKind switch { "incoming" => "Incoming", "conflicts" => "Conflicts, mine and theirs", _ => "Since the last checkpoint" };
+            picturesHead = PicturesNote == null ? head : head + ": " + PicturesNote;
+        }
+        c.Text(area.X + 4, y + 2, picturesHead, Theme.Dim);
+        y += 20;
+        if (ui.Button(new Rect(area.Right - 24, area.Y, 22, 18), "×", id: "pictures close")) { shown.Clear(); PicturesKind = null; return 0; }
+        // as big as the panel lets them be: two side by side, 16:9, the first scene's pair fitting under its title
+        float h = Math.Clamp(area.Bottom - y - 20 - 4 - 18, 48, 180);
+        float w = Math.Min((area.W - 3 * Theme.Gap) / 2, MathF.Round(h * 16 / 9));
+        h = MathF.Round(w * 9 / 16);
+        foreach (var x in shown)
+        {
+            if (y + 20 + h > area.Bottom) break;
+            int fit = (int)(area.W / 7);
+            if (x.Fit != fit)
+            {
+                x.Fit = fit;
+                x.ShortTitle = Lines.Short(x.Title, fit);
+                x.ShortLines = x.View.Lines.Take(3).Select(l => Lines.Short("- " + l, (int)((area.W - 10) / 7))).ToArray();
+            }
+            c.Text(area.X + 4, y + 2, x.ShortTitle, Theme.Text);
+            y += 20;
+            // asked for only once written (a picture asked for before its file is there isn't made)
+            if (!x.Written && x.BeforeFull != null && ++x.Looked % 15 == 1) x.Written = File.Exists(x.BeforeFull) && File.Exists(x.AfterFull);
+            for (int side = 0; side < 2; side++)
+            {
+                var r = new Rect(area.X + Theme.Gap + side * (w + Theme.Gap), y, w, h);
+                c.RoundFill(r, 6, UiOverlay.PictureBackdrop);
+                if (x.Written) c.PictureCropped(r, side == 0 ? x.Before : x.After, Color.white);
+                else c.Text(r.X + 8, r.Y + 6, "drawing…", Theme.Dim);
+                c.Text(r.X + 6, r.Bottom - 18, side == 0 ? x.View.BeforeName : x.View.AfterName, Theme.Text);
+            }
+            y += h + 4;
+            foreach (var l in x.ShortLines)
+            {
+                if (y + 18 > area.Bottom) break;
+                c.Text(area.X + 10, y, l, Theme.Dim);
+                y += 18;
+            }
+            y += Theme.Gap;
+        }
+        return y - area.Y;
+    }
+
+    /// <summary>How many times the list was read from git (a few times a minute, and after each command).</summary>
+    public int Refreshes { get; private set; }
+
     void Refresh()
     {
+        Refreshes++;
         refreshedAt = Environment.TickCount64;
         seenTimeline = k.History.Timeline.Count;
         seenSent = send.Sent.Count;
@@ -316,9 +441,23 @@ public sealed class ChangesPanel
             foreach (var l in errorLines) { if (ey + 18 > area.Bottom) break; c.Text(area.X + 4, ey, l, Theme.Dim); ey += 18; }
             return;
         }
+        // wide, the pictures take the panel's right half from the top, beside everything else
+        bool wide = PicturesKind != null && area.W >= 640;
+        if (wide)
+        {
+            var (pictures, left) = area.TakeRight(MathF.Round(area.W * 0.5f));
+            DrawPictures(ui, pictures);
+            area = new Rect(left.X, left.Y, left.W - 2 * Theme.Gap, left.H);
+        }
         var (head, rest) = area.TakeTop(20);
         area = rest;
-        c.Text(head.X + 4, head.Y + 2, $"on {branch ?? "?"}: {changes.Count} change{(changes.Count == 1 ? "" : "s")} since the last checkpoint", Theme.Dim);
+        if (!ReferenceEquals(headFor, changes) || !ReferenceEquals(headBranch, branch))
+        {
+            headFor = changes; headBranch = branch;
+            headText = $"on {branch ?? "?"}: {changes.Count} change{(changes.Count == 1 ? "" : "s")} since the last checkpoint";
+            changeTexts.Clear(); changeTextsFit = -1;
+        }
+        c.Text(head.X + 4, head.Y + 2, headText, Theme.Dim);
 
         var (row, rest2) = area.TakeTop(Theme.Row);
         area = rest2.TakeTop(Theme.Gap).rest;
@@ -328,12 +467,18 @@ public sealed class ChangesPanel
         if (ui.Button(button, "Save checkpoint") && changes.Count > 0 && message.Length > 0) { send.Send("changes save " + "\"" + message.Replace("\"", "'") + "\""); message = null; }
         var (row2, rest3) = area.TakeTop(Theme.Row);
         area = rest3.TakeTop(Theme.Gap).rest;
-        string[] labels = { "Get latest", "Share", "Refresh" };
-        switch (ui.Buttons(new Rect(row2.X, row2.Y, Math.Min(row2.W, 300), row2.H), labels, -1, "changes "))
+        switch (ui.Buttons(new Rect(row2.X, row2.Y, Math.Min(row2.W, 400), row2.H), ButtonLabels, -1, "changes "))
         {
             case 0: send.Send("changes get"); break;
             case 1: send.Send("changes share"); break;
-            case 2: Refresh(); break;
+            // Refresh is where the network is asked: what getting the latest would bring, in pictures
+            case 2: Refresh(); if (PicturesKind != null) ShowPictures("incoming"); break;
+            case 3: ShowPictures(conflicts.Count > 0 ? "conflicts" : "since"); break;
+        }
+        if (PicturesKind != null && !wide)
+        {
+            float used = DrawPictures(ui, area);
+            area = area.TakeTop(Math.Min(area.H, used + Theme.Gap)).rest;
         }
 
         if (conflicts.Count > 0)
@@ -356,12 +501,14 @@ public sealed class ChangesPanel
 
         float top = ui.BeginScroll(area, "changes");
         float y = top;
-        foreach (var l in changes)
+        int lineFit = (int)((area.W - 6) / 7);
+        if (lineFit != changeTextsFit) { changeTextsFit = lineFit; changeTexts.Clear(); foreach (var l in changes) changeTexts.Add("- " + Lines.Short(l, lineFit)); }
+        foreach (var l in changeTexts)
         {
             var r = new Rect(area.X, y, area.W - 6, 20);
             y += 20;
             if (r.Bottom < area.Y || r.Y > area.Bottom) continue;
-            c.Text(r.X + 6, r.Y + 2, "- " + Lines.Short(l, (int)(r.W / 7)), Theme.Text);
+            c.Text(r.X + 6, r.Y + 2, l, Theme.Text);
         }
         ui.EndScroll(area, "changes", y - top);
     }
