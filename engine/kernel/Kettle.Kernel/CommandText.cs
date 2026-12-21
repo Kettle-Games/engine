@@ -77,6 +77,9 @@ public sealed partial class CommandText
                 }
                 case "rename": { var o = Obj(s); string name = s.Text(); s.End(); Do(new RenameObject(k.ActiveScene, o.Id, name), who); return Answer.Yes($"renamed to {name}"); }
                 case "reparent": return Reparent(s, who);
+                case "move": return MoveToScene(s, who);
+                case "open": return OpenScene(s, who);
+                case "close": return CloseScene(s, who);
                 case "add": return Add(s, who);
                 case "remove": { var (o, c, f) = Address(s); s.End(); Need(c, "a component"); if (f != null) throw new CommandError("remove takes <obj>.<Type>, not a field"); Do(new RemoveComponent(k.ActiveScene, o.Id, c.Id), who); return Answer.Yes($"removed {c.Type} from {o.Name}"); }
                 case "set": { var (o, c, f) = Address(s); Need(c, "a component"); Need(f, "a field"); if (s.TryChar('[')) return SetItemLine(s, o, c, f, who); var v = s.Value(k); s.End(); k.Do(new SetField(k.ActiveScene, o.Id, c.Id, f, v), who); return Answer.Yes($"set {o.Name}.{c.Type}.{f} {v.ToJson()}" + LiveNotes()); }
@@ -435,7 +438,7 @@ public sealed partial class CommandText
                 return Answer.Yes(string.Create(CultureInfo.InvariantCulture,
                     $"frame {k.Live?.Runtime.Frame ?? k.Frame} · main thread {GC.GetAllocatedBytesForCurrentThread()} B · all threads {GC.GetTotalAllocatedBytes(precise: true)} B · collections {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}"));
             case "scene": return Answer.Yes(k.ActiveScene ?? "(none)");
-            case "open": { string p = s.Text(); s.End(); k.ActiveScene = k.Workspace.Open(p).Path; return Answer.Yes("opened " + p); }
+            case "scenes": { s.End(); return Answer.Yes(string.Join("\n", k.Workspace.OpenScenes.Select(p => p == k.ActiveScene ? p + " (active)" : p))); }
             default: return null;
         }
     }
