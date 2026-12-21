@@ -760,6 +760,13 @@ public sealed partial class SceneRenderer : IDisposable
     float lodFocal;
     bool lodOrthographic;
 
+    /// <summary>For drawers choosing a level of detail (a terrain's chunks): the eye this frame is drawn from, known
+    /// before the scene is gathered.</summary>
+    public Vector3 LodEye => lodEye;
+    /// <summary>The pixels a metre spans, seen square-on from a metre away (divide by the distance); 0 for an
+    /// orthographic view, where distance doesn't shrink things.</summary>
+    public float LodPixelsPerMetre => lodOrthographic ? 0 : lodFocal * Height;
+
     void LodView(Camera cam)
     {
         Matrix4x4 proj = customView ? projectionOverride

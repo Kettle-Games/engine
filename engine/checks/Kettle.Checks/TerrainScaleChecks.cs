@@ -17,7 +17,7 @@ static class TerrainScaleChecks
 {
     const int W = 640, H = 360;
 
-    internal record struct Numbers(double FrameMs, long FrameBytes, long RaiseBytes, long PaintBytes, int Draws, byte[] Shot);
+    internal record struct Numbers(double FrameMs, double LodMs, long FrameBytes, long RaiseBytes, long PaintBytes, int Draws, double LodOff, string Levels);
 
     [Check("terrain-scale", Order = 82)]
     static void Scale()
@@ -62,6 +62,8 @@ static class TerrainScaleChecks
         var n = Measure(dir, "terrains/big.terrain.json", "terrain-scale");
         Expect.That(n.RaiseBytes < 256 * 1024, $"a sculpt dab sends {n.RaiseBytes / 1024} KB");
         Expect.That(n.PaintBytes < 64 * 1024, $"a paint dab sends {n.PaintBytes / 1024} KB");
+        Expect.That(n.LodOff < 0.08, $"far chunks at a coarser level (5 px off at most) change {n.LodOff:P2} of the picture");
+        Expect.That(n.LodMs < n.FrameMs, $"and draw faster ({n.LodMs:F1} ms against {n.FrameMs:F1})");
     }
 
     [Check("bards-terrain-scale", Order = 67, Slow = true)]
@@ -81,6 +83,8 @@ static class TerrainScaleChecks
         var n = Measure(dir, "terrains/overworld-terrain.terrain.json", "bards-terrain-scale");
         Expect.That(n.RaiseBytes < 256 * 1024, $"a sculpt dab sends {n.RaiseBytes / 1024} KB");
         Expect.That(n.PaintBytes < 64 * 1024, $"a paint dab sends {n.PaintBytes / 1024} KB");
+        Expect.That(n.LodOff < 0.08, $"far chunks at a coarser level (5 px off at most) change {n.LodOff:P2} of the picture");
+        Expect.That(n.LodMs < n.FrameMs, $"and draw faster ({n.LodMs:F1} ms against {n.FrameMs:F1})");
     }
 
     /// <summary>The terrain at <paramref name="terrainFile"/> in the project at <paramref name="dir"/>, its corner at
@@ -105,19 +109,30 @@ static class TerrainScaleChecks
         rr.TemporalAntialiasing = false;
         var eye = new Vector3(60, 420, -760);   // high over the south of the world, looking north across it
         rr.SetCamera(eye, RenderChecks.Look(eye, new Vector3(120, 40, -120)), 60);
-        for (int i = 0; i < 4; i++) { r.Step(); rr.Render(bridge.Active); }
-        rr.Device.WaitIdle();
-        var px = rr.RenderAndRead(bridge.Active);
-        GpuDevice.WritePng(Paths.Of($"docs/status/render/{shot}.png"), px, W, H);
-
-        // at rest: the frame's time and its own uploads
         const int frames = 20;
-        long b0 = GpuDevice.BytesUploaded;
-        var watch = Stopwatch.StartNew();
-        for (int i = 0; i < frames; i++) { r.Step(); rr.Render(bridge.Active); rr.Device.WaitIdle(); }
-        double ms = watch.Elapsed.TotalMilliseconds / frames;
-        long frameBytes = (GpuDevice.BytesUploaded - b0) / frames;
-        int draws = rr.Draws - rr.CulledDraws;
+        // at rest, every chunk at every sample (heightmapPixelError 0), then far ones coarser (Unity's default 5 px):
+        // a shot, the frame's time and its own uploads
+        (byte[] px, double ms, long bytes, int draws) AtRest(float pixelError, string name)
+        {
+            terrain.heightmapPixelError = pixelError;
+            for (int i = 0; i < 4; i++) { r.Step(); rr.Render(bridge.Active); }
+            rr.Device.WaitIdle();
+            var shot = rr.RenderAndRead(bridge.Active);
+            GpuDevice.WritePng(Paths.Of($"docs/status/render/{name}.png"), shot, W, H);
+            long b0 = GpuDevice.BytesUploaded;
+            var watch = Stopwatch.StartNew();
+            for (int i = 0; i < frames; i++) { r.Step(); rr.Render(bridge.Active); rr.Device.WaitIdle(); }
+            return (shot, watch.Elapsed.TotalMilliseconds / frames, (GpuDevice.BytesUploaded - b0) / frames, rr.Draws - rr.CulledDraws);
+        }
+        var (px, ms, frameBytes, draws) = AtRest(0, shot);
+        var (lodPx, lodMs, _, _) = AtRest(5, shot + "-lod");
+        var counts = new int[4];
+        for (int i = 0; i < terrain.ChunkCount; i++) counts[terrain.ChunkLevel(i)]++;
+        string levels = $"{counts[0]}/{counts[1]}/{counts[2]}/{counts[3]} chunks at levels 0-3";
+        int off = 0;
+        for (int i = 0; i < px.Length; i += 4)
+            if (Math.Abs(px[i] - lodPx[i]) + Math.Abs(px[i + 1] - lodPx[i + 1]) + Math.Abs(px[i + 2] - lodPx[i + 2]) > 24) off++;
+        double lodOff = off / (double)(W * H);
 
         // a dab a frame, beyond the frame's own: a hill raised (Bards' brush, 26 m), then a 2.5 m path painted
         var brush = k.Terrain;
@@ -140,8 +155,9 @@ static class TerrainScaleChecks
         Expect.That(a.Ok, "a paint layer: " + a.Text);
         long paint = Dabs(new TerrainStroke { Tool = TerrainTool.Paint, Paint = "Dirt", Radius = 2.5f, Strength = 0.9f, Hardness = 0.4f }, new Vector2(70, -35), new Vector2(1.2f, 0.9f));
         rr.Device.WaitIdle();
-        Console.WriteLine($"   {terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB");
-        Note.Add($"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB");
-        return new Numbers(ms, frameBytes, raise, paint, draws, px);
+        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB";
+        Console.WriteLine("   " + said);
+        Note.Add(said);
+        return new Numbers(ms, lodMs, frameBytes, raise, paint, draws, lodOff, levels);
     }
 }

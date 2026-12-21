@@ -36,17 +36,36 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     /// only the chunks it touched.</summary>
     public const int ChunkCells = 128;
 
-    /// <summary>A square of the ground: its flat and its steep triangles, and which vertex each of its samples is.</summary>
+    /// <summary>Levels of detail a chunk has: every sample, then every 2nd, 4th and 8th.</summary>
+    internal const int Levels = 4;
+
+    /// <summary>A square of the ground: at each level of detail its flat and its steep triangles (level 0 every
+    /// sample; coarser levels hang skirts down their edges, so a coarser chunk beside a finer one shows no crack), the
+    /// most any coarser level is off the heights, and which vertex each of its samples is at level 0.</summary>
     internal sealed class Chunk
     {
-        public readonly MeshData Flat, Steep;
+        public readonly MeshData[] Flat = new MeshData[Levels], Steep = new MeshData[Levels];
+        public readonly float[] Error = new float[Levels];   // metres
         public readonly int X0, Z0, CellsX, CellsZ;   // its first cell, and how many it has each way
-        public readonly int[] FlatRemap, SteepRemap;  // each of its samples' vertex in either mesh (-1: none), row by row
+        public readonly int LevelCount;               // the steps that divide its cells both ways
+        public readonly int[] FlatRemap, SteepRemap;  // each of its samples' vertex in either level-0 mesh (-1: none), row by row
+        public readonly int[] CoarseFlat, CoarseSteep;   // the same for a coarser level, while it's built
+        public float Low, High;                       // its heights' range
+        public bool Stale;                            // a stroke moved it: drawn at level 0 until the stroke settles
         public Chunk(int index, int x0, int z0, int cellsX, int cellsZ)
         {
             X0 = x0; Z0 = z0; CellsX = cellsX; CellsZ = cellsZ;
-            Flat = new MeshData("terrain " + index); Steep = new MeshData("terrain-steep " + index);
+            int levels = 1;
+            while (levels < Levels && cellsX % (1 << levels) == 0 && cellsZ % (1 << levels) == 0) levels++;
+            LevelCount = levels;
+            for (int l = 0; l < levels; l++)
+            {
+                Flat[l] = new MeshData(l == 0 ? "terrain " + index : $"terrain {index} lod{l}");
+                Steep[l] = new MeshData(l == 0 ? "terrain-steep " + index : $"terrain-steep {index} lod{l}");
+            }
             FlatRemap = new int[(cellsX + 1) * (cellsZ + 1)]; SteepRemap = new int[FlatRemap.Length];
+            int coarse = levels > 1 ? (cellsX / 2 + 1) * (cellsZ / 2 + 1) : 0;
+            CoarseFlat = new int[coarse]; CoarseSteep = new int[coarse];
         }
     }
 
@@ -55,11 +74,13 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     /// <summary>How many chunks the ground is drawn as (none before it is first drawn).</summary>
     public int ChunkCount { get { Built(); return chunks.Length; } }
     /// <summary>Chunk <paramref name="index"/>'s flat or steep mesh (rows of chunks from the terrain's corner).</summary>
-    public MeshData ChunkMesh(int index, bool steep) { Built(); return steep ? chunks[index].Steep : chunks[index].Flat; }
+    public MeshData ChunkMesh(int index, bool steep, int level = 0) { Built(); return steep ? chunks[index].Steep[level] : chunks[index].Flat[level]; }
+    /// <summary>The level of detail each chunk was last drawn at (0: every sample).</summary>
+    public int ChunkLevel(int index) => index < drawnLevel.Length ? drawnLevel[index] : 0;
+    int[] drawnLevel = [];
     int meshed = -1, collided = -1, patched;
     float meshedAngle;
     Collider collider;
-    bool[] triFlat;                // each triangle flat (two a cell, row by row)
 
     protected override void Awake()
     {
@@ -167,29 +188,58 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         if (_data.PaintedGround != null) { ground = _data.PaintedGround; tiling = 1; }   // a tiled ground, laid out to be painted
         var all = chunks;
         if (all.Length == 0) return;
-        if (renderer.DrawFlatTerrain(all[0].Flat, world, materialTemplate, color, ground, tiling))
+        ChooseLevels(renderer, world);
+        var levels = drawnLevel;
+        if (renderer.DrawFlatTerrain(all[0].Flat[levels[0]], world, materialTemplate, color, ground, tiling))
         {
-            for (int i = 1; i < all.Length; i++) renderer.DrawFlatTerrain(all[i].Flat, world, materialTemplate, color, ground, tiling);
-            for (int i = 0; i < all.Length; i++) renderer.DrawFlatTerrain(all[i].Steep, world, materialTemplate, steepColor, ground, tiling);
+            for (int i = 1; i < all.Length; i++) renderer.DrawFlatTerrain(all[i].Flat[levels[i]], world, materialTemplate, color, ground, tiling);
+            for (int i = 0; i < all.Length; i++) renderer.DrawFlatTerrain(all[i].Steep[levels[i]], world, materialTemplate, steepColor, ground, tiling);
             return;
         }
-        for (int i = 0; i < all.Length; i++) renderer.DrawMesh(all[i].Flat, world, color, 0, roughness);
-        for (int i = 0; i < all.Length; i++) renderer.DrawMesh(all[i].Steep, world, steepColor, 0, roughness);
+        for (int i = 0; i < all.Length; i++) renderer.DrawMesh(all[i].Flat[levels[i]], world, color, 0, roughness);
+        for (int i = 0; i < all.Length; i++) renderer.DrawMesh(all[i].Steep[levels[i]], world, steepColor, 0, roughness);
     }
 
-    /// <summary>The ground's meshes from the heights, a chunk at a time: in each, triangles flatter than
-    /// <see cref="steepAngle"/> and the rest, with smooth normals (a sample on a chunk's edge is a vertex of each chunk
-    /// that has it, the same vertex, so the chunks meet without seams). Which triangles are flat is worked out first,
-    /// split by rows over the cores, then the chunks are built side by side. Allocates only when the heights change,
-    /// and then only what the meshes hold (and the chunks, when the resolution changes).</summary>
+    /// <summary>Each chunk's level of detail this frame: the coarsest whose error, seen from the eye at the chunk's
+    /// nearest point, is at most <see cref="heightmapPixelError"/> pixels (0: every chunk at every sample). A chunk a
+    /// stroke is moving stays at level 0.</summary>
+    void ChooseLevels(SceneRenderer renderer, in Matrix4x4 world)
+    {
+        var all = chunks;
+        if (drawnLevel.Length != all.Length) drawnLevel = new int[all.Length];
+        float pixels = renderer.LodPixelsPerMetre, allowed = heightmapPixelError;
+        if (allowed <= 0 || pixels <= 0) { Array.Clear(drawnLevel); return; }
+        Matrix4x4.Invert(world, out var toLocal);
+        var eye = Vector3.Transform(renderer.LodEye, toLocal);   // in the terrain's own space (its scale, if any, ignored for the error)
+        float sx = _data.StepX, sz = _data.StepZ;
+        for (int i = 0; i < all.Length; i++)
+        {
+            var c = all[i];
+            int level = 0;
+            if (!c.Stale)
+            {
+                float dx = Math.Max(Math.Max(c.X0 * sx - eye.X, eye.X - (c.X0 + c.CellsX) * sx), 0);
+                float dy = Math.Max(Math.Max(c.Low - eye.Y, eye.Y - c.High), 0);
+                float dz = Math.Max(Math.Max(c.Z0 * sz - eye.Z, eye.Z - (c.Z0 + c.CellsZ) * sz), 0);
+                float distance = Math.Max(MathF.Sqrt(dx * dx + dy * dy + dz * dz), 1e-3f);
+                while (level + 1 < c.LevelCount && c.Error[level + 1] * pixels / distance <= allowed) level++;
+            }
+            drawnLevel[i] = level;
+        }
+    }
+
+    /// <summary>The ground's meshes from the heights, a chunk at a time and side by side over the cores: in each, at
+    /// each level of detail, triangles flatter than <see cref="steepAngle"/> and the rest, with smooth normals (a
+    /// sample on a chunk's edge is a vertex of each chunk that has it, the same vertex, so the chunks meet without
+    /// seams). Allocates only when the heights change, and then only what the meshes hold (and the chunks, when the
+    /// resolution changes).</summary>
     void Mesh()
     {
         using var zone = meshZone.Begin();
         var d = _data;   // one terrain throughout (this can run on a worker: see Awake)
         meshed = d.Version; meshedAngle = steepAngle; patched = d.EditCount;
-        int res = d.Resolution, cells = res - 1;
-        float sx = d.StepX, sz = d.StepZ, minY = MathF.Cos(steepAngle * MathF.PI / 180);
-        if (triFlat == null || triFlat.Length != 2 * cells * cells) triFlat = new bool[2 * cells * cells];
+        int cells = d.Resolution - 1;
+        float minY = MathF.Cos(steepAngle * MathF.PI / 180);
         int across = (cells + ChunkCells - 1) / ChunkCells;
         if (chunks.Length != across * across || chunksX != across)
         {
@@ -201,82 +251,135 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
             chunks = made; chunksX = across;
             if (old.Length > 0) TerrainSystem.Of(this)?.Forget(old);
         }
-        var h = d.Heights;
-        var flags = triFlat;
-
-        // 1. each cell's two triangles, split from (x, z) to (x+1, z+1): A (x,z)(x,z+1)(x+1,z+1), B (x,z)(x+1,z+1)(x+1,z)
-        Parallel.For(0, cells, z =>
-        {
-            for (int x = 0, k = 2 * z * cells; x < cells; x++, k += 2)
-            {
-                flags[k] = Flat(h, res, sx, sz, minY, x, z, x, z + 1, x + 1, z + 1);
-                flags[k + 1] = Flat(h, res, sx, sz, minY, x, z, x + 1, z + 1, x + 1, z);
-            }
-        });
-        // 2. each chunk's meshes
         var all = chunks;
-        Parallel.For(0, all.Length, i => Build(all[i], d, flags));
+        Parallel.For(0, all.Length, i =>
+        {
+            var c = all[i];
+            c.Stale = false;
+            for (int l = 0; l < c.LevelCount; l++) Build(c, d, l, minY);
+        });
     }
 
-    /// <summary>One chunk's two meshes: which of its samples each uses (one of the chunk's own triangles touching it is
-    /// in that mesh), numbered row by row, then the vertices, then the triangles (wound like the plane mesh, +y up).</summary>
-    static void Build(Chunk c, TerrainData d, bool[] flags)
+    /// <summary>One chunk's two meshes at one level (a sample every 2^level): which of the level's samples each uses
+    /// (one of the chunk's own triangles touching it is in that mesh), numbered row by row, then the vertices, then the
+    /// triangles (wound like the plane mesh, +y up); past level 0, skirts down its edges in the steep mesh and how far
+    /// the level is off the heights.</summary>
+    static void Build(Chunk c, TerrainData d, int level, float minY)
     {
-        int res = d.Resolution, cells = res - 1;
+        int res = d.Resolution, cells = res - 1, step = 1 << level;
         float sx = d.StepX, sz = d.StepZ;
         var h = d.Heights;
-        int w = c.CellsX + 1;
-        int[] fr = c.FlatRemap, sr = c.SteepRemap;
+        int nx = c.CellsX / step, nz = c.CellsZ / step, w = nx + 1;   // the level's cells each way
+        int[] fr = level == 0 ? c.FlatRemap : c.CoarseFlat, sr = level == 0 ? c.SteepRemap : c.CoarseSteep;
+        // a cell's triangle flat: A (x,z)(x,z+1)(x+1,z+1), B (x,z)(x+1,z+1)(x+1,z), in the level's own samples
+        bool IsFlat(int lx, int lz, int which)
+        {
+            int x = c.X0 + lx * step, z = c.Z0 + lz * step;
+            return which == 0 ? Flat(h, res, sx, sz, minY, x, z, x, z + step, x + step, z + step)
+                : Flat(h, res, sx, sz, minY, x, z, x + step, z + step, x + step, z);
+        }
         int nf = 0, ns = 0, flatTris = 0;
-        for (int lz = 0; lz <= c.CellsZ; lz++)
-            for (int lx = 0; lx <= c.CellsX; lx++)
+        for (int lz = 0; lz <= nz; lz++)
+            for (int lx = 0; lx <= nx; lx++)
             {
                 bool f = false, s = false;
                 void Tri(int cx, int cz, int which)
                 {
-                    if ((uint)cx >= (uint)c.CellsX || (uint)cz >= (uint)c.CellsZ) return;   // not this chunk's cell
-                    if (flags[2 * ((c.Z0 + cz) * cells + c.X0 + cx) + which]) f = true; else s = true;
+                    if ((uint)cx >= (uint)nx || (uint)cz >= (uint)nz) return;   // not this chunk's cell
+                    if (IsFlat(cx, cz, which)) f = true; else s = true;
                 }
                 Tri(lx, lz, 0); Tri(lx, lz, 1); Tri(lx - 1, lz, 1); Tri(lx, lz - 1, 0); Tri(lx - 1, lz - 1, 0); Tri(lx - 1, lz - 1, 1);
                 int i = lz * w + lx;
                 fr[i] = f ? nf++ : -1;
                 sr[i] = s ? ns++ : -1;
             }
-        for (int lz = 0; lz < c.CellsZ; lz++)
-            for (int lx = 0, k = 2 * ((c.Z0 + lz) * cells + c.X0); lx < c.CellsX; lx++, k += 2)
-                flatTris += (flags[k] ? 1 : 0) + (flags[k + 1] ? 1 : 0);
-        Size(c.Flat, nf, flatTris * 3);
-        Size(c.Steep, ns, (2 * c.CellsX * c.CellsZ - flatTris) * 3);
+        for (int lz = 0; lz < nz; lz++)
+            for (int lx = 0; lx < nx; lx++)
+                flatTris += (IsFlat(lx, lz, 0) ? 1 : 0) + (IsFlat(lx, lz, 1) ? 1 : 0);
+        int edge = level == 0 ? 0 : 2 * (nx + nz);   // skirt segments round the chunk: four vertices and four triangles each
+        Size(c.Flat[level], nf, flatTris * 3);
+        Size(c.Steep[level], ns + edge * 4, (2 * nx * nz - flatTris) * 3 + edge * 12);
 
-        var fs = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Flat.Vertices);
-        var ss = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Steep.Vertices);
-        for (int lz = 0; lz <= c.CellsZ; lz++)
+        var fs = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Flat[level].Vertices);
+        var ss = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Steep[level].Vertices);
+        float low = float.MaxValue, high = float.MinValue;
+        Vertex At(int lx, int lz)
         {
-            int z = c.Z0 + lz;
-            float v = 1 - z / (float)cells;   // uv across the whole terrain, v down (GPU)
-            for (int lx = 0; lx <= c.CellsX; lx++)
+            int x = c.X0 + lx * step, z = c.Z0 + lz * step, i = z * res + x;
+            return new Vertex(new Vector3(x * sx, h[i], z * sz), d.SampleNormal(x, z), new Vector2(x / (float)cells, 1 - z / (float)cells));   // uv across the whole terrain, v down (GPU)
+        }
+        for (int lz = 0; lz <= nz; lz++)
+            for (int lx = 0; lx <= nx; lx++)
             {
                 int li = lz * w + lx;
                 if (fr[li] < 0 && sr[li] < 0) continue;
-                int x = c.X0 + lx, i = z * res + x;
-                var vertex = new Vertex(new Vector3(x * sx, h[i], z * sz), d.SampleNormal(x, z), new Vector2(x / (float)cells, v));
+                var vertex = At(lx, lz);
                 if (fr[li] >= 0) fs[fr[li]] = vertex;
                 if (sr[li] >= 0) ss[sr[li]] = vertex;
             }
-        }
-        var fi = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Flat.Indices);
-        var si = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Steep.Indices);
+        var fi = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Flat[level].Indices);
+        var si = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Steep[level].Indices);
         int fo = 0, so = 0;
-        for (int lz = 0; lz < c.CellsZ; lz++)
-            for (int lx = 0, k = 2 * ((c.Z0 + lz) * cells + c.X0); lx < c.CellsX; lx++, k += 2)
+        for (int lz = 0; lz < nz; lz++)
+            for (int lx = 0; lx < nx; lx++)
             {
                 int c00 = lz * w + lx, c01 = c00 + w, c11 = c01 + 1, c10 = c00 + 1;
-                if (flags[k]) { fi[fo++] = (uint)fr[c00]; fi[fo++] = (uint)fr[c01]; fi[fo++] = (uint)fr[c11]; }
+                if (IsFlat(lx, lz, 0)) { fi[fo++] = (uint)fr[c00]; fi[fo++] = (uint)fr[c01]; fi[fo++] = (uint)fr[c11]; }
                 else { si[so++] = (uint)sr[c00]; si[so++] = (uint)sr[c01]; si[so++] = (uint)sr[c11]; }
-                if (flags[k + 1]) { fi[fo++] = (uint)fr[c00]; fi[fo++] = (uint)fr[c11]; fi[fo++] = (uint)fr[c10]; }
+                if (IsFlat(lx, lz, 1)) { fi[fo++] = (uint)fr[c00]; fi[fo++] = (uint)fr[c11]; fi[fo++] = (uint)fr[c10]; }
                 else { si[so++] = (uint)sr[c00]; si[so++] = (uint)sr[c11]; si[so++] = (uint)sr[c10]; }
             }
-        c.Flat.Version++; c.Steep.Version++;
+
+        // how far this level is off the heights: each sample against the level's triangle over it (level 0: none)
+        float error = 0;
+        for (int z = c.Z0; z <= c.Z0 + c.CellsZ; z++)
+            for (int x = c.X0; x <= c.X0 + c.CellsX; x++)
+            {
+                float y = h[z * res + x];
+                low = Math.Min(low, y); high = Math.Max(high, y);
+                if (level == 0) continue;
+                int qx = Math.Min((x - c.X0) / step, nx - 1), qz = Math.Min((z - c.Z0) / step, nz - 1);
+                int ax = c.X0 + qx * step, az = c.Z0 + qz * step;
+                float u = (x - ax) / (float)step, v = (z - az) / (float)step;
+                float h00 = h[az * res + ax], h11 = h[(az + step) * res + ax + step];
+                float at = v >= u ? h00 + (h[(az + step) * res + ax] - h00) * v + (h11 - h[(az + step) * res + ax]) * u   // triangle A
+                    : h00 + (h[az * res + ax + step] - h00) * u + (h11 - h[az * res + ax + step]) * v;                    // triangle B
+                error = Math.Max(error, MathF.Abs(at - y));
+            }
+        c.Error[level] = error;
+        if (level == 0) { c.Low = low; c.High = high; }
+
+        // skirts: each edge segment's two vertices again, hung below by the error (and a little), both sides faced
+        if (edge > 0)
+        {
+            float drop = error + 0.25f * Math.Max(sx, sz) * step;
+            int v0 = ns;
+            for (int lx = 0; lx < nx; lx++)
+            {
+                Skirt(ss, si, ref v0, ref so, At(lx, 0), At(lx + 1, 0), drop);
+                Skirt(ss, si, ref v0, ref so, At(lx, nz), At(lx + 1, nz), drop);
+            }
+            for (int lz = 0; lz < nz; lz++)
+            {
+                Skirt(ss, si, ref v0, ref so, At(0, lz), At(0, lz + 1), drop);
+                Skirt(ss, si, ref v0, ref so, At(nx, lz), At(nx, lz + 1), drop);
+            }
+        }
+        c.Flat[level].Version++; c.Steep[level].Version++;
+    }
+
+    /// <summary>A skirt under edge segment a-b: the two again, <paramref name="drop"/> lower, faced both ways.</summary>
+    static void Skirt(Span<Vertex> v, Span<uint> idx, ref int at, ref int i, Vertex a, Vertex b, float drop)
+    {
+        uint ia = (uint)at, ib = ia + 1, iA = ia + 2, iB = ia + 3;
+        v[at] = a; v[at + 1] = b;
+        a.Position.Y -= drop; b.Position.Y -= drop;
+        v[at + 2] = a; v[at + 3] = b;
+        at += 4;
+        idx[i++] = ia; idx[i++] = ib; idx[i++] = iB;
+        idx[i++] = ia; idx[i++] = iB; idx[i++] = iA;
+        idx[i++] = ia; idx[i++] = iB; idx[i++] = ib;
+        idx[i++] = ia; idx[i++] = iA; idx[i++] = iB;
     }
 
     /// <summary>A mesh's lists at exactly these sizes (grown to them, never doubled past).</summary>
@@ -307,12 +410,15 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
             for (int cx = cx0; cx <= cx1; cx++)
             {
                 var c = chunks[cz * chunksX + cx];
+                // it and the chunks round it draw at every sample until the stroke settles (no crack against its new edge)
+                for (int nz = Math.Max(0, cz - 1); nz <= Math.Min(chunksX - 1, cz + 1); nz++)
+                    for (int nx = Math.Max(0, cx - 1); nx <= Math.Min(chunksX - 1, cx + 1); nx++) chunks[nz * chunksX + nx].Stale = true;
                 int lx0 = Math.Max(x0, c.X0) - c.X0, lx1 = Math.Min(x1, c.X0 + c.CellsX) - c.X0;
                 int lz0 = Math.Max(z0, c.Z0) - c.Z0, lz1 = Math.Min(z1, c.Z0 + c.CellsZ) - c.Z0;
                 if (lx1 < lx0 || lz1 < lz0) continue;
                 int w = c.CellsX + 1;
-                var fv = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Flat.Vertices);
-                var sv = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Steep.Vertices);
+                var fv = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Flat[0].Vertices);
+                var sv = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(c.Steep[0].Vertices);
                 int fLo = int.MaxValue, fHi = -1, sLo = int.MaxValue, sHi = -1;
                 for (int lz = lz0; lz <= lz1; lz++)
                     for (int lx = lx0; lx <= lx1; lx++)
@@ -327,8 +433,8 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
                         if (b >= 0) { sv[b].Position = p; sv[b].Normal = n; sLo = Math.Min(sLo, b); sHi = Math.Max(sHi, b); }
                     }
                 // only the span the dab moved goes to the GPU again (the renderer's ChangedVertices)
-                c.Flat.MarkVertices(fLo, fHi - fLo + 1);
-                c.Steep.MarkVertices(sLo, sHi - sLo + 1);
+                c.Flat[0].MarkVertices(fLo, fHi - fLo + 1);
+                c.Steep[0].MarkVertices(sLo, sHi - sLo + 1);
             }
     }
 
@@ -401,7 +507,11 @@ public sealed partial class TerrainSystem : IRuntimeSystem
 
     /// <summary>The meshes of a destroyed terrain: the renderer can let them go.</summary>
     public event Action<MeshData> MeshGone;
-    internal void Forget(ReadOnlySpan<Terrain.Chunk> chunks) { foreach (var c in chunks) { MeshGone?.Invoke(c.Flat); MeshGone?.Invoke(c.Steep); } }
+    internal void Forget(ReadOnlySpan<Terrain.Chunk> chunks)
+    {
+        foreach (var c in chunks)
+            for (int l = 0; l < c.LevelCount; l++) { MeshGone?.Invoke(c.Flat[l]); MeshGone?.Invoke(c.Steep[l]); }
+    }
 }
 
 /// <summary>Registers the Terrain module with a runtime.</summary>

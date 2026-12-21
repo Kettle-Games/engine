@@ -892,6 +892,13 @@ edge is a vertex of both chunks, so they meet without seams).
 - Paint: `Texture2D.ApplyRegion` (Kettle.Core, beside ApplyRows) and `ChangedRegion`. PictureBrush applies the dab's
   rectangle, and the renderer uploads only that rectangle with `GpuFrame.UploadRegion` (back ends: UploadRows became
   UploadRegion, in SDL and Vulkan). A partial upload never cycles the texture.
-- Not yet: LODs for far chunks (Unity's heightmapPixelError is kept but unused). A sculpt dab still re-sends whole
+- LODs: each chunk also has every 2nd, 4th and 8th sample (levels 1-3, when its cells divide), with skirts hung
+  down its edges by the level's error, so a coarser chunk beside a finer one shows no crack. A chunk draws at the
+  coarsest level whose error (the most any sample is off the level's triangles), seen from the eye at the chunk's
+  nearest point, is at most `heightmapPixelError` px (Unity's default 5; 0 draws every sample). A stroke keeps the
+  chunks it moves, and their neighbours, at level 0 until it settles. `SceneRenderer.LodEye`/`LodPixelsPerMetre`
+  give the view. Overworld at rest: 76 ms at every sample, 29 ms with levels (5/9/12/38 chunks at levels 0-3), and
+  5.9 % of the picture differs, at cliff and terrace edges and along the far ridge's silhouette.
+- Not yet: a stroke's end rebuilds every chunk at every level (as the one mesh was rebuilt before). A sculpt dab still re-sends whole
   rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
   Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.
