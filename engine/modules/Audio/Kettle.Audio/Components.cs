@@ -50,10 +50,18 @@ public sealed class AudioSource : Behaviour
     {
         get
         {
-            if (!ReferenceEquals(resolvedFrom, clip)) { resolvedFrom = clip; resolved = Resolve(clip); }
+            // a clip named by its path is loaded again when its file changed (ClipsVersion moved)
+            if (!ReferenceEquals(resolvedFrom, clip) || (system != null && resolvedVersion != system.ClipsVersion && clip?.data == null))
+            {
+                resolvedFrom = clip;
+                resolved = Resolve(clip);
+                resolvedVersion = system?.ClipsVersion ?? 0;
+            }
             return resolved;
         }
     }
+
+    int resolvedVersion;
 
     AudioClip Resolve(AudioClip c) => c == null ? null : c.data != null ? c : Sys?.Clip(c.assetName);
 

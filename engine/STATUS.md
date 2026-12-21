@@ -2075,8 +2075,10 @@ Fixed on the way:
   Changes are told by the whole content, so a repaint of the middle of a picture is caught. Kettle's own file edits
   (terrain, `file set`, undo and redo) don't count. With no checkpoint and no kept copy the feed says so and the
   next change is undoable.
-  - Not yet: in a shared session (outside changes there are the server's to take); the renderer and audio dropping
-    a reloaded texture or clip need their lanes to listen to `Runtime.FileChanged`.
+  - Sounds: the audio lets a changed WAV go on `Runtime.FileChanged`, and a source playing it loads it again at once
+    (`audio-wav`). Pictures are read again into the same Texture2D, and the game UI uploads it again by its version.
+  - Not yet: in a shared session (outside changes there are the server's to take); the renderer's own copies are the
+    render lane's to let go.
 - **Rewind to a time** (`rewind`). `rewind to 10 minutes ago` puts the world (the open scenes) back as it was then,
   and later edits to anything else stay: data files, terrain, other assets. `rewind World/Oak to 14:32` does the same
   for one object and its children only. An edit that moved the Oak and the Rock together has just the Oak's part

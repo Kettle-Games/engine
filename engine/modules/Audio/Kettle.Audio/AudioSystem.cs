@@ -40,6 +40,21 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
         mixer = new Mixer(Math.Clamp(sampleRate, 8000, 192000));
         // offline capture grows on its first captured block (30 s at once), so a run with Capture off keeps nothing
         if (!offline) output = SdlOutput.Open(mixer, runtime, driver);
+        this.runtime = runtime;
+        if (runtime != null) runtime.FileChanged += FileChanged;
+    }
+
+    readonly Runtime runtime;
+
+    /// <summary>Moves when a cached clip's file changes on disk, so sources that loaded it load it again.</summary>
+    internal int ClipsVersion;
+
+    // a sound file saved in another program (or that change undone): the next play reads it again; a voice playing it
+    // keeps the samples it has until its source picks the new clip up
+    void FileChanged(string path)
+    {
+        bool had = clips.Remove(path) | missing.Remove(path);
+        if (had) ClipsVersion++;
     }
 
     /// <summary>Live and a device is playing (false offline or when running silent).</summary>
@@ -243,5 +258,9 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
     /// <summary>Writes the capture as a WAV (32-bit float by default, or 16-bit PCM).</summary>
     public void WriteWav(string path, int bits = 32) => Wav.Write(path, Captured, Mixer.Channels, mixer.SampleRate, bits);
 
-    public void Dispose() => output?.Dispose();
+    public void Dispose()
+    {
+        if (runtime != null) runtime.FileChanged -= FileChanged;
+        output?.Dispose();
+    }
 }

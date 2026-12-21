@@ -361,7 +361,7 @@ static class AudioChecks
         data.Insert(Sound("T", "tone", -1, awake: true), -1);
         data.Insert(Sound("Missing", "nope.wav", -1, awake: true), -1);
         r.Types.Register<AudioCue>();
-        r.Load(data, "wav");
+        var live = r.Load(data, "wav");
         r.Step(30);
         string cap = Path.Combine(dir, "capture.wav");
         audio.WriteWav(cap, 16);
@@ -369,7 +369,19 @@ static class AudioChecks
         Expect.Equal(audio.CapturedFrames, (long)c.samples, "capture WAV frames");
         Expect.Equal(2, c.channels, "capture is stereo");
         Expect.Equal(1, audio.ClipsLoaded, "the missing clip isn't cached as a clip");
-        Note.Add($"16-bit and float, mono and stereo; capture {c.samples} frames");
+
+        // a sound file saved in another program: the cached clip is let go and the source loads the file again
+        var missing = live.Find("Missing").GetComponent<AudioSource>();
+        Expect.That(missing.Clip == null, "no clip before its file exists");
+        tone.WriteWav(Path.Combine(dir, "nope.wav"));
+        r.ChangedOnDisk("nope.wav");
+        Expect.Equal(tone.samples, missing.Clip?.samples ?? 0, "the source picks up the file that appeared");
+        AudioClip.Tone(220, 0.2f, 44100).WriteWav(Path.Combine(dir, "nope.wav"));
+        Expect.Equal(tone.samples, missing.Clip.samples, "nothing changes until the file is reported changed");
+        r.ChangedOnDisk("nope.wav");
+        Expect.Equal(8820, missing.Clip.samples, "the source plays the file as it is now");
+        r.Step(5);
+        Note.Add($"16-bit and float, mono and stereo; capture {c.samples} frames; a changed file heard at once");
     }
 
     [Check("audio-live", Order = 73)]
