@@ -1,0 +1,75 @@
+# The Jolt natives lane (engine/natives/jolt): builds joltc for browser-wasm and iOS, packs them as NuGet packages and
+# proves each with the falling-sphere probe against the official desktop build. Runs only on pushes to `jolt` that
+# touch that folder (or this file), and by hand. Both jobs cache what they download and build.
+name: jolt
+on:
+  push:
+    branches: [jolt]
+    paths: ['engine/natives/jolt/**', '.github/workflows/jolt.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: engine/natives/jolt
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: The .NET wasm workload (relinks the app's native part with joltc)
+        run: dotnet workload install wasm-tools
+      - name: Cache emsdk and the built library
+        uses: actions/cache@v4
+        with:
+          path: |
+            engine/natives/jolt/.work/emsdk
+            engine/natives/jolt/out/browser-wasm
+          key: jolt-wasm-${{ hashFiles('engine/natives/jolt/versions.env', 'engine/natives/jolt/build-wasm.sh', 'engine/natives/jolt/fetch-sources.sh') }}
+      - name: Chromium for the headless run
+        run: |
+          npm install --no-save --prefix probe playwright@1.49.1
+          npx --prefix probe playwright install --with-deps chromium
+      - name: Build, pack and prove (browser-wasm vs linux-x64)
+        run: ./ci-browser.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jolt-browser
+          path: |
+            engine/natives/jolt/out/feed
+            engine/natives/jolt/out/*.txt
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: The .NET iOS workload
+        run: dotnet workload install ios
+      - name: Cache the built xcframework
+        uses: actions/cache@v4
+        with:
+          path: engine/natives/jolt/out/ios
+          key: jolt-ios-${{ hashFiles('engine/natives/jolt/versions.env', 'engine/natives/jolt/build-ios.sh', 'engine/natives/jolt/fetch-sources.sh') }}
+      - name: Build, pack and prove (iOS simulator vs macOS)
+        run: |
+          # .NET for iOS wants the newest Xcode on the runner (as the engine-apple workflow's checks pick)
+          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; echo "Xcode: $XCODE"
+          export DEVELOPER_DIR="$XCODE/Contents/Developer" MD_APPLE_SDK_ROOT="$XCODE"
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          ./ci-ios.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jolt-ios
+          path: |
+            engine/natives/jolt/out/feed
+            engine/natives/jolt/out/*.txt

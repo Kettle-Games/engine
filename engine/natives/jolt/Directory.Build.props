@@ -1,0 +1,9 @@
+<Project>
+  <!-- natives/jolt builds on its own: this file stops MSBuild's search upward (engine/Directory.Build.props). -->
+  <PropertyGroup>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+</Project>

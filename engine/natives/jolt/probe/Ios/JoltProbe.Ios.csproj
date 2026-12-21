@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- the iOS run: JoltPhysicsSharp with our static joltc (Kettle.Jolt.Native.iOS), compiled ahead of time with NativeAOT
+       like hosts/PlayerIos. Built for the simulator on a Mac (see ../../ci-ios.sh); it prints and exits, no UI. -->
+  <PropertyGroup>
+    <!-- not an engine module: the "checks" layer keeps engine/checks' layers rule happy (no references, no module.json) -->
+    <KettleLayer>checks</KettleLayer>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <ApplicationId>games.kettle.joltprobe</ApplicationId>
+    <ApplicationTitle>JoltProbe</ApplicationTitle>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FallingSphere.cs" />
+    <PackageReference Include="JoltPhysicsSharp" />
+    <PackageReference Include="Kettle.Jolt.Native.iOS" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- joltc + Jolt Physics as a static xcframework for iOS (device arm64, simulator arm64), for JoltPhysicsSharp.
+       Built by ../../build-ios.sh on a Mac; pack with: dotnet pack -p:KettleJoltNative=<folder holding joltc.xcframework> -->
+  <PropertyGroup>
+    <!-- not an engine module: the "checks" layer keeps engine/checks' layers rule happy (no references, no module.json) -->
+    <KettleLayer>checks</KettleLayer>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageId>Kettle.Jolt.Native.iOS</PackageId>
+    <Version>1.4.0</Version>
+    <Authors>Kettle</Authors>
+    <Description>joltc and Jolt Physics (v5.7.0) built as a static xcframework for iOS and the iOS simulator, the same sources as JoltPhysics.Native 1.4.0.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <NoWarn>$(NoWarn);NU5128;NU5100</NoWarn>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <KettleJoltNative Condition="'$(KettleJoltNative)' == ''">$(MSBuildThisFileDirectory)../../out/ios</KettleJoltNative>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(KettleJoltNative)/joltc.xcframework/**" Pack="true" PackagePath="native/joltc.xcframework/%(RecursiveDir)" />
+    <None Include="Kettle.Jolt.Native.iOS.targets" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="../NOTICE.txt" Pack="true" PackagePath="" />
+    <None Include="../_._" Pack="true" PackagePath="lib/net10.0/" />
+  </ItemGroup>
+</Project>

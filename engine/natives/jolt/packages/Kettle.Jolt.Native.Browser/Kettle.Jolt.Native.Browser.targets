@@ -1,0 +1,28 @@
+<Project>
+  <!-- Links joltc into a browser-wasm app (needs the wasm-tools workload: the app's native part is relinked).
+       JoltPhysicsSharp's [LibraryImport("joltc")] calls then bind to it statically: the module name is the archive file name (joltc.a), which is why it is not libjoltc.a. -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <NativeFileReference Include="$(MSBuildThisFileDirectory)../native/emscripten-3.1.56/joltc.a" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <WasmBuildNative>true</WasmBuildNative>
+  </PropertyGroup>
+  <!-- a static wasm library only links safely with the emscripten it was built with -->
+  <Target Name="KettleJoltCheckEmscripten" AfterTargets="_CheckEmccIsExpectedVersion" Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <!-- .NET's raw string is "emcc (...) 3.1.56 (<commit>)": its emscripten is dotnet/emsdk's own build of 3.1.56,
+         a different commit from upstream emsdk's 3.1.56; the version number is what has to match -->
+    <Error Condition="'$(RuntimeEmccVersionRaw)' != '' and !$(RuntimeEmccVersionRaw.Contains(' 3.1.56 '))"
+           Text="Kettle.Jolt.Native.Browser was built with emscripten 3.1.56, but this .NET's wasm runtime uses $(RuntimeEmccVersionRaw). Rebuild it (engine/natives/jolt/build-wasm.sh) with that version." />
+  </Target>
+  <!-- JoltPhysicsSharp 2.30.0 declares JPH_ContactListener_SetProcs twice, returning void and nint (the double-precision
+       overload; joltc's function returns void). Desktop .NET never notices, but the wasm build writes a C prototype for
+       every P/Invoke and clang rejects the pair ("conflicting types"). Drop the nint one: it's only called in
+       double-precision mode, which this package doesn't ship (no joltc_double). Remove once JoltPhysicsSharp fixes it. -->
+  <Target Name="KettleJoltFixPInvokeTable" AfterTargets="_GenerateManagedToNative" Condition="'$(RuntimeIdentifier)' == 'browser-wasm' and Exists('$(_WasmPInvokeTablePath)')">
+    <PropertyGroup>
+      <_KettleJoltTable>$([System.IO.File]::ReadAllText('$(_WasmPInvokeTablePath)'))</_KettleJoltTable>
+      <_KettleJoltFixed>$(_KettleJoltTable.Replace('void * JPH_ContactListener_SetProcs (void *);', ''))</_KettleJoltFixed>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'$(_KettleJoltFixed)' != '$(_KettleJoltTable)'" File="$(_WasmPInvokeTablePath)" Lines="$([MSBuild]::Escape($(_KettleJoltFixed)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>
