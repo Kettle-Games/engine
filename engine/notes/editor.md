@@ -5,6 +5,16 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 33 (the last session's crash, offered in Studio):**
+- The editor finds the last session's crash file at launch (`CrashReport.Unseen`, the folder beside editor.json);
+  the first frame a Studio shell draws shows "The last session crashed · its report is saved" with Open report (the
+  system's own viewer), held 8 s before it fades (`Toasts.Offer(..., hold:)`). Once per launch; the file is marked
+  shown, so the next launch says nothing. `editor-crash-toast` (Slow) runs the editor twice to check it.
+  `docs/status/editor/crash-toast.png`.
+- The docked layout (every panel) now draws toasts too, over the view above the bottom panel: it drew none before.
+- `bards-studio-frame` caught a 24 B a frame closure from the first try (a lambda in `ShellHost.Frame` hoists its
+  closure to the method's start); the offer is its own method now.
+
 **Round 32 (the game's shader names in the Studio; presence from the docked layout):**
 - The docked layout (every panel: a headless script's default) shares presence each frame, as the focus layout
   does: camera, pointer, selection. Net's report; editor-presence checks the camera reaching the other person.

@@ -163,6 +163,8 @@ public sealed partial class StudioShell : IShell
         Inspector(right);
         Bottom(bottom);
         ViewToggle();
+        // toasts as in the focus layout, centred over the view, above the bottom panel
+        chrome.DrawToasts(ui, input.Dt, 2 * (view.X + view.W / 2), bottom.Y - PanelGap);
         // in a session, others (and an attached tool) see where you look, what you've selected and what you edit, as in
         // the focus layout
         People.Sync();
