@@ -64,7 +64,9 @@ public sealed class ThemeData
 
     /// <summary>Panel colour as drawn: see-through by <see cref="Glass"/>, or opaque when the person chose solid panels
     /// (<see cref="Theme.SolidPanels"/>).</summary>
-    public Color PanelFill => Panel with { a = Panel.a * (Glassy ? Glass : 1) };
+    public Color PanelFill => Glassy ? Panel with { a = Panel.a * Glass } : Glass < 1 && PanelSolid.a > 0 ? PanelSolid : Panel;
+    /// <summary>A glass theme's panel when solid panels are chosen (Frost: #1E2422); unset, the panel colour opaque.</summary>
+    public Color PanelSolid;
     /// <summary>Whether panels are see-through glass over the blurred scene: the theme's glass, unless solid was chosen.</summary>
     public bool Glassy => Glass < 1 && !Theme.SolidPanels;
 
@@ -112,6 +114,7 @@ public sealed class ThemeData
                 {
                     case "panel": Panel = c; break;
                     case "panelEdge": PanelEdge = c; break;
+                    case "panelSolid": PanelSolid = c; break;
                     case "highlight": Highlight = c; break;
                     case "shadow": Shadow = c; break;
                     case "button": Button = c; break;

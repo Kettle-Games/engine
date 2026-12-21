@@ -10,6 +10,7 @@
   "base": "dark",
   "colors": {
     "panel": "#141A18",
+    "panelSolid": "#1E2422",
     "panelEdge": "#FFFFFF1A",
     "highlight": "#FFFFFF2E",
     "shadow": "#00000047",

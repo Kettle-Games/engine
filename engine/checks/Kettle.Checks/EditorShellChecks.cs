@@ -56,11 +56,11 @@ static partial class EditorChecks
         Expect.That(At("add component button").X > 1280 - m - FocusChrome.Corner && At("add component button").Bottom > 680 && At("session panel").Y < m + 10,
             "the inspector runs down from the session corner, its toggle still at the top");
         // round 4: labels above values; two short fields share a line; a vector is three chips across the width
-        var rot = At("field Transform.localRotation"); var scl = At("field Transform.localScale");
+        // Rotation and Scale are three chips too, always (EditorSpec 4.6, R3Both)
+        var rot = At("field Transform.localRotation.x"); var scl = At("field Transform.localScale.x");
         var px = At("field Transform.localPosition.x"); var pz = At("field Transform.localPosition.z");
-        float inner = FocusChrome.Corner - 28;
-        Expect.That(rot.Y == scl.Y && rot.Right < scl.X && rot.W > inner * 0.4f && scl.Right > 1280 - m - 20,
-            $"Rotation and Scale side by side, each half the width ({rot}, {scl})");
+        Expect.That(Shown("field Transform.localRotation.z") && Shown("field Transform.localScale.z") && rot.X == px.X && scl.X == px.X && scl.Y > rot.Bottom,
+            $"Rotation and Scale as X Y Z chips under Position ({rot}, {scl})");
         Expect.That(pz.Right > 1280 - m - 20 && px.X < 1280 - m - FocusChrome.Corner + 40 && rot.Y > px.Bottom + 12,
             $"Position's three chips across the width, Rotation's label and value under them ({px}, {pz}, {rot})");
         Click("session panel");
@@ -72,15 +72,13 @@ static partial class EditorChecks
         var oakData = k.Scene.FindPath("World/Oak");
         Expect.That(!Shown("object active") && Shown("inspector name") && At("inspector name").Y < At("field Transform.localPosition.x").Y,
             "the header: the name, no switch by it (the hierarchy has Active), above Transform");
-        Expect.That(Shown("field Transform.localRotation") && Shown("field Transform.localScale") && !Shown("field Transform.localScale.x"),
-            "Rotation and Scale as one number each while they can be");
-        Click("field Transform.localScale");
+        Click("field Transform.localScale.y");
         studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.A }, c, null);
         studio.Frame(rest with { Typed = "1.5" }, c, null);
         studio.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
         Run(5);
-        Expect.That(oakData.GetComponent("Transform").Get("localScale").TryVector3(out var sized) && sized == new Vector3(1.5f),
-            $"Scale sets all three ({oakData.GetComponent("Transform").Get("localScale")?.ToJson()})");
+        Expect.That(oakData.GetComponent("Transform").Get("localScale").TryVector3(out var sized) && sized.Y == 1.5f,
+            $"a Scale chip sets its axis ({oakData.GetComponent("Transform").Get("localScale")?.ToJson()})");
         k.Run("undo", Who.Script);
         bool shapeOpen = Shown("field Shape.mesh");
         Click("card Shape");
@@ -502,9 +500,16 @@ static partial class EditorChecks
         Click("kettle menu");
         Expect.That(studio.Showing == StudioShell.Menu.Kettle && Shown("kettle panel") && At("kettle panel").Y > At("kettle menu").Bottom,
             "the kettle opens the project's menu under the scene corner");
-        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "theme frost", "theme dark", "panels glass", "panels solid", "kettle shortcuts", "kettle help", "kettle quit" };
+        string[] rows = { "kettle switch project", "kettle project settings", "kettle build", "kettle preferences", "kettle theme", "kettle shortcuts", "kettle help", "kettle quit" };
         for (int i = 1; i < rows.Length; i++)
             Expect.That(Shown(rows[i]) && At(rows[i]).Y >= At(rows[i - 1]).Y, $"{rows[i]} after {rows[i - 1]}");
+        Expect.That(At("kettle panel").W == 280, "the menu is 280 wide (EditorSpec 4.13)");
+        Expect.That(!Shown("theme frost"), "the themes are in Theme ›, not the menu");
+        Click("kettle theme");
+        string[] themeRows = { "theme frost", "theme dark", "highlight blue", "panels glass" };
+        for (int i = 0; i < themeRows.Length; i++)
+            Expect.That(Shown(themeRows[i]) && At(themeRows[i]).X > At("kettle panel").Right && (i == 0 || At(themeRows[i]).Y > At(themeRows[i - 1]).Y),
+                $"Theme › opens beside it: {themeRows[i]}");
         Click("theme dark");
         Expect.That(Theme.Current.Source == "builtin:dark", "Theme: Solid dark takes at once");
         Click("theme frost");

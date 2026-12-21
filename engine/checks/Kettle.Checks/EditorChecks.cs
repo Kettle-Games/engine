@@ -1205,14 +1205,20 @@ static partial class EditorChecks
         var (white, whiteGlass) = Under(Blank("#FFFFFF"), "white");
         float behind = Luma(white, (H / 2 * W + W / 2) * 4), overWhite = Worst(whiteGlass);
         Expect.That(behind > 0.6f, $"the white scene is bright ({behind:F2})");
-        Expect.That(Contrast(overWhite) >= 4.5f && Contrast(overWhite) < 7, $"over white, white text still reads ({Contrast(overWhite):F1}:1), and the scene still shows through");
+        // EditorSpec §2: over a bright scene the tint rises to .74 and the blur is dimmed ×.8; the scene still shows
+        // through (the glass is lighter than the panel's own colour)
+        float panelLin = 0.2126f * Lin(panel.r) + 0.7152f * Lin(panel.g) + 0.0722f * Lin(panel.b);
+        Expect.That(Contrast(overWhite) >= 4.5f && overWhite > panelLin * 1.5f, $"over white, white text still reads ({Contrast(overWhite):F1}:1), and the scene still shows through");
 
         // a dark scene keeps the light tint: the glass is the plain mix, no darker
         var (black, blackGlass) = Under(Blank("#202830"), "dark");
         int mid = (H / 2 * W + W / 2) * 4;
-        float b = Luma(black, mid), p = Lin(panel.r) * 0.2126f + Lin(panel.g) * 0.7152f + Lin(panel.b) * 0.0722f;
-        float mix = b + (p - b) * MathF.Round(panel.a * 63) / 63, got = Luma(blackGlass, mid);
-        Expect.That(MathF.Abs(got - mix) < 0.01f, $"over a dark scene the glass keeps its own tint ({got:F3}, the plain mix {mix:F3})");
+        // the boards' mix: the blur saturated ×1.4, then the tint laid over it in sRGB (as CSS blends)
+        float tint = MathF.Round(panel.a * 63) / 63;
+        float sr = black[mid] / 255f, sg = black[mid + 1] / 255f, sb = black[mid + 2] / 255f, sl = 0.2126f * sr + 0.7152f * sg + 0.0722f * sb;
+        float Mixed(float s, float pc) => Lin(Math.Clamp(sl + (s - sl) * 1.4f, 0, 1) * (1 - tint) + pc * tint);
+        float mix = 0.2126f * Mixed(sr, panel.r) + 0.7152f * Mixed(sg, panel.g) + 0.0722f * Mixed(sb, panel.b), got = Luma(blackGlass, mid);
+        Expect.That(MathF.Abs(got - mix) < 0.01f, $"over a dark scene the glass keeps its own tint, mixed as the boards mix it ({got:F3}, expected {mix:F3})");
         overlay.Canvas.Begin(W, H);
         Note.Add($"Frost's glass follows the light behind it: white text {Contrast(overMeadow):F1}:1 at worst over Meadow, {Contrast(overWhite):F1}:1 over white");
     }

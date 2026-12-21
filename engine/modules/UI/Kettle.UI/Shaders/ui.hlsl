@@ -84,6 +84,42 @@ float Readable(float3 behind, float3 panel, float tint)
     return tint > 0 ? max(tint, min(need, 0.9)) : 0;
 }
 
+float3 ToSrgb(float3 l)
+{
+    l = max(l, 0);
+    return select(l <= 0.0031308, l * 12.92, 1.055 * pow(l, 1 / 2.4) - 0.055);
+}
+
+// Frost glass as the boards draw it (docs/EditorSpec.md §2): the blur saturated ×1.4, then the tint laid over it in
+// sRGB (as CSS blends, not in linear light, which reads much paler), its alpha rising from the panel's own (.50)
+// over a dark or mid scene to .74 over a bright one, where the blur is also dimmed ×.8. A light panel (dark words)
+// keeps Readable's rule.
+float3 Glass(float3 behind, float3 panel, float tint)
+{
+    if (tint <= 0) return behind;
+    if (Luma(panel) > 0.3) return lerp(behind, panel, Readable(behind, panel, tint));
+    float3 b = ToSrgb(behind), p = ToSrgb(panel);
+    float l = Luma(b);
+    b = saturate(lerp(l.xxx, b, 1.4));
+    float bright = smoothstep(0.45, 0.8, l);
+    float a = lerp(tint, max(tint, 0.74), bright);
+    return ToLinear(lerp(b * lerp(1, 0.8, bright), p, a));
+}
+
+// The target is sRGB, so the GPU blends in linear light, where a see-through white reads about twice as strong as
+// the boards' CSS (which blends the sRGB values): rgba(255,255,255,.14) over a Frost panel comes out ~118 grey
+// instead of ~84. A fill's alpha is remapped so that over a Frost panel's colour (sRGB ~.22, what controls sit on)
+// the result matches the sRGB blend. Coverage (text edges) is left as it is.
+float SrgbAlpha(float3 c, float a)
+{
+    const float d = 0.22;
+    float lc = Luma(c);
+    if (a >= 0.999 || abs(lc - d) < 0.04) return a;
+    float want = lerp(d, lc, a);
+    float dl = ToLinear(d.xxx).x;
+    return saturate((ToLinear(want.xxx).x - dl) / (ToLinear(lc.xxx).x - dl));
+}
+
 float4 PSMain(VSOut i) : SV_Target0
 {
     if (i.uv.x >= 2)
@@ -100,8 +136,8 @@ float4 PSMain(VSOut i) : SV_Target0
         float3 behind = Backdrop.SampleLevel(BackdropSampler, at, 0).rgb;   // linear already
         float cover = tint > 0 ? saturate(i.color.a / tint) : step(0.001, i.color.a);
         float3 panel = ToLinear(i.color.rgb);
-        return float4(lerp(behind, panel, Readable(behind, panel, tint)), cover);
+        return float4(Glass(behind, panel, tint), cover);
     }
     float coverage = Atlas.Sample(AtlasSampler, i.uv).r;
-    return float4(ToLinear(i.color.rgb), i.color.a * coverage);
+    return float4(ToLinear(i.color.rgb), SrgbAlpha(i.color.rgb, i.color.a) * coverage);
 }

@@ -87,7 +87,7 @@ static class StudioChecks
         // the hierarchy is a panel over the picture: solid and dark (Dark), or a dark glass tint over the world (Frost)
         static float Luma((int r, int g, int b) p) => 0.2126f * p.r + 0.7152f * p.g + 0.0722f * p.b;
         Expect.That(Luma(panel) < Luma(ground) * 0.75f, $"the hierarchy panel darkens what's under it, got {panel} against the ground's {ground}");
-        var sky = Px(600, 60);
+        var sky = Px(400, 60);   // beside the run pill (centred, 232 wide), not under it
         Expect.That(sky.b > sky.r && sky.b > 150, $"and the sky above it, got {sky}");
         Note.Add($"{sent.Length} lines from two shells, {entries.Count} timeline entries; the replay saves the same scene");
     }

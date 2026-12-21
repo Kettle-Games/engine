@@ -127,11 +127,11 @@ public sealed partial class StudioShell
             float cw = MathF.Min(w, c.Measure(name, TextSize.Small) + 18);
             if (cx + cw > x + w) { cx = x; y += 28; }
             if (shownChips >= 12) break;
-            var chip = new Rect(cx, y, cw, 24);
+            var chip = new Rect(cx, y, cw, 22);   // EditorSpec 4.6: 22 high, radius 7, 11, the control fill
             ui.Place(widget, chip);
             bool hover = chip.Contains(ui.Input.Pointer);
             if (hover) ui.Over(chip);
-            c.RoundFill(chip, 8, hover ? new Color(1, 1, 1, 0.18f) : Theme.Accent with { a = 0.55f });
+            c.RoundFill(chip, 7, new Color(1, 1, 1, hover ? 0.2f : 0.12f));
             var cut = c.ClipWithin(chip);
             c.Text(chip.X + 9, ui.TextY(chip, TextSize.Small), name, Theme.Text, TextSize.Small);
             c.Clip(cut);
@@ -139,7 +139,7 @@ public sealed partial class StudioShell
             cx += cw + 5;
             shownChips++;
         }
-        y += 24 + 10;
+        y += 22 + 10;
         Rule(r, y);
         var list = new Rect(r.X, y + 1, r.W, Math.Max(0, r.Bottom - 8 - y - 1));
         float top = ui.BeginScroll(list, "inspector");
@@ -154,12 +154,10 @@ public sealed partial class StudioShell
             foreach (var (text, widget, select) in m.Some)
             {
                 var row = new Rect(x, cy, w, 24);
-                var cut = c.ClipWithin(row);
-                c.Text(x, ui.TextY(row, TextSize.Small), text, Theme.Text, TextSize.Small);
-                c.Clip(cut);
                 const string only = "select only those";
                 float lw = c.Measure(only, TextSize.Small);
-                var link = new Rect(row.Right - lw - 4, row.Y, lw + 4, row.H);
+                c.TextFit(x, ui.TextY(row, TextSize.Small), w - lw - 16, text, Theme.Text, TextSize.Small);
+                var link = new Rect(row.Right - lw - 6, row.Y, lw + 4, row.H);
                 ui.Place(widget, link);
                 bool hover = link.Contains(ui.Input.Pointer);
                 c.Text(link.X + 2, ui.TextY(row, TextSize.Small), only, hover ? Theme.Text : Theme.Accent, TextSize.Small);

@@ -23,10 +23,13 @@ public sealed class PillTools
         public Group Group;
         public bool On;
         public string WidgetId, SwitchId, HandleId;
+        /// <summary>"Select · Q": the name and its key, as Tools in the pill lists it.</summary>
+        public readonly string KeyLabel;
         public Tool(string id, string name, Icon icon, string key, Group group, bool on)
         {
             Id = id; Name = name; Icon = icon; Key = key; Group = group; On = on;
             WidgetId = "tool " + id; SwitchId = "pill switch " + id; HandleId = "pill handle " + id;
+            KeyLabel = key != null ? name + " · " + key : name;
         }
     }
 
@@ -134,82 +137,85 @@ public sealed partial class FocusChrome
     string dragging;
     float dragFromY;
 
-    /// <summary>Tools in the pill: a switch per tool, drag the handle to reorder within its group, Reset. Drawn
-    /// above <paramref name="pill"/>.</summary>
+    /// <summary>Tools in the pill (EditorSpec 4.9, R4Tools): 520 wide, its bottom 112 from the screen's, two columns
+    /// of small-caps groups (Transform, With a selection, Always | View, From this game), a row per tool (30 high, icon
+    /// 15, "Select · Q", a switch); drag a row to reorder it within its group; a footer with Reset.</summary>
     public void ToolsMenu(Widgets ui, PillTools set, Rect pill)
     {
         var c = ui.Canvas;
         var input = ui.Input;
-        const float w = 380, head = 26;
-        int groups = 0;
-        for (int i = 0; i < set.All.Count; i++) if (i == 0 || set.All[i].Group != set.All[i - 1].Group) groups++;
-        // rows as tall as fit above the pill (34 at most, 26 at least)
-        float bottom = pill.Y - 12;
-        float rowH = MathF.Round(Math.Clamp((bottom - 12 - 52 - groups * head - 34) / Math.Max(1, set.All.Count), 26, 34));
-        float h = 52 + groups * head + set.All.Count * rowH + 34;
-        float top = MathF.Max(12, bottom - h);
-        var panel = new Rect(MathF.Round(pill.Center.X - w / 2), top, w, bottom - top);
-        ui.Panel(panel, 20);
-        c.Text(panel.X + 20, panel.Y + 18, "Tools in the pill", Theme.Text);
-        var reset = new Rect(panel.Right - 20 - 52, panel.Y + 12, 52, 28);
-        ui.Place("pill reset", reset);
-        c.RoundFill(reset, 10, reset.Contains(input.Pointer) ? new Color(1, 1, 1, 0.2f) : new Color(1, 1, 1, 0.1f));
-        c.TextIn(reset, "Reset", Theme.Text);
-        if (ui.Clicked(reset)) set.Reset();
-        float y = panel.Y + 52;
-        var was = c.ClipWithin(panel);
-        // a drag: where the row would land among its group's rows
-        PillTools.Tool dragged = null;
-        for (int i = 0; i < set.All.Count; i++) if (set.All[i].Id == dragging) dragged = set.All[i];
-        int landAt = -1, groupIndex = 0;
-        float landY = 0;
+        const float w = 520, head = 24, rowH = 30, pad = 18, footH = 44;
+        // rows per column: the left holds Transform, With a selection and Always; the right View and From this game
+        int leftRows = 0, rightRows = 0, leftHeads = 0, rightHeads = 0;
         for (int i = 0; i < set.All.Count; i++)
         {
-            var t = set.All[i];
-            if (i == 0 || t.Group != set.All[i - 1].Group)
-            {
-                c.Text(panel.X + 20, y + 6, PillTools.GroupNames[(int)t.Group], Theme.Dim);
-                y += head;
-                groupIndex = 0;
-            }
-            var row = new Rect(panel.X + 10, y, w - 20, rowH - 2);
-            bool hover = row.Contains(input.Pointer);
-            if (hover) ui.Over(row);
-            if (t == dragged) c.RoundFill(row, 10, new Color(1, 1, 1, 0.16f));
-            else if (hover && dragging == null) c.RoundFill(row, 10, new Color(1, 1, 1, 0.06f));
-            if (dragged != null && t.Group == dragged.Group && input.Pointer.Y >= y - 2 && input.Pointer.Y < y + rowH)
-            {
-                landAt = groupIndex + (input.Pointer.Y > y + rowH / 2 ? 1 : 0);
-                landY = input.Pointer.Y > y + rowH / 2 ? y + rowH - 1 : y - 1;
-            }
-            // the handle (only on tools that are on: they're the ones in the pill)
-            var handle = new Rect(row.X, row.Y, 22, row.H);
-            if (t.On)
-            {
-                ui.Place(t.HandleId, handle);
-                for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = 0; dx <= 1; dx++)
-                        c.RoundFill(new Rect(handle.X + 9 + dx * 4, row.Center.Y + dy * 4 - 1, 2, 2), 1, Theme.Dim);
-                if (input.Pressed && handle.Contains(input.Pointer)) { dragging = t.Id; dragFromY = input.Pointer.Y; }
-            }
-            Icons.Draw(c, t.Icon, new Vector2(row.X + 36, row.Center.Y), 15, Theme.Text);
-            c.Text(row.X + 54, ui.TextY(row), t.Name, Theme.Text);
-            // the key and the switch
-            var sw = new Rect(row.Right - 10 - 30, row.Center.Y - 9, 30, 18);
-            if (t.Key != null)
-            {
-                float kw = MathF.Max(20, MathF.Ceiling(c.Measure(t.Key)) + 10);
-                var cap = new Rect(sw.X - 12 - kw, row.Center.Y - 10, kw, 20);
-                c.RoundFill(cap, 5, new Color(1, 1, 1, 0.14f));
-                c.RoundFill(cap.Inset(1), 4, Theme.Panel with { a = 0.9f });
-                c.TextIn(cap, t.Key, Theme.Dim);
-            }
-            if (Switch(ui, sw, t.SwitchId, t.On)) set.Toggle(t.Id);
-            y += rowH;
-            groupIndex++;
+            bool right = RightColumn(set.All[i].Group), first = i == 0 || set.All[i].Group != set.All[i - 1].Group;
+            if (right) { rightRows++; if (first) rightHeads++; } else { leftRows++; if (first) leftHeads++; }
         }
-        if (landAt >= 0) c.Fill(new Rect(panel.X + 20, landY, w - 40, 2), Theme.Accent);
-        c.Text(panel.X + 20, panel.Bottom - 28, "Drag to reorder · saved per workspace", Theme.Dim);
+        float colH = MathF.Max(leftRows * rowH + leftHeads * head, rightRows * rowH + rightHeads * head);
+        float h = pad - 6 + colH + 8 + footH;
+        float bottom = pill.Bottom + 16 - 112;   // pill.Bottom is 16 above the screen's
+        var panel = new Rect(MathF.Round(pill.Center.X - w / 2), MathF.Max(12, bottom - h), w, h);
+        ui.Panel(panel, 18);
+        ui.Place("pill tools", panel);
+        var was = c.ClipWithin(panel);
+        PillTools.Tool dragged = null;
+        for (int i = 0; i < set.All.Count; i++) if (set.All[i].Id == dragging) dragged = set.All[i];
+        int landAt = -1;
+        Rect landRow = default;
+        float colW = (w - 2 * pad - 24) / 2;
+        for (int column = 0; column < 2; column++)
+        {
+            float x = panel.X + pad + column * (colW + 24), y = panel.Y + pad - 6;
+            int groupIndex = 0;
+            for (int i = 0; i < set.All.Count; i++)
+            {
+                var t = set.All[i];
+                if (RightColumn(t.Group) != (column == 1)) continue;
+                if (i == 0 || t.Group != set.All[i - 1].Group)
+                {
+                    c.Text(x, y + MathF.Round((head - c.LineHeight(TextSize.Small)) / 2) + 2, PillTools.GroupNames[(int)t.Group], Theme.Dim, TextSize.Small);
+                    y += head;
+                    groupIndex = 0;
+                }
+                var row = new Rect(x - 6, y, colW + 12, rowH);
+                bool hover = row.Contains(input.Pointer);
+                if (hover) ui.Over(row);
+                if (t == dragged) c.RoundFill(row, 9, new Color(1, 1, 1, 0.16f));
+                else if (hover && dragging == null) c.RoundFill(row, 9, new Color(1, 1, 1, 0.06f));
+                if (dragged != null && t.Group == dragged.Group && row.Contains(new Vector2(row.X + 1, input.Pointer.Y)))
+                {
+                    landAt = groupIndex + (input.Pointer.Y > row.Center.Y ? 1 : 0);
+                    landRow = new Rect(row.X, input.Pointer.Y > row.Center.Y ? row.Bottom - 1 : row.Y - 1, row.W, 2);
+                }
+                Icons.Draw(c, t.Icon, new Vector2(x + 8, row.Center.Y), 15, Theme.Text);
+                string label = t.Key != null ? t.KeyLabel : t.Name;
+                float lx = x + 26;
+                c.Text(lx, ui.TextY(row), label, Theme.Text);
+                var sw = new Rect(row.Right - 6 - 30, row.Center.Y - 9, 30, 18);
+                // the row (not its switch) is what you drag; only tools that are on are in the pill to reorder
+                var handle = new Rect(row.X, row.Y, sw.X - 4 - row.X, row.H);
+                if (t.On)
+                {
+                    ui.Place(t.HandleId, handle);
+                    if (input.Pressed && handle.Contains(input.Pointer)) { dragging = t.Id; dragFromY = input.Pointer.Y; }
+                }
+                if (Switch(ui, sw, t.SwitchId, t.On)) set.Toggle(t.Id);
+                y += rowH;
+                groupIndex++;
+            }
+        }
+        if (landAt >= 0) c.Fill(landRow, Theme.Accent);
+        // the footer: a rule, the note, Reset
+        float fy = panel.Bottom - footH;
+        c.Fill(new Rect(panel.X + 8, fy, w - 16, 1), new Color(1, 1, 1, 0.16f));
+        var foot = new Rect(panel.X + pad, fy + 1, w - 2 * pad, footH - 1);
+        c.Text(foot.X, ui.TextY(foot, TextSize.Small), "Drag to reorder · past its width the pill grows a row · saved per workspace", Theme.Dim, TextSize.Small);
+        var reset = new Rect(foot.Right - 48, foot.Center.Y - 13, 48, 26);
+        ui.Place("pill reset", reset);
+        c.RoundFill(reset, 8, reset.Contains(input.Pointer) ? new Color(1, 1, 1, 0.2f) : new Color(1, 1, 1, 0.12f));
+        c.TextIn(reset, "Reset", Theme.Text, TextSize.Small);
+        if (ui.Clicked(reset)) set.Reset();
         c.Clip(was);
         if (dragging != null && input.Released)
         {
@@ -223,6 +229,8 @@ public sealed partial class FocusChrome
         }
         if (dragging != null && !input.Held && !input.Pressed) dragging = null;
     }
+
+    static bool RightColumn(PillTools.Group g) => g is PillTools.Group.View or PillTools.Group.Game;
 
     /// <summary>Whether a tool's handle is being dragged in the Tools menu.</summary>
     public bool DraggingTool => dragging != null;
