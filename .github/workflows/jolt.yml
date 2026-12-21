@@ -52,13 +52,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
-      - name: The .NET iOS workload, pinned to a release for the runner's Xcode
-        # GitHub's macOS images have Xcode 26 only; .NET for iOS 27.x binds the iOS 27 SDK and its NativeAOT build fails
-        # there (MT4162 "not available in iOS 26.x"). 26.2.10233 is the last release for Xcode 26.2/26.3 (macos-15's).
-        # (macos-26's Xcode 26.5/26.6 failed the SDK's `xcodebuild -find install_name_tool`.)
-        run: |
-          echo '{"microsoft.net.sdk.ios": "26.2.10233/10.0.100"}' > "$RUNNER_TEMP/ios-rollback.json"
-          dotnet workload install ios --from-rollback-file "$RUNNER_TEMP/ios-rollback.json"
+      - name: The .NET iOS workload
+        # (pinning an older one for the runner's Xcode 26, or selecting another Xcode, broke the SDK's
+        # `xcodebuild -find` calls; the newest workload with the newest Xcode builds and runs the simulator app)
+        run: dotnet workload install ios
       - name: Cache the built xcframework
         uses: actions/cache@v4
         with:
@@ -66,10 +63,8 @@ jobs:
           key: jolt-ios-${{ hashFiles('engine/natives/jolt/versions.env', 'engine/natives/jolt/build-ios.sh', 'engine/natives/jolt/fetch-sources.sh') }}
       - name: Build, pack and prove (iOS simulator vs macOS)
         run: |
-          # the newest Xcode on the runner (26.3 on macos-15, which built the Mono version of this probe fine)
+          # the newest Xcode on the runner, as the engine-apple workflow's checks pick
           XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; echo "Xcode: $XCODE"
-          # select it for the whole machine and finish its first launch, or `xcodebuild -find` (used by the SDK) fails
-          sudo xcode-select -s "$XCODE" && sudo xcodebuild -runFirstLaunch
           export DEVELOPER_DIR="$XCODE/Contents/Developer" MD_APPLE_SDK_ROOT="$XCODE"
           brew list ninja >/dev/null 2>&1 || brew install ninja
           ./ci-ios.sh
