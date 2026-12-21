@@ -83,7 +83,8 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 ```
 12 ┌──────────────┐        ┌─── the run ───┐        ┌──────────────┐ 12
    │ Scenes ▾     │        │ ⏸ │ Play │ ⏭ │        │ people corner│
-   │  (40 high)   │        │ Editor│ Game  │        │  (40 high)   │
+   │  (40 high)   │        │ ───────────── │        │  (40 high)   │
+   │              │        │ Editor│ Game  │        │              │
    └──────────────┘        └───────────────┘        └──────────────┘
           open: full height, 12 from top and bottom              open: the inspector
 
@@ -95,7 +96,7 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
   is one 30 px row (so 40 tall). Opened, the same panel grows to `bottom: 12`; its first row
   doesn't move.
 - **The run pill:** centred, `top: 12`, padding 5 on every side, radius 16, buttons 30 high, two
-  rows (the run, then Editor | Game) 4 apart: **74 high**, 232 wide. Every other pill is **40 high**
+  rows (the run, then Editor | Game) with a rule between them: **83 high**, 232 wide. Every other pill is **40 high**
   (the user, 2026-12-20: 48 felt too tall).
 - **Pill padding rule:** a pill's padding is the same on all four sides, and a filled button at
   either end of a pill has a corner radius of (the pill's radius − its padding): 16 − 5 = 11.
@@ -105,7 +106,7 @@ Windows). Match the size and weight, not the face. Numbers, times, paths and key
 - Overlays (library, console): 1080 × 710, centred, `top: 56`, padding 14, radius 22,
   `panelBright`, the scrim over the whole game behind it.
 - Menus and popovers from a corner: `top: 62`, aligned to the corner's outer edge, radius 14,
-  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 92`.
+  padding 6. Kettle menu 280 wide, people 300. From the run pill: tooltips only, `top: 101`.
 
 ## 4. Components
 
@@ -171,7 +172,9 @@ so Stop lands exactly where Play was and nothing changes width):
 3. **Step** — a third, 30 high, radius 9, `step` 14 (stroke 2.2) centred: one frame. Stopped, it starts the run
    paused and steps once; running, it pauses and steps. F3.
 
-**Row 2, always: Editor | Game** (margin-top 4): a *choice* (below), the two halves equal (`flex: 1`)
+**A rule** between the rows, as in the inspector: 1 px `separator` `rgba(255,255,255,.16)`, margin 6 0.
+
+**Row 2, always: Editor | Game**: a *choice* (below), the two halves equal (`flex: 1`)
 filling the row. `editor-view` + "Editor", `game-view` + "Game". F4.
 - **Game:** you see and control the game. The game's own camera, your keyboard and mouse go to the
   game (the cursor is the game's), and **the rest of the editor hides**: both corners (hierarchy,
