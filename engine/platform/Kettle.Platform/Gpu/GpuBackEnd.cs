@@ -47,7 +47,8 @@ internal abstract unsafe class GpuBackEnd
     public abstract void SubmitAndWait();
     /// <summary>Streams bytes into a buffer at <paramref name="offset"/>; <paramref name="whole"/> may cycle it.</summary>
     public abstract void Upload(GpuBuffer b, ReadOnlySpan<byte> data, int offset, bool whole);
-    public abstract void UploadRows(GpuTexture t, ReadOnlySpan<byte> pixels, int y, int rows);
+    /// <summary>Pixels [x, x + w) of rows [y, y + rows), tightly packed in <paramref name="pixels"/>.</summary>
+    public abstract void UploadRegion(GpuTexture t, ReadOnlySpan<byte> pixels, int x, int y, int w, int rows);
     public abstract void BeginPass(in ColorTarget color, in DepthTarget depth);
     public abstract void EndPass();
 

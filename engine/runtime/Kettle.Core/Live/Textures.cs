@@ -130,15 +130,30 @@ public sealed class Texture2D : Texture
     }
 
     /// <summary>Hands the pixels set so far to whatever draws the texture.</summary>
-    public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) { version++; wholeVersion = version; rowsLo = int.MaxValue; rowsHi = -1; }
+    public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) { version++; wholeVersion = version; rowsLo = colsLo = int.MaxValue; rowsHi = colsHi = -1; }
 
     /// <summary>Hands on a change to rows <paramref name="y0"/>..<paramref name="y1"/> only (a brush painting it): a
     /// renderer that had the texture before can upload just those rows (<see cref="ChangedRows"/>).</summary>
-    public void ApplyRows(int y0, int y1)
+    public void ApplyRows(int y0, int y1) => ApplyRegion(0, y0, w - 1, y1);
+
+    /// <summary>Hands on a change to pixels <paramref name="x0"/>..<paramref name="x1"/> of rows
+    /// <paramref name="y0"/>..<paramref name="y1"/> only (a brush's dab): a renderer that had the texture before can
+    /// upload just that rectangle (<see cref="ChangedRegion"/>).</summary>
+    public void ApplyRegion(int x0, int y0, int x1, int y1)
     {
         version++;
         rowsLo = Math.Min(rowsLo, Math.Clamp(y0, 0, h - 1));
         rowsHi = Math.Max(rowsHi, Math.Clamp(y1, 0, h - 1));
+        colsLo = Math.Min(colsLo, Math.Clamp(x0, 0, w - 1));
+        colsHi = Math.Max(colsHi, Math.Clamp(x1, 0, w - 1));
+    }
+
+    /// <summary>As <see cref="ChangedRows"/>, with the columns: the rectangle every region applied since the
+    /// renderer's copy lies in.</summary>
+    public bool ChangedRegion(int since, out int x0, out int y0, out int x1, out int y1)
+    {
+        x0 = colsLo; x1 = colsHi;
+        return ChangedRows(since, out y0, out y1) && colsHi >= colsLo;
     }
 
     /// <summary>Which rows changed since the renderer's copy at <paramref name="since"/> (a <see cref="version"/>):
@@ -149,7 +164,7 @@ public sealed class Texture2D : Texture
         y0 = rowsLo; y1 = rowsHi;
         return since >= wholeVersion && since <= version && rowsHi >= rowsLo;
     }
-    int wholeVersion, rowsLo = int.MaxValue, rowsHi = -1;
+    int wholeVersion, rowsLo = int.MaxValue, rowsHi = -1, colsLo = int.MaxValue, colsHi = -1;
 
     /// <summary>The pixels to change in place (RGBA bytes, bottom row first); hand the change on with
     /// <see cref="Apply"/> or <see cref="ApplyRows"/>.</summary>

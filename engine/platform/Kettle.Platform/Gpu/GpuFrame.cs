@@ -33,6 +33,7 @@ public sealed unsafe class GpuFrame : IDisposable
         if (bytes.Length == 0) return;
         if (bytes.Length > buffer.Size) throw new ArgumentException($"{bytes.Length} bytes don't fit a {buffer.Size}-byte buffer");
         back.Upload(buffer, bytes, 0, true);
+        GpuDevice.Sent(bytes.Length);
     }
 
     /// <summary>Streams <paramref name="data"/> into elements <paramref name="first"/>.. of a buffer, keeping the rest
@@ -44,6 +45,7 @@ public sealed unsafe class GpuFrame : IDisposable
         if (size == 0) return;
         if (first < 0 || offset + size > buffer.Size) throw new ArgumentException($"{size} bytes at {offset} don't fit a {buffer.Size}-byte buffer");
         back.Upload(buffer, MemoryMarshal.AsBytes(data), (int)offset, false);
+        GpuDevice.Sent((int)size);
     }
 
     /// <summary>Streams rows [<paramref name="y"/>, y + rows) of a sampled texture (made by
@@ -57,7 +59,22 @@ public sealed unsafe class GpuFrame : IDisposable
         if (y < 0 || y + rows > texture.Height) throw new ArgumentOutOfRangeException(nameof(rows), $"rows {y}..{y + rows} of {texture.Height}");
         int size = rows * texture.Width * GpuTexture.BytesPerPixel(texture.Format);
         if (pixels.Length < size) throw new ArgumentException($"texture {texture.Name}: {pixels.Length} bytes for {size}");
-        back.UploadRows(texture, pixels, y, rows);
+        back.UploadRegion(texture, pixels, 0, y, texture.Width, rows);
+        GpuDevice.Sent(size);
+    }
+
+    /// <summary>As <see cref="UploadRows"/>, for pixels [<paramref name="x"/>, x + <paramref name="w"/>) of those rows
+    /// only (a brush's dab), tightly packed in <paramref name="pixels"/>.</summary>
+    public void UploadRegion(GpuTexture texture, ReadOnlySpan<byte> pixels, int x, int y, int w, int rows)
+    {
+        if (inPass) throw new InvalidOperationException("upload outside render passes");
+        if (rows <= 0 || w <= 0) return;
+        if (x < 0 || y < 0 || x + w > texture.Width || y + rows > texture.Height)
+            throw new ArgumentOutOfRangeException(nameof(rows), $"pixels {x}..{x + w} of rows {y}..{y + rows} of {texture.Width}x{texture.Height}");
+        int size = rows * w * GpuTexture.BytesPerPixel(texture.Format);
+        if (pixels.Length < size) throw new ArgumentException($"texture {texture.Name}: {pixels.Length} bytes for {size}");
+        back.UploadRegion(texture, pixels, x, y, w, rows);
+        GpuDevice.Sent(size);
     }
 
     public GpuPass BeginPass(in ColorTarget color, in DepthTarget depth)

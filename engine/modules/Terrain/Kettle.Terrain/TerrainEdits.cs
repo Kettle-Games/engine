@@ -362,7 +362,7 @@ public sealed partial class TerrainSystem : ITerrainEditing
                     px[i + 2] = (byte)(px[i + 2] + (sb - px[i + 2]) * k + 0.5f);
                 }
             }
-            if (apply) Map.ApplyRows(y0, y1);
+            if (apply) Map.ApplyRegion(x0, y0, x1, y1);
         }
     }
 }

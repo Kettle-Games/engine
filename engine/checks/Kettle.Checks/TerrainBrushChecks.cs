@@ -162,7 +162,7 @@ static class TerrainBrushChecks
             rr.Device.WaitIdle();
             frameBytes = GC.GetAllocatedBytesForCurrentThread() - f0;
             // a dab marks only the span of vertices it moved (MeshData.ChangedVertices), for the renderer to stream
-            var flat = (MeshData)typeof(Kettle.Terrain.Terrain).GetField("flat", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(terrain)!;
+            var flat = terrain.ChunkMesh(0, steep: false);   // 64 cells: one chunk
             int had = flat.Version;
             var was = flat.Vertices.ToArray();
             brush.Dab(-6, 10); rr.Render(bridge.Active);
