@@ -5,6 +5,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 40:** `shot` / `capture` are kernel commands now (engine's `k.Views`, Session implements it): Director sends
+them as plain lines; `CommandSender.Host` and ShellHost's host lines are gone. A shot sent during a shell's frame is
+held (`Session.InShellFrame`) and taken after it, so the shell's UI is whole. shell-director uses a fake `IViews`.
+The flaky 7856 B at rest (engine's full run once, not reproduced here in 2 full runs and 6 loaded ones): 120 frames of
+warm-up and a failure message naming the frames that allocated, whether the feed changed and the theme.
+
 **Round 39 (past the kernel: the renderer's overlay):** Studio draws the scatter item's drag ghost with
 `SceneRenderer.DrawInView`, reads a kind's look with `LookOf` (bounds and hull from `ViewLook`), and looks through a
 scene camera with `TryCameraView`. Graphics, RenderParams, Material and Mesh are off past-the-kernel.txt (38 → 34).
