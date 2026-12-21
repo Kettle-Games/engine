@@ -13,6 +13,7 @@ public sealed class AudioCue : Behaviour
     public int disableAt = -1;
     public int oneShotAt = -1;
     public string oneShot;
+    public int pauseAt = -1, resumeAt = -1;
     [LiveOnly] public long askedAt = -1;   // the frame Play was called in
 
     protected override void Update()
@@ -22,6 +23,8 @@ public sealed class AudioCue : Behaviour
         if (f == playAt) { askedAt = f; if (delay > 0) src.PlayDelayed(delay); else src.Play(); }
         if (f == oneShotAt) src.PlayOneShot(oneShot, 0.5f);
         if (f == stopAt) src.Stop();
+        if (f == pauseAt) src.Pause();
+        if (f == resumeAt) src.UnPause();
         if (f == disableAt) src.enabled = false;
     }
 }
@@ -59,7 +62,7 @@ sealed class AllocationProbe
 /// <summary>Milestone 8: sound plays in order, offline in lockstep with deterministic frames.</summary>
 static class AudioChecks
 {
-    const int Rate = 48000, PerFrame = 800;   // 60 fps at 48 kHz
+    const int Rate = 48000, PerFrame = 800, Fade = Rate / 250;   // 60 fps at 48 kHz; stops fade over 4 ms
     const float Amp = 0.5f;
 
     /// <summary>A cosine tone (full amplitude on its first sample, so its onset is sharp).</summary>
@@ -108,6 +111,14 @@ static class AudioChecks
     {
         for (long f = to - 1; f >= from; f--) if (MathF.Abs(L(cap, f)) > threshold) return f;
         return -1;
+    }
+
+    /// <summary>The largest jump between neighbouring samples (left): a click is a big one.</summary>
+    static float MaxStep(ReadOnlySpan<float> cap, long from, long to)
+    {
+        float m = 0;
+        for (long f = Math.Max(1, from); f < to; f++) m = MathF.Max(m, MathF.Abs(L(cap, f) - L(cap, f - 1)));
+        return m;
     }
 
     static float Peak(ReadOnlySpan<float> cap, long from, long to)
@@ -223,7 +234,10 @@ static class AudioChecks
         Expect.That(far < near / 10 && far > 0, $"far source (30 m) peaks at {far:F4}: quieter than near ({near:F3})");
         // the disabled looping source: sounding until frame 300, silent after
         Expect.That(Peak(cap, 298 * PerFrame, 299 * PerFrame) > 0.4f, "Hum loops until disabled");
-        Expect.Equal(0f, Peak(cap, 299 * PerFrame, 310 * PerFrame), "a disabled source is silent from the frame it was disabled in");
+        // it fades out over 4 ms (192 samples) from the frame it was disabled in, then is silent: no click
+        Expect.Equal(0f, Peak(cap, 299 * PerFrame + Fade, 310 * PerFrame), "a disabled source is silent 4 ms into the frame it was disabled in");
+        Expect.That(Peak(cap, 299 * PerFrame + Fade - 20, 299 * PerFrame + Fade) < 0.06f && MaxStep(cap, 298 * PerFrame, 300 * PerFrame) < 0.1f,
+            $"and fades out rather than stopping dead (largest step {MaxStep(cap, 298 * PerFrame, 300 * PerFrame):F3})");
         Expect.That(!Src("Hum").isPlaying, "a disabled source isn't playing");
 
         // unloading frees every voice
@@ -234,6 +248,45 @@ static class AudioChecks
         audio.WriteWav(Path.Combine(dir, "capture.wav"));
         Note.Add(string.Join(" ", report));
         Note.Add($"near {near:F2} far {far:F3}; 0 bytes over 200 frames; {audio.CapturedFrames} samples = 310 × 800");
+    }
+
+    /// <summary>A sound that stops, pauses, restarts or resumes mid-clip doesn't click: a 4 ms fade out (or in).</summary>
+    [Check("audio-fades", Order = 71)]
+    static void Fades()
+    {
+        string dir = Paths.Scratch("audio-fades");
+        // a sine (silent on its first sample, so starting it doesn't click by itself), 44 whole cycles: it loops smoothly
+        var sine = new float[2400];
+        for (int i = 0; i < sine.Length; i++) sine[i] = Amp * MathF.Sin(2 * MathF.PI * 880 * i / 48000f);
+        AudioClip.FromSamples("c", sine, 1, 48000).WriteWav(Path.Combine(dir, "c.wav"), 16);
+        var r = new Runtime { Deterministic = true };
+        var audio = AudioModule.Register(r, dir, offline: true);
+        r.Types.Register<AudioCue>();
+        var data = new SceneData { Name = "fades" };
+        var o = Sound("Hum", "c.wav", 2, loop: true, stopAt: 20);
+        var cue = o.GetComponent("AudioCue");
+        cue.Set("pauseAt", Value.Of(9));   // two thirds through a cycle: a cut would step by about 0.4
+        cue.Set("resumeAt", Value.Of(12));
+        cue.Set("oneShotAt", Value.Of(15));   // a one-shot over the loop, then the loop's own Play again (a restart)
+        cue.Set("oneShot", Value.Of("c.wav"));
+        data.Insert(o, -1);
+        var live = r.Load(data, "fades");
+        var src = live.Find("Hum").GetComponent<AudioSource>();
+        for (int f = 1; f <= 30; f++)
+        {
+            if (f == 17) src.Play();
+            r.Tick(1 / 60.0);
+        }
+        var cap = audio.Captured;
+        // the tone's own steepest step is 0.5 × 2π × 880 / 48000 = 0.058 (0.15 with the one-shot and a restart's tail
+        // over it); cutting it would step by its value at that moment (0.43 at the pause, here)
+        float worst = MaxStep(cap, PerFrame, 30 * PerFrame);
+        float atPause = MaxStep(cap, 8 * PerFrame - 10, 8 * PerFrame + Fade + 10), atStop = MaxStep(cap, 19 * PerFrame - 10, 19 * PerFrame + Fade + 10);
+        Expect.That(worst < 0.15f && atPause < 0.07f && atStop < 0.07f, $"no clicks: the largest step is {worst:F3}; {atPause:F3} at the pause, {atStop:F3} at the stop");
+        Expect.That(Peak(cap, 8 * PerFrame, 8 * PerFrame + 100) > 0.2f && Peak(cap, 8 * PerFrame + Fade, 11 * PerFrame) == 0, "paused: a fade, then silence");
+        Expect.That(Peak(cap, 11 * PerFrame, 11 * PerFrame + 20) < 0.06f && Peak(cap, 11 * PerFrame + Fade, 11 * PerFrame + Fade + 200) > 0.4f, "resumed: up from silence over 4 ms");
+        Expect.That(Peak(cap, 19 * PerFrame + Fade, 30 * PerFrame) == 0, "stopped: silent 4 ms on");
+        Note.Add($"pause, resume, a one-shot, restart and stop of a looping tone: largest step {worst:F3}, {atPause:F3} at the pause (cut, it would be 0.40)");
     }
 
     [Check("audio-oneshot", Order = 71)]

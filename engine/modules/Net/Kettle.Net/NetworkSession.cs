@@ -378,7 +378,7 @@ public sealed class NetworkSession : IRuntimeSystem
     /// <summary>Host: a copy of a prefab the game made (Unity's Instantiate, then Spawn) goes on the network.</summary>
     internal bool SpawnExisting(NetworkObject o, int owner, bool player)
     {
-        if (o.prefab == null) { Log.Warn($"net: can't spawn {o.name}: it isn't a copy of a prefab, so the players can't make it"); return false; }
+        if (o.prefab == null) { Log.Error($"net: can't spawn {o.name}: it isn't a copy of a prefab, so the players can't make it"); return false; }
         o.netId = nextNetId++;
         o.ownerClientId = owner;
         o.isPlayerObject = player;
@@ -443,12 +443,12 @@ public sealed class NetworkSession : IRuntimeSystem
     {
         var scene = runtime.ActiveScene;
         var data = scene == null ? null : Prefabs?.Invoke(prefab) ?? runtime.FindPrefab?.Invoke(prefab);
-        if (data == null) { Log.Warn($"net: can't spawn {prefab}: {(scene == null ? "no scene" : "no such prefab")}"); return null; }
+        if (data == null) { Log.Error($"net: can't spawn {prefab}: {(scene == null ? "no scene" : "no such prefab")}"); return null; }
         // the same IDs on every machine: the network ID mixed into each saved ID
         var e = scene.SpawnPrefab(data, id => new ObjectId(Mix(netId, id.Value)), position);
         e.transform.rotation = rotation;
         var o = e.GetComponent<NetworkObject>();
-        if (o == null) { Log.Warn($"net: {prefab} has no NetworkObject on its root"); scene.Destroy(e); return null; }
+        if (o == null) { Log.Error($"net: {prefab} has no NetworkObject on its root"); scene.Destroy(e); return null; }
         objects.Remove(o.netId);
         o.netId = netId;
         o.ownerClientId = owner;
@@ -1054,7 +1054,7 @@ public sealed class NetworkSession : IRuntimeSystem
         if (!objects.TryGetValue(id, out var o) || b >= o.behaviours.Count) return;
         var nb = o.behaviours[b];
         var info = RpcTable.Find(nb.GetType(), hash);
-        if (info == null) { Log.Warn($"net: {nb.GetType().Name} has no RPC {hash:x8} (different code on the two machines?)"); return; }
+        if (info == null) { Log.Error($"net: {nb.GetType().Name} has no RPC {hash:x8} (different code on the two machines?)"); return; }
         if (!IsServer) { nb.Receive(info, r, sender); return; }
         // the host: from whom it really came, whether they may, and on to the other targets
         sender = from;

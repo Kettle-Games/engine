@@ -325,7 +325,8 @@ Numbers are the study's: L = "What to learn", B = "Where Kettle can do better". 
 - Input: "just pressed" kept per frame and per physics step, circular rescaled stick deadzones, merged mouse motion
   (L13); runtime rebinding saved with conflict checks and glyphs, per-player devices, hold/double-tap/chord,
   switchable action maps, typed action handles (B18).
-- Audio: a short fade when a sound stops, volume ramps within a block, bus settings swapped by pointer and freed on the
+- Audio: **done**: a short fade when a sound stops, pauses or restarts, and in when it resumes mid-clip (4 ms,
+  check audio-fades); volume ramps within a block (were in already); bus settings swapped by pointer and freed on the
   main thread (L12); play at an exact audio-clock time, a global voice budget with priorities, music transitions on
   the next beat or bar (B20).
 - Animation: one mixing core under player and graph, method and audio tracks, IK and look-at as weighted modifiers, a

@@ -182,6 +182,11 @@ public sealed class Changes
                     case "active" when c.Component.IsNone:
                         k.Do(new SetObjectActive(scene, c.Object, v == null || v.Kind != ValueKind.Bool || v.AsBool), who);
                         break;
+                    case "(order)" when c.Component.IsNone:
+                        // their place among the siblings, under the parent it has now
+                        if (data.Get(c.Object) is { } moved && v is { Kind: ValueKind.Number })
+                            k.Do(new ReparentObject(scene, c.Object, moved.Parent, (int)v.AsNumber), who);
+                        break;
                     case "parent" when c.Component.IsNone:
                         k.Do(new ReparentObject(scene, c.Object, v.IsRef ? v.RefId : ObjectId.None), who);
                         break;
