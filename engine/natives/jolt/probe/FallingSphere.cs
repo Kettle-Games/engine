@@ -12,7 +12,7 @@ public static class FallingSphere
     public static int Run(Action<string> print)
     {
         print($"jolt-probe on {System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}");
-        if (!Foundation.Init(false)) { print("Foundation.Init failed"); return 1; }
+        if (!JoltPhysicsSharp.Foundation.Init(false)) { print("Foundation.Init failed"); return 1; }
 
         var broad = new BroadPhaseLayerInterfaceTable(2, 2);
         broad.MapObjectToBroadPhaseLayer(0, 0);   // static

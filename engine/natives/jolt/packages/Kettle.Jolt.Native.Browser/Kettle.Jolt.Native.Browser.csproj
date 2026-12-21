@@ -17,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="$(KettleJoltNative)/joltc.a" Pack="true" PackagePath="native/emscripten-3.1.56/" />
+    <None Include="Kettle.Jolt.Native.Browser.props" Pack="true" PackagePath="buildTransitive/" />
     <None Include="Kettle.Jolt.Native.Browser.targets" Pack="true" PackagePath="buildTransitive/" />
     <None Include="../NOTICE.txt" Pack="true" PackagePath="" />
     <None Include="../_._" Pack="true" PackagePath="lib/net10.0/" />
