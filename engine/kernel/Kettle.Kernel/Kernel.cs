@@ -42,6 +42,7 @@ public sealed partial class Kernel : IDisposable
         if (StartScene(project) is { } start) k.ActiveScene = w.Open(start).Path;
         foreach (var a in added) Kettle.Log.Info($"new file {a} (from outside the editor) added to the index");
         foreach (var r in removed) Kettle.Log.Info($"file {r} is gone from disk; dropped from the index");
+        foreach (var (from, to) in w.Files.Moved) Kettle.Log.Info($"file {from} was moved to {to} outside the editor; it keeps its ID");
         k.RecoverLog();
         if (k.ActiveScene == null && w.OpenScenes.Count > 0) k.ActiveScene = w.OpenScenes[0];   // no start scene, but recovery opened some
         return k;
