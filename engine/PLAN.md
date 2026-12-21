@@ -14,7 +14,7 @@
 
 ## 1. Goal
 
-The engine the 2026-12-18 direction describes (root `PLAN.md`, `docs/Vision.md`): the command model first, saved
+The engine the 2026-12-18 direction describes (`docs/Goals.md`; the old engine's plan is in `docs/archive/old-engine/`): the command model first, saved
 and live separate by construction, no play mode, an API familiar to Unity developers but none of Unity's formats or
 edge cases, libraries for the commodity parts, feel before parity, every platform reachable from day one.
 

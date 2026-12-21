@@ -1,13 +1,13 @@
 # Kettle Engine — conventions
 
 A lightweight open-source C# engine (.NET 10, SDL3, Jolt) whose first game is **Bards**
-(`C:\Projects\bards`, a Unity project). Read `PLAN.md` for the goal, the decisions and the
-milestones; `STATUS.md` is where progress is recorded.
+(`C:\Projects\bards`, a Unity project). Start at `README.md`, the index of every document: `docs/Goals.md` for the goals, `engine/PLAN.md`
+for the plan and milestones; `engine/STATUS.md` is where progress is recorded.
 
 ## Rules
 
 - **Never modify `C:\Projects\bards`.** The engine reads Bards' scripts and assets in place. If
-  something truly can't be solved in the engine, write it in `QUESTIONS.md` instead. (Later, with
+  something truly can't be solved in the engine, write it in `engine/QUESTIONS.md` instead. (Later, with
   the user's say-so, Bards changes go on a branch, never its `main`.)
 - **Don't copy Unity's source** (UnityCsReference, URP/Core shader includes, NGO): their licences
   don't allow it. Reimplement the API names and behaviour from documentation and from how Bards
@@ -33,9 +33,9 @@ milestones; `STATUS.md` is where progress is recorded.
 ## Working unattended
 
 The user is away. Don't stop to ask:
-- Stuck on a decision → pick the safer, simpler option, note it in `QUESTIONS.md`, carry on.
+- Stuck on a decision → pick the safer, simpler option, note it in `engine/QUESTIONS.md`, carry on.
 - Blocked on one milestone → move to another and come back.
-- Keep `STATUS.md` current after every milestone (what works, screenshots, what's stubbed).
+- Keep `engine/STATUS.md` current after every milestone (what works, screenshots, what's stubbed).
 - Use subagents for independent pieces (they must touch different folders); check their work
   before committing it.
 - Out of things to do before the user is back → polish the roughest visible part, then re-check

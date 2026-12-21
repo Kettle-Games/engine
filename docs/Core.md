@@ -31,7 +31,7 @@ Counts below are from Bards' runtime scripts (`Assets/Scripts`, 449 files) on 20
 | 10 | **Animation** | Skinned meshes, imported clips, blending, state machines, events, root motion, IK, curves and tweens, procedural posing. Core, because most games need it (Bards happens to pose everything in code). | `Kettle.Animation` (to build) |
 | 11 | **Networking** | Ownership, replicated state (variables and lists), streams (RPCs) for voice and notes, server time, sessions and transport. | `Kettle.Net` |
 | 12 | **World** | Heightfield terrain, the plan-driven world generator and its edit layers (`docs/TerrainEditor.md`), streaming later. | compat Terrain + T1–T6 |
-| 13 | **Editor** | The game with tools on top: hierarchy, inspector, scene view and gizmos, the command layer, undo timeline, save, console, profiler, change feed (`docs/Vision.md`). No play mode. | `Kettle.Editor` |
+| 13 | **Editor** | The game with tools on top: hierarchy, inspector, scene view and gizmos, the command layer, undo timeline, save, console, profiler, change feed (`docs/Goals.md`). No play mode. | `Kettle.Editor` |
 | 14 | **Diagnostics** | Logs, a profiler with markers, headless runs, screenshots, input record and replay, the query API. Kept agent-usable. | `Kettle.Core/Diagnostics` |
 | 15 | **Platform & build** | Window, GPU device and audio device per platform, packaging (Windows / Steam first; Mac, iOS, Switch later), XR runtime (OpenXR). | SDL3 + `hosts/` |
 
@@ -91,7 +91,7 @@ undo. In rough order of how often games need them:
   subsystems, but design each core part for games in general, not Bards' corner of it.
 - **Engine and game stay apart.** Nothing in `src/Kettle.*` names Bards. Game code and its
   editor tools live with the game; a second game should only need a new host.
-- **Every part is live-editable and command-driven** (`docs/Vision.md`): its state is readable
+- **Every part is live-editable and command-driven** (`docs/Goals.md`): its state is readable
   through the query API, its edits go through the command layer and save to files.
 - **Small enough to read.** One agent should be able to hold any single part in its head. Split
   a part before it outgrows that.
