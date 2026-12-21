@@ -1,3 +1,6 @@
+> **Archive (21 Dec 2026).** This is the old engine's file (the code under `src/` on `main`). It is kept for its
+> history and is not kept up to date. Everything current starts at the repository's `README.md`.
+
 # Kettle Engine — the plan
 
 **Goal:** a lightweight, open-source C# engine that runs Bards (`C:\Projects\bards`) **unchanged**, with
@@ -5,10 +8,10 @@ no play mode: the game is always running, the editor lives inside it, every edit
 project's files, and code changes apply without restarting. Running Bards unchanged is the way
 in. Long term, Bards moves onto Kettle's own API and formats (see "The direction").
 
-**Why, and what it's for:** [docs/Vision.md](docs/Vision.md) (no play mode, edits stick, shaping the game live by
-talking, at two speeds) and [docs/Core.md](docs/Core.md) (the fifteen core parts of an engine, what we leave out of
+**Why, and what it's for:** [docs/Vision.md](../../Vision.md) (no play mode, edits stick, shaping the game live by
+talking, at two speeds) and [docs/Core.md](../../Core.md) (the fifteen core parts of an engine, what we leave out of
 Unity, and the rules that follow: Kettle is a general engine for the user's games, Bards is the first one). The
-editor's look: [docs/EditorLook.md](docs/EditorLook.md).
+editor's look: [docs/EditorLook.md](../../EditorLook.md).
 
 Written 2026-12-17, before a long unattended run. The user is out for ~8 hours and reads
 `STATUS.md` when they get home. Work top to bottom. Never stop to wait for an answer (see

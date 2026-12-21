@@ -1,3 +1,6 @@
+> **Archive (21 Dec 2026).** This is the old engine's file (the code under `src/` on `main`). It is kept for its
+> history and is not kept up to date. Everything current starts at the repository's `README.md`.
+
 # Questions for the user
 
 Decisions made while the user was away, each with the choice taken. Newest at the bottom.
@@ -132,7 +135,7 @@ would lift it clear, if you want that.
 - **Japanese glyph generation** costs about 0.66 ms each on the main thread the first time a glyph is drawn. Moving it to a worker would remove hitches on pages of new text. Debug builds are 3–4× slower (Kettle.UI isn't optimised in Debug).
 
 ## Matching the Unity sunset (judgement calls, 2026-12-18)
-Your two Unity screenshots, next to Kettle at about the same hour: [sunset-match.png](docs/status/sunset-match.png).
+Your two Unity screenshots, next to Kettle at about the same hour: [sunset-match.png](../../status/sunset-match.png).
 The shots carry no time of day, so I matched the hour by eye (about 17.8 h and 18.15 h). Two real bugs were behind most
 of the difference: foliage cards (tree canopies, thistle and wildflower blooms) read their corners from uv0 instead of
 uv2, so they were drawn about 4× too big and off their stems; and the colour grade was a loose approximation. The grade
