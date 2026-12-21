@@ -77,8 +77,8 @@ gestures of its style:
   `Style = ShellInputStyle.Touch` and it does the fingers; the mouse's gestures keep working beside them.
 
 `ShellInput.Fingers` and `Finger2` carry a second finger (the first is the pointer). Scripts pinch with
-`pinch A B [by DX DY]` (two fingers A points apart spread to B). In the window, fingers arrive once the platform reports
-them; until then a touch screen gives one pointer.
+`pinch A B [by DX DY]` (two fingers A points apart spread to B). In the window they come from the platform's `Touch`
+(SDL's finger events).
 
 ## Starting a new shell
 
