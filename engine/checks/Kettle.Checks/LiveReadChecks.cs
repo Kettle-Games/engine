@@ -76,6 +76,14 @@ static class LiveReadChecks
         live.SpawnedChildren(player.Id, kids);
         Expect.That(kids.Count == 1 && kids[0] == arrow.id, "the player's spawned child (its own children aside)");
 
+        // what an object draws, in its own space (a renderer through ILocalBounds; here a stand-in)
+        var crate = scene.Spawn("Crate", typeof(DrawsABox));
+        Expect.That(live.TryLocalBounds(crate.id, true, out var centre, out var size) && centre == new Vector3(0, 0.5f, 0) && size == new Vector3(2, 1, 3),
+            $"the crate's box: {centre} {size}");
+        Expect.That(!live.TryLocalBounds(arrow.id, false, out _, out _), "the arrow draws nothing");
+        crate.GetComponent<DrawsABox>()!.enabled = false;
+        Expect.That(!live.TryLocalBounds(crate.id, true, out _, out _) && live.TryLocalBounds(crate.id, false, out _, out _), "switched off: only when asked for any");
+
         // the per-frame reads allocate nothing
         for (int i = 0; i < 50; i++) { live.TryWorld(player.Id, out _); live.TryRaw(player.Id, walker.Id, "speed", out _); live.HasComponent(player.Id, walker.Id); }
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -85,8 +93,15 @@ static class LiveReadChecks
             live.TryRaw(player.Id, walker.Id, "speed", out _); live.HasComponent(player.Id, walker.Id); live.Exists(oak.Id);
             live.EditedForNow(player.Id, walker.Id, "speed"); live.MovedBy(player.Id);
             live.SpawnedTop(top); live.SpawnedChildren(arrow.id, kids); live.Parent(tip.id); live.ActiveSelf(tip.id);
+            live.TryLocalBounds(crate.id, false, out _, out _);
         }
         Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a thousand rounds of reads allocate nothing");
         Note.Add($"walker fields: {string.Join(", ", fields.Select(f => f.name))}; player at {world.Translation}");
     }
+}
+
+/// <summary>Draws nothing, but knows a box around it as a renderer would (live-read).</summary>
+sealed class DrawsABox : Behaviour, ILocalBounds
+{
+    public bool TryLocalBounds(out Bounds local) { local = new Bounds(new Vector3(0, 0.5f, 0), new Vector3(2, 1, 3)); return true; }
 }

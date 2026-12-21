@@ -159,12 +159,14 @@ kept per object ("Save play mode edits"); a script moving something is never mis
     (`history-no-seam`).
   - Checkpoints made automatically: a minute after the last edit, before get latest, switch, merge and restore, and on
     close, so nobody thinks about commits; named checkpoints stay (`changes-auto`).
+  - Killing the editor or the session server at random points loses no confirmed edit and keeps the undo history
+    (`kill-editor`, `kill-session`); the log is flushed to disk in the background for power cuts (`fsync-cost`).
+  - Assets edited in another program (a texture saved in an image editor) become one undoable step, with the old
+    version kept (`outside-assets`).
+  - Rewind to a time ("ten minutes ago", "14:32", a checkpoint): the open scenes, one object and its children, or one
+    file, keeping later unrelated edits, as one undoable step (`rewind`).
 - **Gap:**
-  - Rewind the world to a time ("ten minutes ago") while keeping later, unrelated edits.
-  - Checks: kill the editor at random points
-    in a long scripted session (sculpting, moving, renaming, joining a session) and lose nothing, on Windows too;
-    the log flushed safely to disk for power loss.
-  - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
+  - The renderer and audio reloading a texture or sound live when it changes outside Kettle.
 
 ## 7. Outside AI tools drive the game live, voice included
 

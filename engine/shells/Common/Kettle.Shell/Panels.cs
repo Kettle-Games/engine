@@ -122,6 +122,9 @@ public sealed class HistoryPanel
     ObjectId historyOf;
     int historyAt = -1;
     List<string> objectHistory;
+
+    /// <summary>Whether a checkpoint line ("rev date author: what — subject") is one Kettle made by itself.</summary>
+    public static bool IsAuto(string line) => line.IndexOf(" — auto (", StringComparison.Ordinal) >= 0;
     // the rows in plain words, made when the timeline moves (not every frame)
     readonly List<(long Seq, string Text, Color Color)> rows = new();
     int rowsAt = -1;
@@ -215,7 +218,9 @@ public sealed class HistoryPanel
             foreach (var l in objectHistory)
             {
                 if (y + 18 > head.Bottom) break;
-                c.Text(head.X + 10, y, Lines.Short(l, (int)(head.W / 7)), Theme.Text);
+                // an automatic checkpoint (idle, closing, before a restore or a merge: "auto (why): …") is quieter
+                // than one a person named
+                c.Text(head.X + 10, y, Lines.Short(l, (int)(head.W / 7)), IsAuto(l) ? Theme.Dim : Theme.Text);
                 y += 18;
             }
         }
