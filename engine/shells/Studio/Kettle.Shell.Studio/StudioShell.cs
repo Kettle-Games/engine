@@ -446,7 +446,7 @@ public sealed partial class StudioShell : IShell
     void Pause()
     {
         if (k.Live == null) return;
-        bool paused = k.Live.Runtime.Paused;
+        bool paused = k.Live.Paused;
         if (k.Session is { Connected: true } s) { if (paused) s.Resume(); else s.Pause(); }
         else Commands.Send(paused ? "resume" : "pause");
     }
@@ -459,7 +459,7 @@ public sealed partial class StudioShell : IShell
         var shared = k.Session is { Connected: true } s ? s : null;
         if (!Running)
         {
-            if (!k.Live.Runtime.Paused) { if (shared != null) shared.Pause(); else Commands.Send("pause"); }
+            if (!k.Live.Paused) { if (shared != null) shared.Pause(); else Commands.Send("pause"); }
             PlayStop();
             return;
         }
@@ -814,7 +814,7 @@ public sealed partial class StudioShell : IShell
     {
         switch (line)
         {
-            case "!pause": Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause"); break;
+            case "!pause": Commands.Send(k.Live?.Paused ?? true ? "resume" : "pause"); break;
             case "!from start": PlayFromStart(); break;
             case "!hierarchy": PinLeft = true; break;
             case "!inspector": PinRight = true; inspectorAway = false; break;
@@ -1686,7 +1686,7 @@ public sealed partial class StudioShell : IShell
         float tx = r.X + 12 + Theme.Current.Radius / 2;
         tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
         c.Text(tx, ui.TextY(r), "studio", Theme.Dim);
-        bool paused = k.Live?.Runtime.Paused ?? true;
+        bool paused = k.Live?.Paused ?? true;
         var labels = !Running ? TopButtonsStopped : paused ? TopButtonsPaused : TopButtonsPlay;
         int pick = ui.Buttons(new Rect(r.X + 190, r.Y + 7, 610, 26), labels);
         if (!Running && pick >= 1) pick += 2;   // stopped: no Pause or Step
@@ -1701,7 +1701,7 @@ public sealed partial class StudioShell : IShell
             case 6: Commands.Send("save"); break;
         }
         float x = r.X + 932, ty = ui.TextY(r);
-        long frame = k.Live?.Runtime.Frame ?? k.Frame;
+        long frame = k.Live?.Frame ?? k.Frame;
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
         if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
         if (Commands.LastAnswer.Length > 0)

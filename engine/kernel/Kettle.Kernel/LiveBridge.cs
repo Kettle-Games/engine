@@ -128,6 +128,9 @@ public sealed partial class LiveBridge
     public bool Paused => Runtime.Paused;
     /// <summary>Stopped with Pause pressed: Play will run one frame and hold there.</summary>
     public bool StartsPaused => !Running && Runtime.Paused;
+    /// <summary>The game's frame count (it moves on while running, or a step at a time while paused): for a shell to
+    /// tell the game moved without reaching into the runtime.</summary>
+    public long Frame => Runtime.Frame;
 
     /// <summary>Pause. Stopped, it holds the next run on its first frame instead (the stopped scene keeps going).</summary>
     public void Pause(Who who) { Runtime.Paused = true; Kernel.Playback(who, Running ? "pause" : "pause before play"); }

@@ -22,7 +22,7 @@ public sealed partial class StudioShell
     /// list is open, again on an edit or every quarter second of the game.</summary>
     void RefreshCameraRows()
     {
-        int seen = k.History.Timeline.Count * 7919 + (int)((k.Live?.Runtime.Frame ?? 0) / 15);
+        int seen = k.History.Timeline.Count * 7919 + (int)((k.Live?.Frame ?? 0) / 15);
         if (seen == cameraRowsSeen && cameraRowsScene == k.ActiveScene) return;
         cameraRowsSeen = seen; cameraRowsScene = k.ActiveScene;
         cameraRows.Clear();

@@ -252,7 +252,7 @@ public sealed partial class FocusChrome
     public SessionAction RunPill(Widgets ui, float screenW, float m, bool game, out Rect pill)
     {
         var c = ui.Canvas;
-        bool running = Running, paused = k.Live?.Runtime.Paused ?? false;
+        bool running = Running, paused = k.Live?.Paused ?? false;
         pill = new Rect(MathF.Round((screenW - RunW) / 2), m, RunW, RunH);
         ui.Panel(pill, BarRadius);
         ui.Place("run", pill);

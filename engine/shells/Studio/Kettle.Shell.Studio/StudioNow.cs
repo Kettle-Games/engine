@@ -45,7 +45,7 @@ public sealed partial class StudioShell
         bool running = Running;
         nowLeft -= dt;
         int seen = k.History.Timeline.Count, edits = k.Live?.NowEdits.Version ?? -1;
-        long frame = k.Live?.Runtime.Frame ?? -1;   // the game moved on (running, or stepped while paused)
+        long frame = k.Live?.Frame ?? -1;   // the game moved on (running, or stepped while paused)
         bool moved = frame != nowFrame && nowLeft <= 0;
         if (id == nowOf && seen == nowSeen && edits == nowEditsSeen && ReferenceEquals(nowScene, live) && running == nowRunning && !moved) return;
         // only the game moved: a field read as its own type and the same as last time keeps what it had
@@ -423,7 +423,7 @@ public sealed partial class StudioShell
             if (runtimeHash != 0) { runtimeHash = 0; runtimeVersion++; }
             return runtimeRows;
         }
-        int frame = (int)(k.Live.Runtime.Frame / 15);
+        int frame = (int)(k.Live.Frame / 15);
         if (frame == runtimeSeenFrame && ReferenceEquals(runtimeOf, live)) return runtimeRows;
         bool sameScene = ReferenceEquals(runtimeOf, live);
         runtimeSeenFrame = frame; runtimeOf = live;
