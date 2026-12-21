@@ -100,12 +100,12 @@ public sealed partial class FocusChrome
         if (icon != Icon.None) { Icons.Draw(c, icon, new Vector2(x + 7, r.Center.Y), 14, ink); x += 20; }
         var shadow = c.TextShadow;
         if (on || active) c.TextShadow = default;
-        c.Text(x, ui.TextY(r), label, ink);
+        c.Text(x, ui.TextY(r, TextSize.Bold), label, ink, TextSize.Bold);   // 12/600 (Library, Local, Terrain): our nearest is the bold face
         c.TextShadow = shadow;
         return ui.Clicked(r);
     }
 
-    public static float WordWidth(UiCanvas c, Icon icon, string label) => (icon != Icon.None ? 20 : 0) + MathF.Ceiling(c.Measure(label));
+    public static float WordWidth(UiCanvas c, Icon icon, string label) => (icon != Icon.None ? 20 : 0) + MathF.Ceiling(c.Measure(label, TextSize.Bold));
 
     /// <summary>A key's name on a small chip ("F2", "Ctrl R", "F1").</summary>
     public static float KeyChip(UiCanvas c, float x, float cy, string key, Color ink, Color fill)
@@ -253,7 +253,9 @@ public sealed partial class FocusChrome
         if (paused) c.RoundFill(pause, EndRadius, over ? new Color(1, 1, 1, 0.26f) : ControlOn);
         else if (over) c.RoundFill(pause, EndRadius, HoverFill);
         Icons.Draw(c, Icon.Pause, pause.Center, 14, Theme.Text);
-        if (over) Tip(Under(pause), running ? (paused ? ResumeTip : PauseTip) : paused ? StartsPausedTip : PauseTip, "F2");
+        // the long "starts paused" tip is centred under the whole pill (R10StartPaused)
+        if (over) Tip(Under(!running && paused ? new Rect(pill.X, pause.Y, pill.W, pause.H) : pause),
+                      running ? (paused ? ResumeTip : PauseTip) : paused ? StartsPausedTip : PauseTip, "F2");
         if (ui.Clicked(pause)) act = SessionAction.Pause;
         Key(pause, "F2");
 
@@ -303,9 +305,9 @@ public sealed partial class FocusChrome
         if (hover) ui.Over(r);
         if (current) c.RoundFill(r, EndRadius, ControlOn);
         else if (hover) c.RoundFill(r, EndRadius, new Color(1, 1, 1, 0.14f));
-        float w = 14 + 6 + MathF.Ceiling(c.Measure(label)), x = MathF.Round(r.Center.X - w / 2);
+        float w = 14 + 6 + MathF.Ceiling(c.Measure(label, TextSize.Bold)), x = MathF.Round(r.Center.X - w / 2);   // 12/600: our nearest is the bold face
         Icons.Draw(c, icon, new Vector2(x + 7, r.Center.Y), 14, Theme.Text);
-        c.Text(x + 20, ui.TextY(r), label, Theme.Text);
+        c.Text(x + 20, ui.TextY(r, TextSize.Bold), label, Theme.Text, TextSize.Bold);
         return ui.Clicked(r);
     }
 

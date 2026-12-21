@@ -123,6 +123,95 @@ public sealed partial class StudioShell
         UseBrush(brushKind?.Id ?? "raise");
     }
 
+    // ---- the brush wheel (EditorSpec 4.15, R7Wheel): hold Tab ----
+
+    static readonly string[] WheelBrushes = { "raise", "lower", "smooth", "flatten", "set-height", "terrace", "grab", "erode", "grass", "scatter", "paint", "roughen" };
+    static readonly string[] WheelHints = Array.ConvertAll(WheelBrushes, id =>
+    {
+        var b = Array.Find(Brushes, x => x.Id == id);
+        return char.ToUpperInvariant(b.Hint[0]) + b.Hint[1..];
+    });
+    readonly string[][] wheelHintLines = new string[WheelBrushes.Length][];
+    /// <summary>A hint broken into centred lines that fit the wheel's centre, once.</summary>
+    string[] WheelHintLines(int i)
+    {
+        if (wheelHintLines[i] != null) return wheelHintLines[i];
+        var lines = new List<string>();
+        string line = "";
+        foreach (var word in WheelHints[i].Split(' '))
+        {
+            string next = line.Length == 0 ? word : line + " " + word;
+            if (line.Length > 0 && ui.Canvas.Measure(next, TextSize.Small) > 92) { lines.Add(line); line = word; }
+            else line = next;
+        }
+        if (line.Length > 0) lines.Add(line);
+        return wheelHintLines[i] = lines.ToArray();
+    }
+    bool wheelOpen;
+    Vector2 wheelAt;
+    int wheelHover = -1;
+    /// <summary>The brush wheel is open (Tab held).</summary>
+    public bool BrushWheelOpen => wheelOpen;
+
+    /// <summary>A 360 px glass disc at the pointer, the brushes around it (68 × 56 cells, icon 20 over the name 11; the
+    /// current one controlOn, the one under the pointer accent), a darker centre naming the one under the pointer and its
+    /// hint, and "let go of Tab to pick" under it.</summary>
+    void BrushWheel(in ShellInput input)
+    {
+        if (!wheelOpen || Brush == null) return;
+        var c = ui.Canvas;
+        const float R = 180, ring = 132, centreR = 58;
+        var at = new Vector2(Math.Clamp(wheelAt.X, R + 8, screenW - R - 8), Math.Clamp(wheelAt.Y, R + 8, screenH - R - 30));
+        var disc = new Rect(at.X - R, at.Y - R, 2 * R, 2 * R);
+        ui.Panel(disc, R);
+        ui.Place("brush wheel", disc);
+        // under the pointer: the cell whose angle it points at, outside the centre
+        var d = input.Pointer - at;
+        int n = WheelBrushes.Length;
+        wheelHover = -1;
+        if (d.Length() > centreR && d.Length() < R + 20)
+        {
+            float a = MathF.Atan2(d.X, -d.Y);   // 0 at the top, clockwise
+            if (a < 0) a += MathF.Tau;
+            wheelHover = (int)MathF.Round(a / (MathF.Tau / n)) % n;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            float a = i * MathF.Tau / n;
+            var centre = at + new Vector2(MathF.Sin(a), -MathF.Cos(a)) * ring;
+            var cell = new Rect(MathF.Round(centre.X - 34), MathF.Round(centre.Y - 28), 68, 56);
+            var b = Brushes[IndexOf(WheelBrushes[i])];
+            bool current = b.Id == Brush, hover = i == wheelHover;
+            if (hover) c.RoundFill(cell, 12, Theme.Accent);
+            else if (current) c.RoundFill(cell, 12, FocusChrome.ControlOn);
+            Icons.Draw(c, b.Icon, new Vector2(cell.Center.X, cell.Y + 19), 20, Color.white);
+            float nw = c.Measure(b.Name, TextSize.Small);
+            c.Text(MathF.Round(cell.Center.X - nw / 2), cell.Y + 33, b.Name, Color.white, TextSize.Small);
+        }
+        // the centre: the brush under the pointer (else the current one) and its hint
+        var centreDisc = new Rect(at.X - centreR, at.Y - centreR, 2 * centreR, 2 * centreR);
+        c.RoundFill(centreDisc, centreR, new Color(20 / 255f, 26 / 255f, 24 / 255f, 0.72f));
+        int shown = wheelHover >= 0 ? wheelHover : Array.IndexOf(WheelBrushes, Brush);
+        if (shown >= 0)
+        {
+            var b = Brushes[IndexOf(WheelBrushes[shown])];
+            float tw = c.Measure(b.Name, TextSize.LargeBold);
+            c.Text(MathF.Round(at.X - tw / 2), at.Y - 22, b.Name, Color.white, TextSize.LargeBold);
+            var lines = WheelHintLines(shown);
+            for (int li = 0; li < lines.Length; li++)
+            {
+                float hw = c.Measure(lines[li], TextSize.Small);
+                c.Text(MathF.Round(at.X - hw / 2), at.Y - 2 + li * 14, lines[li], Theme.Dim, TextSize.Small);
+            }
+        }
+        // under the disc
+        const string letGo = "let go of Tab to pick";
+        float lw = MathF.Ceiling(c.Measure(letGo, TextSize.Small)) + 12;
+        var lr = new Rect(MathF.Round(at.X - lw / 2), disc.Bottom + 8, lw, c.LineHeight(TextSize.Small) + 4);
+        ui.Panel(lr, 5);
+        c.Text(lr.X + 6, lr.Y + 2, letGo, Color.white, TextSize.Small);
+    }
+
     /// <summary>The terrain tool, with this brush.</summary>
     public void UseBrush(string id)
     {
@@ -280,6 +369,17 @@ public sealed partial class StudioShell
     /// <summary>The brush's keys: T, [ and ], and Q W E R put it down (any time the view has the keys).</summary>
     void BrushKeys(in ShellInput input)
     {
+        // hold Tab: the brush wheel at the pointer; let go to pick the brush under it
+        if (Brush != null && !ui.Typing && input.Is(ViewKeys.Tab))
+        {
+            if (!wheelOpen) { wheelOpen = true; wheelAt = input.Pointer; wheelHover = -1; }
+            else if (wheelAt.X < 0 && input.Pointer.X >= 0) wheelAt = input.Pointer;   // opened with the pointer off the window
+        }
+        else if (wheelOpen)
+        {
+            wheelOpen = false;
+            if (wheelHover >= 0 && Brush != null) UseBrush(WheelBrushes[wheelHover]);
+        }
         if (ui.Typing || input.RightHeld || input.Is(ViewKeys.Ctrl)) return;
         if (input.Tapped(ViewKeys.T) && (Brush != null || HasTerrain())) ToggleTerrain();
         if (Brush == null) return;
@@ -293,6 +393,7 @@ public sealed partial class StudioShell
     bool BrushInput(in ShellInput input, bool overView)
     {
         if (Brush == null) return false;
+        if (wheelOpen) { brushAt = null; return true; }   // the wheel has the pointer
         if (!ReferenceEquals(brushScene, k.ActiveScene)) { FindTerrain(force: true); if (brushOn == null) { PutBrushDown(); return false; } }
         if (input.Key(ShellKeys.Escape)) { if (k.Terrain.Drawing) k.Terrain.Cancel(); else if (picking) picking = false; else PutBrushDown(); return true; }
         if (!overView) brushAt = null;
@@ -357,14 +458,15 @@ public sealed partial class StudioShell
     /// inside; a dot at the centre; the label and the keys beside it.</summary>
     void BrushRing(in ShellInput input)
     {
-        brushAt = Brush != null && view.Contains(input.Pointer) ? BrushGround(input.Pointer) : null;
+        brushAt = Brush != null && !wheelOpen && view.Contains(input.Pointer) ? BrushGround(input.Pointer) : null;
         if (brushAt is not { } at) return;
         var c = ui.Canvas;
         Wash(at);
-        float right = Circle(at, BrushRadius, 0, Color.white, 2, new Color(0, 0, 0, 0.35f));
-        if (BrushFalloff > 0.05f && BrushFalloff < 0.97f) Circle(at, BrushRadius * (1 - BrushFalloff), 4, new Color(1, 1, 1, 0.85f), 1.5f, default);
+        // R7Sculpt: a 2.5 px ring over a soft dark edge, the dashes 2 px, a 6 px dot
+        float right = Circle(at, BrushRadius, 0, Color.white, 2.5f, new Color(0, 0, 0, 0.3f));
+        if (BrushFalloff > 0.05f && BrushFalloff < 0.97f) Circle(at, BrushRadius * (1 - BrushFalloff), 4, new Color(1, 1, 1, 0.9f), 2, new Color(0, 0, 0, 0.15f));
         if (Camera.ScreenOf(at) is not { } s) return;
-        c.RoundFill(new Rect(s.X - 1.5f, s.Y - 1.5f, 3, 3), 1.5f, Color.white);
+        c.RoundFill(new Rect(s.X - 3, s.Y - 3, 6, 6), 3, Color.white);
         if (picking) { c.Text(s.X + 12, s.Y - 20, "Click to pick the height", Color.white, TextSize.Small); return; }
 
         // the label, 12 px right of the ring: "Raise · 8 m · 0.50", and the keys under it
@@ -375,8 +477,9 @@ public sealed partial class StudioShell
         ui.Panel(lr, 9);
         c.Text(lr.X + 9, lr.Y + 5, label, Theme.Text);
         float kx = lr.X, kh = c.LineHeight(TextSize.Small) + 6;
-        foreach (var key in brushKind.Keys)
+        for (int ki = 0; ki <= brushKind.Keys.Length; ki++)
         {
+            string key = ki < brushKind.Keys.Length ? brushKind.Keys[ki] : "Tab brushes";
             float kw = MathF.Ceiling(c.Measure(key, TextSize.Small)) + 12;
             var kr = new Rect(kx, lr.Bottom + 6, kw, kh);
             ui.Panel(kr, 5);
@@ -398,7 +501,7 @@ public sealed partial class StudioShell
                 if (sp is { } q) most = MathF.Max(most, q.X);
                 if (prev is { } a0 && sp is { } a1 && (dash == 0 || i % 2 == 0))
                 {
-                    if (edge.a > 0) c.Line(a0, a1, edge, width + 2);
+                    if (edge.a > 0) c.Line(a0, a1, edge, width + 3);
                     c.Line(a0, a1, colour, width);
                 }
                 prev = sp;

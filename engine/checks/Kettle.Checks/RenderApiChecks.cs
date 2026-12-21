@@ -971,6 +971,6 @@ static class RenderApiChecks
         glass.WantsBackdrop = false;
         rr.RenderAndRead(scene);
         Expect.That(rr.Backdrop == null && !rr.Graph.Contains("backdrop"), "gone when not wanted");
-        Note.Add($"quarter-size σ3 blur of the finished picture for frosted UI; regions within {worst:P0}; neighbours {sharp:F3} → {soft:F3}; {bytes} B over 20 frames");
+        Note.Add($"quarter-size σ4.1 blur (Bards' frost spread) of the finished picture for frosted UI; regions within {worst:P0}; neighbours {sharp:F3} → {soft:F3}; {bytes} B over 20 frames");
     }
 }

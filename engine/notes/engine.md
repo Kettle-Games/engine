@@ -305,10 +305,11 @@ docs/status/unity-vs-kettle-ui.png.
     (diamonds in Unity, squares here before). This also fixes CaptureDots' lines and the compass's turned marker.
   - TMP Italic draws as TMP does, a shear of the font's italicStyle (35: 0.35 of the height above the baseline).
   - Text is in Bards' own font. TMP Settings' default font (Liberation Sans, OFL, its licence beside it) comes over
-    with the settings TMP synthesises bold with. Bold is the regular face thickened (boldStyle, ≈0.02 em each side)
-    and spaced (boldSpacing, 7 hundredths of an em a letter), as TMP draws it, not a bold font. Before, Kettle drew
-    the system's sans (DejaVu on Linux, wider), so "Q" and "M" key chips measured wider than Bards' disc limit and
-    became plates. Now they're discs, as in Unity.
+    with the settings TMP synthesises bold with. Bold is the regular face thickened (boldStyle: 0.03 em each side,
+    matched by eye to Unity's journal title) and spaced (boldSpacing, 7 hundredths of an em a letter), as TMP draws
+    it, not a bold font. Before, Kettle drew the system's sans (DejaVu on Linux, wider), so "Q" and "M" key chips
+    measured wider than Bards' disc limit and became plates. Now they're discs, as in Unity. Small dark regular text
+    (the journal's "First noted…" chip) still looks a little lighter than Unity's distance-field text.
   - Mouse key captions read "Delta" and "Scroll", not the control names.
 - **Not bugs, the harness:**
   - The HUD camera close to the caravan with the player out of view comes from render's `--stand Caravan:-z:1.6`:
@@ -317,6 +318,10 @@ docs/status/unity-vs-kettle-ui.png.
   - "Swell / G major, 4/4" shows for 3.5 s and fades over 0.8 s after a zone change. Render's shot came later.
   - "Night falls." is raised only on a day-to-night change. Unity's run started in the morning (its journal says
     so) and Kettle's at 23:00.
+  - The zone title and the "Open caravan" prompt under an open menu: Bards' own order. Their canvases sort at 50
+    and 5, the map and journal at 90 with a 0.82 backdrop, and nothing hides them. Unity's journal shot shows the
+    same title under the backdrop (docs/status/unity-vs-kettle-ui-title.png). The backdrop's dimming matches when
+    the light does (render's golden panes: 42/30/10 Unity, 45/32/9 Kettle); Kettle's own shots were at midday.
 - **Left:** the map disc's thin light rim. Bards clips the map's content with its own UI shader ("Bards/UI Map
   Circle", a global circle). Kettle's UI doesn't run custom UI shaders, so the round Mask clips instead. That Mask is
   made a few units bigger than the circle (for Unity's hard stencil), and the unshaded band past the edge shade shows
@@ -507,7 +512,15 @@ through `Runtime.AssetLoaders`.)
 
 - Web (milestone 14, docs/Web.md): neither ppy.SDL3-CS nor JoltPhysics.Native ships `browser-wasm`, so a web build
   needs SDL and joltc built with Emscripten in our own CI, outside the NuGet-only rule. Safer default until the user
-  says yes: no web build, research and desktop-checkable switches only.
+  says yes: no web build, research and desktop-checkable switches only. (21 Dec: Jolt's half is on NuGet after all:
+  Evergine.Bindings.JoltPhysics, MIT, ships `browser-wasm`. SDL's half still isn't.)
+- **Quest as a headset** (platform audit, 21 Dec): the Android OpenXR loader (`libopenxr_loader.so`) isn't on NuGet;
+  NuGet's OpenXR.Loader is Win32/UWP only. Khronos publishes the Android loader on Maven Central (Apache-2.0).
+  Taking it from Maven (or building it in our CI) is outside the NuGet-only rule. Safer default until the user says
+  yes: the quest target stays a flat window; the XR module and its mock keep being checked on desktop.
+- **iOS picture on CI** (same audit): the CI simulator's GPU fails SDL's Metal requirements, so iOS is checked
+  without a picture. A real iPhone needs a signing identity (`KETTLE_IOS_CODESIGN_KEY`) as a CI secret, which only
+  the user can add. Nothing to build ourselves.
 - A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
   Bards' only sheet is TextMesh Pro's emoji.
 - Data assets' own sub-objects (objects inside the same `.asset`) aren't brought over: their fields read null. Bards'

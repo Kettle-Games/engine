@@ -206,7 +206,16 @@ public sealed partial class StudioShell
     Rect LibraryRect(float t)
     {
         float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
-        return new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f) + (1 - t) * 30, w, h);
+        float x = MathF.Round((screenW - w) / 2), y = MathF.Round(screenH * 0.063f);
+        // the run pill sits over the library's head (R3Library); on a narrow window, where it would cover the head's
+        // buttons (about 340 from the right), the library starts under it instead
+        if (runPillRect.W > 0 && x + w - 354 < runPillRect.Right && y < runPillRect.Bottom + 8)
+        {
+            float top = runPillRect.Bottom + 8;
+            h = y + h - top;   // the same bottom
+            y = top;
+        }
+        return new Rect(x, y + (1 - t) * 30, w, h);
     }
 
     void Library(float t, in ShellInput input)
@@ -225,7 +234,7 @@ public sealed partial class StudioShell
         const float pad = 14, headH = 34;
         var head = new Rect(r.X + pad, r.Y + 12, r.W - 2 * pad, headH);
         Icons.Draw(c, Icon.Library, new Vector2(head.X + 12, head.Center.Y), 16, Theme.Text);
-        c.Text(head.X + 26, ui.TextY(head, TextSize.Large), "Library", Theme.Text, TextSize.Large);
+        c.Text(head.X + 26, ui.TextY(head, TextSize.LargeBold), "Library", Theme.Text, TextSize.LargeBold);
         float right = head.Right;
         var close = new Rect(right - 64, head.Y + 3, 64, headH - 6);
         ui.Place("library close", close);
@@ -324,19 +333,26 @@ public sealed partial class StudioShell
         return ui.Clicked(row);
     }
 
-    const float LibTileW = 116, LibTileH = 124, LibPicture = 70, LibListRow = 36;
+    const float LibTileW = 130, LibTileH = 140, LibPicture = 84, LibListRow = 36;   // EditorSpec 4.11: 84 px pictures, 6 columns (4 with the pane)
 
     void LibraryTiles(Rect r, in ShellInput input)
     {
         var c = ui.Canvas;
-        c.Text(r.X, r.Y, libShownTitle, Theme.Text);
+        // "**Prefabs** · 48 · most used first": the category bold
+        int dot = libShownTitle.IndexOf(" · ", StringComparison.Ordinal);
+        if (dot < 0) c.Text(r.X, r.Y, libShownTitle, Theme.Text, TextSize.Bold);
+        else
+        {
+            float tx = r.X + c.Text(r.X, r.Y, libShownTitle.AsSpan(0, dot), Theme.Text, TextSize.Bold);
+            c.Text(tx, r.Y, libShownTitle.AsSpan(dot), Theme.Text);
+        }
         var area = new Rect(r.X - 4, r.Y + 24, r.W + 4, r.H - 24);
         if (libShown.Count == 0)
         {
             c.Text(area.X + 4, area.Y + 12, libQuery.Length > 0 || ui.Focused == "library search" ? "Nothing matches" : "Nothing here yet", Theme.Dim);
             return;
         }
-        int cols = LibraryList ? 1 : Math.Max(1, (int)(area.W / LibTileW));
+        int cols = LibraryList ? 1 : Math.Clamp((int)(area.W / LibTileW), 1, 6);
         float cellW = LibraryList ? area.W - 8 : MathF.Floor(area.W / cols), cellH = LibraryList ? LibListRow : LibTileH;
         if (libReveal) RevealTile(area, cols, cellH);
         float top = ui.BeginScroll(area, "library tiles");
@@ -363,8 +379,8 @@ public sealed partial class StudioShell
             }
             else
             {
-                var pic = new Rect(cell.X + MathF.Round((cell.W - LibPicture) / 2), cell.Y + 8, LibPicture, LibPicture);
-                AssetPicture(c, pic, a, 12);
+                var pic = new Rect(cell.X + MathF.Round((cell.W - LibPicture) / 2), cell.Y + 10, LibPicture, LibPicture);
+                AssetPicture(c, pic, a, 14);
                 if (a.Short == null || a.ShortFor != cell.W) { a.Short = Fit(c, a.Name, cell.W - 10); a.ShortFor = cell.W; }
                 c.Text(cell.X + MathF.Round((cell.W - c.Measure(a.Short)) / 2), pic.Bottom + 6, a.Short, Theme.Text);
                 c.Text(cell.X + MathF.Round((cell.W - c.Measure(a.Note, TextSize.Small)) / 2), pic.Bottom + 25, a.Note, Theme.Dim, TextSize.Small);
@@ -391,7 +407,14 @@ public sealed partial class StudioShell
 
     void AssetPicture(UiCanvas c, Rect pic, LibAsset a, float radius)
     {
-        if (a.E.Type is "prefab" or "model" or "material" or "texture" && c.Picture(pic, a.E.Path, Color.white)) return;
+        if (a.E.Type is "prefab" or "model" or "material" or "texture" && c.HasPicture(a.E.Path))
+        {
+            // the picture inside a rounded tile of its own backdrop, so its corners are round (radius 14 at 84)
+            c.RoundFill(pic, radius, Thumbnails.Backdrop);
+            float inset = MathF.Ceiling(radius * 0.3f);
+            c.Picture(pic.Inset(inset), a.E.Path, Color.white);
+            return;
+        }
         c.RoundFill(pic, radius, a.Tint);
         Icons.Draw(c, a.Icon, pic.Center, MathF.Round(pic.W * 0.34f), Color.white);
     }
