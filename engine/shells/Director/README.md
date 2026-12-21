@@ -20,4 +20,3 @@ latest changes with who made them; Play and Stop. No Save: Kettle has no Save st
   left button with Alt put in by the shell.
 - **Who, by name.** `Entry.Who` says Peer or Agent but not which person; `k.Session` / `People` aren't described in
   the doc well enough to match an entry to a name.
-EOF
