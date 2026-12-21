@@ -167,7 +167,8 @@ so Stop lands exactly where Play was and nothing changes width):
    too**: pressed while stopped (`controlOn` fill `rgba(255,255,255,.2)`, white icon), the run starts paused on its first
    frame. F2.
 2. **Play / Stop** — the middle third, `accent`, 30 high, radius 9, white 12/700, content centred. Stopped: padding 0 11, gap 7,
-   `play` 10 (filled) + "Play". Running: padding 0 10, gap 7, a 9 × 9 white square (radius 2) and
+   `play` 14 (filled; the same size as Pause and Step) + "Play". Running: padding 0 10, gap 7, an
+   11 × 11 white square (radius 2.5) and
    the run time `02:14` (mono 12/600). Ctrl P.
 3. **Step** — a third, 30 high, radius 9, `step` 14 (stroke 2.2) centred: one frame. Stopped, it starts the run
    paused and steps once; running, it pauses and steps. F3.
