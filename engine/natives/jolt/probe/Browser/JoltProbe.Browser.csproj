@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <!-- the browser run: JoltPhysicsSharp with our wasm joltc, from Kettle.Jolt.Native.Browser (needs the wasm-tools workload) -->
+  <PropertyGroup>
+    <!-- not an engine module: the "checks" layer keeps engine/checks' layers rule happy (no references, no module.json) -->
+    <KettleLayer>checks</KettleLayer>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FallingSphere.cs" />
+    <PackageReference Include="JoltPhysicsSharp" />
+    <PackageReference Include="Kettle.Jolt.Native.Browser" />
+  </ItemGroup>
+</Project>

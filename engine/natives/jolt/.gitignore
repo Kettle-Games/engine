@@ -1,0 +1,8 @@
+.work/
+out/
+bin/
+obj/
+*.nupkg
+node_modules/
+package-lock.json
+package.json

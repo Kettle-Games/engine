@@ -1,0 +1,7 @@
+<Project>
+  <!-- set early (a .props), before the wasm workload decides whether this app relinks its native part, which joltc needs.
+       No condition on the runtime identifier: it may not be known yet here, and only wasm builds read this property. -->
+  <PropertyGroup>
+    <WasmBuildNative Condition="'$(WasmBuildNative)' == ''">true</WasmBuildNative>
+  </PropertyGroup>
+</Project>
