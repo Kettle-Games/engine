@@ -1,6 +1,7 @@
-# Kettle — the five starting goals
+# Kettle — the flagship goals
 
-Written 2026-12-21 from the user's own words. These are what make Kettle worth building. `docs/Vision.md` is the
+Written 2026-12-21 from the user's own words (five goals, then two more the same day; more may come). These are
+what make Kettle unique and a clear improvement over other engines. `docs/Vision.md` is the
 longer "why"; `PLAN.md` and `engine/PLAN.md` the order of work. When two designs are otherwise equal, pick the one
 that serves these better. Each goal has a measurable proof, so "done" is a check, not an opinion.
 
@@ -10,6 +11,8 @@ that serves these better. Each goal has a measurable proof, so "done" is a check
    interface when one is needed.
 4. **Easy video and audio capture**, made for content to share on social media.
 5. **Easy for agents to run and manipulate.**
+6. **One lasting history.** Every edit by anyone, kept in one history that survives closing, restarts and machines.
+7. **No saving, and no lost work.** There is no Save step, and nothing is ever lost, not even in a crash.
 
 Status words: **have** (on `next`, with a check), **gap** (planned work), **blocked** (needs a decision).
 
@@ -95,6 +98,50 @@ screen, read the world through queries, see it through screenshots, and drive in
   - One short page for agents (`docs/Agents.md`): how to run, look, change, check and undo.
   - Agent-readable errors: every refused command says why and what would work.
 
+## 6. One lasting history
+
+How: every edit is a command, so the history is just the list of commands: who or what made it (a person, an agent,
+a script, a peer), when, and what it changed. Undo, the change feed, named checkpoints and source control are views of
+that one history, not separate systems.
+
+- **Have:**
+  - Undo and redo for every edit, whoever made it, with groups, named checkpoints, "back to a checkpoint" and
+    reverting one old edit while keeping later ones (refused if a later edit touched the same thing)
+    (`commands`, `groups-and-timeline`).
+  - Undo per person in a shared session.
+  - History of any object, property or file across checkpoints, and restoring one from an earlier checkpoint as an
+    undoable edit (`changes-git`); checkpoints are git commits underneath, made by the engine.
+  - The History panel: the timeline, who did what, checkpoints and the selection's history.
+- **Gap:**
+  - Make the timeline last: today undo reaches back through the current session (and a crash), and checkpoints
+    reach further. The goal is one history with no seam: undo and "show me this object a week ago" work the same
+    after closing the editor, a restart, a pull from a teammate or on another machine.
+  - Checkpoints made automatically (on idle, on close, before risky commands), so no one needs to think about
+    commits; named checkpoints stay for the moments people want to mark.
+  - Rewind the world to a time ("ten minutes ago") while keeping later, unrelated edits.
+  - A check that closes and reopens a project several times and still undoes the first edit.
+
+## 7. No saving, and no lost work
+
+How: like Figma, there is no Save step. Every edit is written as it's made: to the command log at once, and to its
+file soon after. A crash or a killed process loses nothing, because the log replays on the next open. Play mode edits
+are kept when the object's "Save play mode edits" is on.
+
+- **Have:**
+  - No Save button or unsaved marker in the editor.
+  - Every command goes to the log before it applies; a killed session's edits come back from the log and stay
+    undoable (`crash-recovery`, `open-scenes-recover`).
+  - File moves and renames write the scene first, so nothing is lost on the way (21 Dec).
+  - Edits made while the game runs are kept per object; a script moving something is never mistaken for an edit.
+- **Gap:**
+  - A check that kills the editor at random points during a long scripted session (sculpting, moving, renaming,
+    joining a session) and loses nothing, on Windows as well as Linux.
+  - Power loss: the log written safely to disk (flushed) on every platform.
+  - Shared sessions: an editor that drops off and reconnects loses nothing (partly done: catching up after going
+    offline).
+  - The same promise for assets edited outside Kettle (a texture saved in another program is picked up, and its
+    old version is in the history).
+
 ## Order
 
 These follow the current work (taking Bards-specific code out of the engine, then the user's PC test):
@@ -104,3 +151,4 @@ These follow the current work (taking Bards-specific code out of the engine, the
 3. The shell contract, template and agent-built shell (goal 3). Editor lane.
 4. Replay buffer and social presets (goal 4). Render lane, after the encoder decision for MP4.
 5. Two-machine session (goal 2), once the user has the machines.
+6. The lasting history and the kill test (goals 6 and 7). Engine lane, with editor for the History panel.
