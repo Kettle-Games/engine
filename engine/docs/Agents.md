@@ -126,9 +126,12 @@ editing, their scene, and whether they're editing or playing. It follows them li
 
 **How soon they see it.** An edit from an attached tool reaches the person's editor in about 1.5 ms over loopback
 TLS. In the `agent-latency` check, about 52 of 60 edits showed on the person's next 60 Hz frame, and none took
-more than 2 frames. The check fails if the median is over 1 frame, more than one edit takes over 3 frames (or any over 10), or transport takes 8.3 ms or
-more at the 95th percentile. On a loaded machine (a CI runner), those limits grow only by what a bare loopback TLS
-stream measured during the same run takes beyond its idle time. On an idle machine that is nothing.
+more than 2 frames. The check fails if the median is over 1 frame, or if any edit waits more than 2 of the person's
+frames once it has arrived (one may take 4), or if transport takes 8.3 ms or more at the 95th percentile. Frames are
+counted by the clock of the person's own frames, so a stall of their frame thread doesn't count as Kettle's delay. A
+macOS CI runner paused it for 125 ms, and the frames it then ran back to back to catch up took no time. On a loaded
+machine, the limits also grow by what a bare loopback TLS stream measured during the same run takes beyond its idle
+time. On an idle machine that is nothing.
 
 ## The loop: look, change, check, undo
 

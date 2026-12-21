@@ -1198,3 +1198,11 @@ Windows adds its folder to the user's PATH. It's in hosts/Editor (editor's folde
 mcp-protocol-http (fast, the protocol checks through HTTP plus the guards), mcp-http (slow, the real server and the
 launcher).
 
+### agent-latency on macOS (Dec 21)
+
+The diagnostics showed the transport at 0.4–0.8 ms for edits counted 6–8 frames late, with the person's frame thread
+pausing for 125 ms. After that pause it ran frames back to back, and the session's reader thread came back a moment
+later. So lateness is now measured from when the probe had the edit to when the frame that showed it began, in 60 Hz
+frames by the frame thread's own clock: at most 2 (one may take 4). The count from sending, and the longest frame gap,
+are reported, not judged.
+
