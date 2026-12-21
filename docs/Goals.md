@@ -3,7 +3,8 @@
 Written 2026-12-21 from the user's own words; more may come. These are Kettle's flagship features: what makes it
 unique and a clear improvement over other engines. This file is the one source for them (it replaces
 `docs/Vision.md`); the plan page shows a copy. `engine/PLAN.md` is the order of work, `engine/STATUS.md` what works.
-When two designs are otherwise equal, pick the one that serves these better. Each goal has a measurable proof, so
+When two designs are otherwise equal, pick the one that serves these better. Before a feature is called done,
+compare it with how Godot and Unity do it (`engine/docs/research/godot/`), so "better than others" is checked. Each goal has a measurable proof, so
 "done" is a check, not an opinion.
 
 1. **Fast iteration.** Compile and start times get out of the way.
@@ -138,6 +139,10 @@ kept per object ("Save play mode edits"); a script moving something is never mis
   - An editor that drops out of a shared session and reconnects loses nothing (partly done: catch-up after going
     offline).
   - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
+  - Files moved or renamed outside the editor (git, the file manager, an agent) keep their IDs, so no reference
+    breaks (done on a branch, in review).
+  - Components whose script doesn't compile keep their saved fields through the next write: with no Save step, this
+    is the one silent data-loss path (engine lane, after the Bards cleanup).
 
 ## 7. Outside AI tools drive the game live, voice included
 
