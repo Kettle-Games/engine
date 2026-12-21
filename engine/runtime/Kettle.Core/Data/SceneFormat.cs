@@ -211,9 +211,7 @@ public static class SceneFormat
     {
         string text = Write(scene, assetPath);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        string tmp = path + ".tmp";
-        File.WriteAllText(tmp, text);
-        File.Move(tmp, path, overwrite: true);
+        AtomicFile.Write(path, text);   // a crash or power cut mid-save leaves the old file or the new one
     }
 
     public static string Write(SceneData scene, Func<ObjectId, string> assetPath = null)

@@ -120,6 +120,14 @@ public sealed class FileIndex
         // A file moved or renamed outside the editor (git, the file manager, an agent) keeps its ID, so references to
         // it survive: first by content (the local fingerprint cache remembers what each path held), then by name.
         var prints = Prints.Load(root);
+        // indexed files whose size or time changed since the cache saw them: changed outside Kettle, perhaps (FileVersions)
+        Touched.Clear(); before.Clear();
+        foreach (var p in onDisk)
+            if (byPath.ContainsKey(p) && prints.Cached(p) is { } c)
+            {
+                var info = new FileInfo(System.IO.Path.Combine(root, p));
+                if (info.Length != c.Size || info.LastWriteTimeUtc.Ticks != c.Time) { Touched.Add(p); before[p] = (c.Size, c.Hash); }
+            }
         Moved.Clear();
         if (added.Count > 0 && removed.Count > 0)
         {
@@ -133,8 +141,29 @@ public sealed class FileIndex
         foreach (var p in added) Add(p, ObjectId.New());
         foreach (var p in removed) Remove(p);
         prints.Refresh(onDisk);
+        atOpen = prints;
         Dirty |= added.Count > 0 || removed.Count > 0 || Moved.Count > 0;
         return (added, removed);
+    }
+
+    /// <summary>Indexed files <see cref="Load"/> found with another size or time than when last seen (their content
+    /// may have changed outside Kettle), with their size and fingerprint then.</summary>
+    public readonly List<string> Touched = new();
+    readonly Dictionary<string, (long Size, string Print)> before = new(StringComparer.Ordinal);
+    public (long Size, string Print)? Before(string path) => before.TryGetValue(path, out var b) ? b : null;
+    Prints atOpen;
+    /// <summary>The file's size, time and fingerprint when <see cref="Load"/> last read the folder (null: not there then).</summary>
+    public (long Size, long Time, string Print)? AtLoad(string path) => atOpen?.Seen(path) is { } p ? (p.Size, p.Time, p.Hash) : null;
+
+    /// <summary>The fingerprint the file cache keeps (SHA-256 of the first and last 16 KB, its first 16 bytes in hex).</summary>
+    public static string Fingerprint(byte[] bytes)
+    {
+        const int Sample = 16 * 1024;
+        int head = Math.Min(bytes.Length, Sample), tail = bytes.Length > Sample ? Math.Min(bytes.Length - Sample, Sample) : 0;
+        var buf = new byte[head + tail];
+        Array.Copy(bytes, 0, buf, 0, head);
+        if (tail > 0) Array.Copy(bytes, bytes.Length - tail, buf, head, tail);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(buf), 0, 16);
     }
 
     /// <summary>Files <see cref="Load"/> found moved or renamed outside the editor (old path, new path); their IDs were
@@ -221,6 +250,8 @@ public sealed class FileIndex
         }
 
         public Print Cached(string path) => cached.TryGetValue(path, out var c) ? c : null;
+        /// <summary>The print taken by the last <see cref="Refresh"/> (no disk read).</summary>
+        public Print Seen(string path) => fresh.TryGetValue(path, out var f) ? f : null;
 
         /// <summary>The file's print now, reusing the cached one when size and time match. With <paramref name="onlySizes"/>
         /// a file of another size isn't read (it can't match anything).</summary>
@@ -292,9 +323,7 @@ public sealed class FileIndex
             sb.Append('}').Append(++i < byPath.Count ? ",\n" : "\n");
         }
         sb.Append("  }\n}\n");
-        string file = System.IO.Path.Combine(root, FileName);
-        File.WriteAllText(file + ".tmp", sb.ToString());
-        File.Move(file + ".tmp", file, overwrite: true);
+        AtomicFile.Write(System.IO.Path.Combine(root, FileName), sb.ToString());
         Dirty = false;
     }
 }
@@ -315,6 +344,7 @@ public static class Files
         "file-terrain-entry" => TerrainEntryEdit.From(v),
         "file-terrain-layer" => TerrainLayerEdit.From(v),
         "file-label" => new LabelFile(v.Get("path").AsString, v.Get("labels").Items.Select(x => x.AsString).ToList()),
+        "file-bytes" => SetFileBytes.From(v),
         _ => null,
     };
 
@@ -343,7 +373,7 @@ public sealed class CreateFile : Command
         if (File.Exists(abs) || w.Files.Get(Path) != null) throw new CommandError($"{Path} already exists");
         if (w.Files.Get(FileId) != null) throw new CommandError($"file ID {FileId} is already in use");
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(abs)!);
-        File.WriteAllBytes(abs, Bytes);
+        AtomicFile.Write(abs, Bytes);
         w.Files.Add(Path, FileId, Labels);
         deltas.Add(new Delta(DeltaKind.FileCreated, null, FileId, Path: Path));
         return new DeleteFile(Path);

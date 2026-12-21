@@ -121,6 +121,7 @@ public sealed partial class CommandText
                 case "back" when s.Peek() == "to": return BackToBefore(s, who);
                 case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
                 case "restore" when s.Peek() is { } r && (r.StartsWith('#') || r.StartsWith('"')): return Restore(s, who);
+                case "rewind": return Rewind(s, who);
                 case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }
                 case "select": return Select(s, who);
                 case "lock" or "unlock":
@@ -429,6 +430,13 @@ public sealed partial class CommandText
             }
             case "history":
                 return Answer.Yes(string.Join("\n", k.History.Timeline.Select(e => e.ToString())));
+            case "outside":
+            {
+                // project files changed outside Kettle since it last looked: a step each (FileVersions.cs)
+                s.End();
+                int n = k.CheckOutside(all: true);
+                return Answer.Yes(n == 0 ? "no file changed outside Kettle" : $"{n} file{(n == 1 ? "" : "s")} changed outside Kettle: a step each");
+            }
             case "feed":
             {
                 int n = s.AtEnd ? 10 : int.Parse(s.Word(), CultureInfo.InvariantCulture);

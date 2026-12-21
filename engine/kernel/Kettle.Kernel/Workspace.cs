@@ -20,6 +20,8 @@ public sealed class Workspace
     /// <summary>Goes up when a scene opens or closes (shells cache on it).</summary>
     public int OpenVersion { get; private set; }
     public readonly FileIndex Files;
+    /// <summary>Versions of project files kept for undo across changes made outside Kettle (null: in memory).</summary>
+    public FileVersions Versions;
 
     public Workspace(string root)
     {
@@ -78,17 +80,22 @@ public sealed class Workspace
 
     public bool UsesComponentId(string scene, ObjectId id) => Scene(scene).Data.UsesComponentId(id);
 
-    /// <summary>Writes every changed scene and the file index.</summary>
-    public int Save()
+    /// <summary>Writes every changed scene and the file index. <paramref name="before"/> sees each scene's text before
+    /// any is written (the history notes the save first, so a save cut short is known as one).</summary>
+    public int Save(Action<IReadOnlyList<(string path, string text)>> before = null)
     {
-        int n = 0;
+        var texts = new List<(string path, string text)>();
         foreach (var d in Scenes.Values)
+            if (d.Dirty) texts.Add((d.Path, SceneFormat.Write(d.Data, Files.PathOf)));
+        before?.Invoke(texts);
+        foreach (var (path, text) in texts)
         {
-            if (!d.Dirty) continue;
-            SceneFormat.Save(d.Data, Abs(d.Path), Files.PathOf);
-            d.Dirty = false;
-            n++;
+            string abs = Abs(path);
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(abs)!);
+            AtomicFile.Write(abs, text);
+            Scenes[path].Dirty = false;
         }
+        int n = texts.Count;
         if (Files.Dirty) { Files.Save(); n++; }
         return n;
     }

@@ -67,7 +67,7 @@ public static class TimeTravel
     /// <summary>The later entries' reverses, newest first: applied in order, they take the scene back to #seq.</summary>
     static List<Command> Reverses(Kernel k, long seq, string scene)
     {
-        if (k.History.Find(seq) == null) throw new CommandError($"#{seq} isn't in this session's history");
+        if (seq != 0 && k.History.Find(seq) == null) throw new CommandError($"#{seq} isn't in this session's history");   // 0: before it starts
         var list = new List<Command>();
         foreach (var e in Since(k, seq, scene))
         {

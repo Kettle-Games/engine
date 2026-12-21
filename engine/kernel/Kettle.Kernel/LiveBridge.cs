@@ -65,6 +65,8 @@ public sealed partial class LiveBridge
     void Apply(Delta d)
     {
         if (IsTerrain(d)) { TerrainFollow(d); return; }   // a terrain's stroke: the loaded terrain follows (TerrainBrush.cs)
+        // a file's whole content (changed outside Kettle, or that undone): the game loads it again
+        if (d.Kind == DeltaKind.FileMoved && d.Field == "content" && d.Path == d.OldPath) { Runtime.ChangedOnDisk(d.Path); return; }
         // a data asset's field (`file set`): the game's loaded copies take it ("fields.fogEnd" in a converted asset)
         if (d.Kind == DeltaKind.FileMoved && d.Field != null && d.Path == d.OldPath)
         {

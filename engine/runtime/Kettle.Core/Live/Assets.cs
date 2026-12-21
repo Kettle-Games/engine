@@ -58,6 +58,22 @@ public sealed partial class Runtime
 
     public T Asset<T>(string path) where T : class => Asset(path, typeof(T)) as T;
 
+    /// <summary>A project file's content changed on disk (saved in another program, or that change undone): the next
+    /// <see cref="Asset"/> loads it again, and <see cref="FileChanged"/> tells the modules that keep their own copies
+    /// (the renderer's models and textures, the audio's clips) to let theirs go.</summary>
+    public void ChangedOnDisk(string path)
+    {
+        lock (assetsLock)
+        {
+            foreach (var key in assets.Keys.Where(k => k.Item1 == path).ToList()) assets.Remove(key);
+            assetPaths.Remove(path);
+        }
+        FileChanged?.Invoke(path);
+    }
+
+    /// <summary>Raised by <see cref="ChangedOnDisk"/>, with the file's path in the project.</summary>
+    public event Action<string> FileChanged;
+
     /// <summary>Unity's Resources.Load: the asset a Resources folder holds under <paramref name="name"/> (its path
     /// there without the extension), or null.</summary>
     public object Resource(string name, Type type)

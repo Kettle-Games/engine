@@ -103,7 +103,9 @@ static class SessionFileEditChecks
             Expect.That(log.Contains("FF0000") && !log.Contains("file-"), "the server's log has the scene edit and no file edit");
             server.Kernel.Log.Dispose();   // as a kill would: Windows won't let a second kernel open a log another still writes
             recovered = Kernel.Kernel.Open(serverDir);
-            Expect.Equal(1, recovered.Recovered, "a server opened after a kill recovers the one scene edit");
+            // all five unsaved steps come back on its history (the scene edit applied again; the file edits are on disk)
+            Expect.Equal(5, recovered.Recovered, "a server opened after a kill recovers its five unsaved steps");
+            Expect.Equal("\"#FF0000\"", recovered.Run("get World/Oak.Shape.color", Who.Check).Text, "the scene edit among them");
             Expect.That(recovered.Run($"terrain strokes {Terrain}", Who.Check).Text.Contains("3 raise"), "and the raises once each (from disk, not replayed)");
             recovered.Dispose(); recovered = null;
 
