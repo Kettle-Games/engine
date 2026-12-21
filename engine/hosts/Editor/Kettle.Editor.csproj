@@ -29,4 +29,9 @@
     <ProjectReference Include="../../kernel/Kettle.Kernel/Kettle.Kernel.csproj" />
     <ProjectReference Include="../../pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Go Mono (BSD-3-Clause, the Go project's fonts): the editor's values, beside the editor (never in a game's player) -->
+    <None Include="Fonts/GoMono.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fonts/GoMono-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

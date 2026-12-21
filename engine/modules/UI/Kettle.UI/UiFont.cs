@@ -42,15 +42,17 @@ public sealed unsafe class UiFont
     /// <summary>A white block's atlas point for an atlas of <paramref name="size"/> (no font: the overlay's own).</summary>
     public static System.Numerics.Vector2 WhiteFor(int size) => new(1.5f / size, 1.5f / size);
 
-    /// <param name="boldPath">The bold face (titles); null or missing: the regular one.</param>
-    /// <param name="monoPath">A monospaced face (values); null or missing: the bundled Go Mono.</param>
-    public UiFont(string path, float normal = 13, float large = 19, float scale = 1, float small = 0, UiSpriteSet sprites = null, string boldPath = null, string monoPath = null)
+    /// <param name="boldPath">The bold face (titles); null or missing: the regular one, not baked again.</param>
+    /// <param name="mono">A monospaced face's file contents (values); null: the regular one, not baked again. A
+    /// game's player passes neither, so its atlas holds the three regular sizes only.</param>
+    public UiFont(string path, float normal = 13, float large = 19, float scale = 1, float small = 0, UiSpriteSet sprites = null, string boldPath = null, byte[] mono = null)
     {
         if (small <= 0) small = MathF.Round(normal * 0.77f);
         Path = path;
         Scale = scale = Math.Clamp(scale, 0.5f, 4);
         byte[] regular = File.ReadAllBytes(path);
-        byte[] bold = ReadOr(boldPath, regular), mono = ReadOr(monoPath, BundledMono() ?? regular);
+        byte[] bold = ReadOr(boldPath, null);
+        // a face without its own file is the regular one at that size (no second bake)
         var data = new[] { regular, regular, regular, bold, bold, mono };
         var baked = BakeSprites(sprites, scale);
         // the smallest square atlas the three sizes fit in
@@ -62,19 +64,6 @@ public sealed unsafe class UiFont
             { AtlasSize = size; Atlas = atlas; break; }
         }
         White = WhiteFor(AtlasSize);
-    }
-
-    static byte[] bundledMono;
-
-    /// <summary>Go Mono, carried in this assembly (BSD-3-Clause): the same mono on every machine, phones and CI too.</summary>
-    public static byte[] BundledMono()
-    {
-        if (bundledMono != null) return bundledMono;
-        using var s = typeof(UiFont).Assembly.GetManifestResourceStream("Kettle.UI.GoMono.ttf");
-        if (s == null) return null;
-        var bytes = new byte[s.Length];
-        s.ReadExactly(bytes);
-        return bundledMono = bytes;
     }
 
     static byte[] ReadOr(string path, byte[] fallback)
@@ -89,7 +78,10 @@ public sealed unsafe class UiFont
         for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) atlas[y * size + x] = 255;
         top = 4;
         for (int f = 0; f < pixels.Length; f++)
-            if (!BakeFace(data[f], atlas, size, f, pixels[f], ref top)) return false;
+            if (data[f] == null) continue;
+            else if (!BakeFace(data[f], atlas, size, f, pixels[f], ref top)) return false;
+        // the faces not baked: bold as normal and large, mono as small
+        faces[3] ??= faces[0]; faces[4] ??= faces[1]; faces[5] ??= faces[2];
         return true;
     }
 
@@ -299,12 +291,15 @@ public sealed unsafe class UiFont
 
     /// <summary>The first font found among <paramref name="preferred"/> (file paths), then the system's usual UI
     /// fonts, baked at these sizes (points) and scale; or null.</summary>
-    public static UiFont LoadSystem(float normal = 13, float large = 19, float scale = 1, IEnumerable<string> preferred = null, float small = 0, UiSpriteSet sprites = null)
+    /// <param name="editorFaces">Also bake the bold beside the font found, and <paramref name="mono"/> (the editor's
+    /// titles and values); a game's player leaves them out.</param>
+    public static UiFont LoadSystem(float normal = 13, float large = 19, float scale = 1, IEnumerable<string> preferred = null, float small = 0, UiSpriteSet sprites = null,
+                                    bool editorFaces = false, byte[] mono = null)
     {
         foreach (var p in (preferred ?? Array.Empty<string>()).Concat(SystemCandidates()))
         {
             if (string.IsNullOrEmpty(p) || !File.Exists(p)) continue;
-            try { return new UiFont(p, normal, large, scale, small, sprites, BoldOf(p)); }
+            try { return new UiFont(p, normal, large, scale, small, sprites, editorFaces ? BoldOf(p) : null, editorFaces ? mono : null); }
             catch (InvalidDataException e) { Log.Warn(e.Message); }
         }
         Log.Warn("no UI font found; text won't be drawn");
