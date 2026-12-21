@@ -6,5 +6,5 @@
   "assembly": "Kettle.Shell",
   "depends": ["Core", "Kernel", "Render", "UI"],
   "checks": ["level-shell", "scene-camera", "editor-themes", "editor-focus", "editor-shell", "editor-presence", "editor-gizmos", "editor-inspector", "editor-big-scene", "editor-thumbnails", "editor-frost-blur", "editor-picking", "editor-huge-scene", "editor-icons"],
-  "budget": {"assemblyKB": 192}
+  "budget": {"assemblyKB": 200}
 }

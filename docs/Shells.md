@@ -19,11 +19,12 @@ frame it gets the input (`ShellInput`), a canvas to draw on (`UiCanvas`) and the
 | 1 | **Commands** — every change | `Commands.Send("set World/Oak.Transform.localPosition [4, 0, 2]")` (a `CommandSender`). The command language is the one agents and scripts use: `create`, `set`, `delete`, `select`, `undo`, `checkpoint`, `play`, `stop`, `now …` ([Agents.md](../engine/docs/Agents.md)). A refusal comes back as `LastAnswer` and the `Refused` event. There is no Save step: a change is kept as it's made (goal 6), and `checkpoint "name"` marks a point to come back to; don't give a shell a Save button. |
 | 2 | **Queries** — reading the project | `k.Scene` (the open scene's objects as saved: `SceneData`, `ObjectData`, `ComponentData`, read-only), `k.Workspace` (files, open scenes), `k.Project` (the project's settings), `k.History` (the timeline, checkpoints), `k.Changes` (source control), `k.Live` (running, paused, the game's frame, run time, Save play mode edits), and any query line through `k.Run` (`get`, `find`, `uses` …). |
 | 3 | **Selection** | `k.Selection` to read; `select …` / `select none` to change it (a command, so others see it). |
-| 4 | **The feed** | `k.Feed.Changed` (and `Folded`): every change, whoever made it (the mouse, a script, an agent, a file on disk, a peer). `Toasts.Describe(k, entry)` says it in a line. |
+| 4 | **The feed** | `k.Feed.Changed` (and `Folded`): every change, whoever made it (the mouse, a script, an agent, a file on disk, a peer). `Toasts.Describe(k, entry)` says it in a line. In a shared session `k.Session.MadeBy(entry)` names the person (`"Mira"`; yours carry your own name); ask it after the change has applied (on your next frame), not inside `Changed`. |
 | 5 | **The session** | `k.Session`: the people, where they look, who's editing what, invites, play controls. |
 | 6 | **The viewport** | `renderer.SetView`, `SetCamera`, `UseSceneCamera`, `Width`, `Height`; the shells' camera (`SceneCamera`: look, fly, pan, orbit, frame, top-down), `GroundGrid`, `Picking`, `Placement`, `Gizmo`. |
 | 7 | **UI widgets** | `Kettle.UI` (the canvas, `Rect`, text) and the shells' toolkit in `shells/Common` (`Widgets`, `Theme`, `Icons`, `Toasts`, `FocusChrome`, `ChangesPanel`, `HistoryPanel`). |
-| 8 | **Values** | `Kettle.Core`'s plain values: `Color`, `ObjectId`, `Value`, `Euler`, `Bounds`, type information (`ComponentTypes`), `SceneFormat` (scene text, for copy and paste), `Log`. |
+| 8 | **Pictures** — the host's lines | `Commands.Send("shot build/captures/x.png")`, `"capture start build/captures/x.y4m"`, `"capture stop"`. These aren't kernel commands: the host runs them (`CommandSender.Host`; the editor sets it on every shell it makes). A shot is taken after the shell's frame, so it shows the shell too; a clip records the game as F9 does. Paths are under the project. With no host (a check, a host with no screen) they go to the kernel, which refuses them. Until the kernel has capture commands of its own, this is how a shell records. |
+| 9 | **Values** | `Kettle.Core`'s plain values: `Color`, `ObjectId`, `Value`, `Euler`, `Bounds`, type information (`ComponentTypes`), `SceneFormat` (scene text, for copy and paste), `Log`. |
 
 What it keeps of its own is only how it looks: the camera, the tool, what's open, scroll positions.
 
@@ -61,18 +62,38 @@ in short:
 Shells also run in the shared checks beside each other: `scene-camera` (the camera's controls), `editor-big-scene`
 (a frame's time and bytes in a big scene), and `shell-template` for the Template itself.
 
+## Its form: the screen and the hands
+
+A shell says what it's made for with `IShell.Form` (a `ShellForm`): a size in points and an input style. The default
+is `ShellForm.Desktop` (1280 × 720, mouse and keyboard); `ShellForm.Phone` is 390 × 844 by touch; any other size is
+`new ShellForm(w, h, style)`. It still works at any size; the shared checks lay it out at this one and try the
+gestures of its style:
+
+- **Desktop** (`scene-camera` checks them all): right-drag looks, right + W A S D (Q E) flies with Shift faster and
+  the wheel setting the speed, middle-drag pans, Alt + left-drag orbits, Alt + right-drag zooms, the wheel dollies,
+  **F** frames the selection, and a switch with the id `"view mode"` goes top-down and back. A left click picks.
+- **Touch**: one finger orbits (or pans top-down), two fingers pinch to zoom and move together to pan (top-down, the
+  ground under them stays under them), a tap picks, and the `"view mode"` switch is there too. Give `SceneCamera`
+  `Style = ShellInputStyle.Touch` and it does the fingers; the mouse's gestures keep working beside them.
+
+`ShellInput.Fingers` and `Finger2` carry a second finger (the first is the pointer). Scripts pinch with
+`pinch A B [by DX DY]` (two fingers A points apart spread to B). In the window, fingers arrive once the platform reports
+them; until then a touch screen gives one pointer.
+
 ## Starting a new shell
 
-1. Copy `engine/shells/Template` to `engine/shells/<Name>`, and rename the project, its `module.json`, the namespace
-   (`Kettle.Shells.<Name>`), the class and `Name` (the word `shell <name>` takes).
-2. Add the project to `engine/Kettle.slnx`, `engine/hosts/Editor/Kettle.Editor.csproj` (and its `module.json`) and
-   `engine/checks/Kettle.Checks/Kettle.Checks.csproj`, beside `Kettle.Shell.Template`.
-3. Add it to `ShellHost` (`engine/hosts/Editor/ShellHost.cs`): its name in `Names`, a line in `Switch`.
-4. Run it: `kettle --project <game> --shell <name>`, or in a headless script (`shell <name>`, `frames 5`,
+1. Copy `engine/shells/Template` to `engine/shells/<Name>`, and rename the folder `Kettle.Shell.<Name>`, the project
+   and its `module.json`, the namespace (`Kettle.Shells.<Name>`) and the class (`<Name>Shell`).
+2. That's all the registering there is: the editor and the checks reference every `shells/*/Kettle.Shell.*` project
+   by a wildcard, and `ShellCatalog` finds each public `IShell` made from the kernel alone, named by its class
+   without "Shell" in lower case (`DirectorShell` is `director`). `shell <name>` and `--shell <name>` take it, and the
+   checks every shell must pass (`scene-camera`, `editor-big-scene`, `shell-contract`) include it, at the size and
+   with the gestures its `Form` says. (Adding it to
+   `engine/Kettle.slnx` is only for an IDE's project list.)
+3. Run it: `kettle --project <game> --shell <name>`, or in a headless script (`shell <name>`, `frames 5`,
    `shot x.png`), and look at the picture.
-5. Run the checks: `shell-contract` must pass with no line for it in `past-the-kernel.txt`; add it to the shells in
-   `scene-camera` and `editor-big-scene` (the camera and a frame's cost), and give it a check of its own like
-   `shell-template`.
+4. Run the checks: `shell-contract` must pass with no line for it in `past-the-kernel.txt`, and give it a check of
+   its own like `shell-template`.
 
 The Template (`engine/shells/Template/Kettle.Shell.Template/TemplateShell.cs`, about 150 lines) shows each part once:
 the camera and the ground grid; a pill of command buttons (Play or Stop, Undo, Redo, Checkpoint); a click that selects and

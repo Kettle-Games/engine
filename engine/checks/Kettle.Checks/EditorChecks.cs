@@ -29,13 +29,17 @@ static partial class EditorChecks
 
     internal static readonly ShellInput Idle = new() { Pointer = new(-1, -1) };
 
-    internal static UiCanvas CanvasAt(float scale, out UiFont font)
+    internal static UiCanvas CanvasAt(float scale, out UiFont font, ShellForm? form = null)
     {
+        var f = form ?? ShellForm.Desktop;
         font = Theme.BakeFont(scale);
         var c = new UiCanvas(font, scale) { RecordOverflows = true };
-        c.Begin((int)MathF.Round(1280 * scale), (int)MathF.Round(720 * scale));
+        c.Begin((int)MathF.Round(f.Width * scale), (int)MathF.Round(f.Height * scale));
         return c;
     }
+
+    /// <summary>A canvas the size the shell is made for (<see cref="IShell.Form"/>), at 1×.</summary>
+    internal static UiCanvas CanvasFor(IShell shell) => CanvasAt(1, out _, shell.Form);
 
     [Check("ui-scale", Order = 52)]
     static void UiScale()
@@ -171,6 +175,21 @@ static partial class EditorChecks
             Frame(new ShellInput { Pointer = to, Released = l, Down = hold });
             Frame(new ShellInput { Pointer = to });
         }
+        /// <summary>Two fingers on the view's middle, <paramref name="spread"/> apart side by side, moving to
+        /// <paramref name="spreadTo"/> apart with their middle carried by <paramref name="move"/>, in 10 steps.</summary>
+        public void TwoFingers(float spread, float spreadTo, Vector2 move)
+        {
+            var mid = Mid;
+            ShellInput At(Vector2 m, float sp, bool pressed = false) =>
+                new() { Pointer = m - new Vector2(sp / 2, 0), Finger2 = m + new Vector2(sp / 2, 0), Fingers = 2, Held = true, Pressed = pressed };
+            Frame(new ShellInput { Pointer = mid - new Vector2(spread / 2, 0), Fingers = 1, Held = true, Pressed = true });
+            Frame(At(mid, spread));
+            for (int i = 1; i <= 10; i++) Frame(At(mid + move * (i / 10f), spread + (spreadTo - spread) * i / 10f));
+            var end = mid + move;
+            Frame(new ShellInput { Pointer = end - new Vector2(spreadTo / 2, 0), Fingers = 1, Held = true });
+            Frame(new ShellInput { Pointer = end - new Vector2(spreadTo / 2, 0), Released = true });
+            Frame(new ShellInput { Pointer = end });
+        }
         public void Hold(ViewKeys keys, int frames, bool right = true)
         {
             for (int i = 0; i < frames; i++) Frame(new ShellInput { Pointer = Mid, RightHeld = right, Down = keys, Dt = 1 / 60f });
@@ -189,13 +208,14 @@ static partial class EditorChecks
     {
         using var rig = new Rig("scene-camera");
         var k = rig.K;
-        var c = CanvasAt(1, out _);
-        foreach (var shell in new IShell[] { new StudioShell(k), new LevelShell(k), new Kettle.Shells.Template.TemplateShell(k), new Kettle.Shells.Director.DirectorShell(k) })
+        var touched = new List<string>();
+        foreach (var shell in ShellCatalog.Each(k))   // every shell there is, at the size it's made for, with its own gestures
         {
             string n = shell.Name;
-            var d = new Driver(shell, c);
+            var d = new Driver(shell, CanvasFor(shell));
             var cam = shell.Camera;
             int sent = shell.Commands.Sent.Count;
+            if (shell.Form.Input == ShellInputStyle.Touch) { TouchCamera(k, shell, d); touched.Add(n); continue; }
 
             // right-drag: look. The camera turns where it stands (a quarter degree a point)
             var eye = cam.Eye; float yaw = cam.Yaw, pitch = cam.Pitch;
@@ -281,7 +301,57 @@ static partial class EditorChecks
             k.Run("select none", Who.Check);
             shell.Dispose();
         }
-        Note.Add("look, fly (W/Shift/Q, wheel speed), pan, Alt orbit, Alt zoom, dolly, F frame and top-down, in both shells");
+        Note.Add("desktop shells: look, fly (W/Shift/Q, wheel speed), pan, Alt orbit, Alt zoom, dolly, F frame and top-down; "
+                 + $"touch shells ({string.Join(", ", touched)}): one-finger orbit, pinch, two-finger pan, top-down pinch, tap");
+    }
+
+    /// <summary>A touch shell's camera: one finger orbits, two pinch (zoom) and pan; top-down, a pinch keeps the
+    /// ground under the fingers; a tap picks. None of it sends a command, but the tap's select.</summary>
+    static void TouchCamera(Kernel.Kernel k, IShell shell, Driver d)
+    {
+        string n = shell.Name;
+        var cam = shell.Camera;
+        int sent = shell.Commands.Sent.Count;
+
+        // one finger: orbit the pivot (no Alt)
+        var pivot = cam.Pivot; float yaw = cam.Yaw, pitch = cam.Pitch, dist = cam.Distance;
+        d.Drag(-80, -20, 'l');
+        Expect.That(Near(cam.Pivot, pivot) && Near(cam.Distance, dist), $"{n}: a one-finger drag keeps the pivot and distance");
+        Expect.That(Near(cam.Yaw, yaw + 20) && Near(cam.Pitch, pitch - 5), $"{n}: one finger -80, -20 points orbits 20° left and 5° up ({yaw} → {cam.Yaw}, {pitch} → {cam.Pitch})");
+
+        // two fingers spread to twice as far apart: twice as close; the pivot stays (they didn't move)
+        yaw = cam.Yaw;
+        d.TwoFingers(80, 160, Vector2.Zero);
+        Expect.That(Near(cam.Distance, dist / 2, 1e-2f) && Near(cam.Pivot, pivot, 1e-2f), $"{n}: a pinch out to twice the spread comes twice as close ({dist} → {cam.Distance})");
+        Expect.That(Near(cam.Yaw, yaw), $"{n}: a pinch doesn't orbit (the first finger alone stays still)");
+        dist = cam.Distance;
+
+        // two fingers moved together: the world under them follows
+        var from = d.Mid;
+        d.TwoFingers(100, 100, new Vector2(60, -40));
+        Expect.That(cam.ScreenOf(pivot) is { } moved && Vector2.Distance(moved, from + new Vector2(60, -40)) < 0.5f && Near(cam.Distance, dist, 1e-2f),
+            $"{n}: two fingers moved 60, -40 carry the world with them (pivot now at {cam.ScreenOf(pivot)})");
+
+        // top-down: a pinch zooms, keeping the ground under the fingers' middle under it
+        d.Click(shell.Find("view mode")!.Value.Center);
+        Expect.That(cam.TopDown, $"{n}: the view's switch goes top-down");
+        float zoom = cam.Zoom2D;
+        var under = cam.Ground(d.Mid).Value;
+        d.TwoFingers(60, 120, new Vector2(30, 20));
+        Expect.That(Near(cam.Zoom2D, zoom * 2, 1e-2f), $"{n}: top-down, a pinch out doubles the zoom ({zoom} → {cam.Zoom2D})");
+        Expect.That(cam.ScreenOf(under) is { } still && Vector2.Distance(still, d.Mid + new Vector2(30, 20)) < 0.5f, $"{n}: the ground under the fingers stays under them");
+        d.Click(shell.Find("view mode")!.Value.Center);
+        Expect.That(!cam.TopDown, $"{n}: and back to perspective");
+        Expect.Equal(sent, shell.Commands.Sent.Count, $"{n}: the camera sent no commands");
+
+        // a tap picks the oak
+        var oak = Placement.World(k.Scene, k.Scene.FindPath("World/Oak").Id).Translation;
+        cam.Pivot = oak; cam.Distance = 12;
+        d.Frame(Idle);
+        d.Click(cam.ScreenOf(oak).Value);
+        Expect.That(k.Selection.Selected.Count == 1 && k.Scene.PathOf(k.Selection.Selected[0]).StartsWith("World/Oak"), $"{n}: a tap picks the oak");
+        k.Run("select none", Who.Check);
+        shell.Dispose();
     }
 
     // ---- themes ----
@@ -790,12 +860,14 @@ static partial class EditorChecks
 
     /// <summary>Each shell in both panel modes, idle and with <paramref name="prop"/> selected: the shell's own frame
     /// (layout, picking under the pointer, drawing into the canvas) under <paramref name="budgetMs"/> and 4 KB.</summary>
-    internal static List<string> ShellBudget(Kernel.Kernel k, UiCanvas c, ObjectId prop, double budgetMs)
+    internal static List<string> ShellBudget(Kernel.Kernel k, UiCanvas desktop, ObjectId prop, double budgetMs)
     {
         var report = new List<string>();
-        foreach (var shell in new IShell[] { new LevelShell(k), new StudioShell(k), new Kettle.Shells.Template.TemplateShell(k), new Kettle.Shells.Director.DirectorShell(k) })
+        foreach (var shell in ShellCatalog.Each(k).ToArray())   // every shell there is, all made before any runs: Studio starts looking at
+                                                                // what's selected when it's made (a busier view)
         foreach (var mode in new[] { PanelMode.All, PanelMode.Focus })
         {
+            var c = shell.Form == ShellForm.Desktop ? desktop : CanvasFor(shell);   // the size it's made for
             shell.Panels = mode;
             var input = new ShellInput { Pointer = shell.ViewRect.Center + new Vector2(30, 20), Dt = 1 / 60f };
             foreach (bool selected in new[] { false, true })

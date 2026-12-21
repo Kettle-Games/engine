@@ -14,8 +14,8 @@ using Rect = Kettle.UI.Rect;
 /// spots are kept to jump between (Keep, then a spot, keeps the view there). Below: Play or Stop, a clip to start and
 /// stop and a screenshot, and the latest changes with who made them. There is no Save: Kettle has no Save step.
 /// <para>Every change goes to the kernel as a command line (play, stop, select). Capture isn't a kernel command: its
-/// lines (<c>capture start FILE</c>, <c>capture stop</c>, <c>shot FILE</c>) go to <see cref="HostLine"/> when the
-/// host offers it, and otherwise to the kernel like any other line (which today refuses them, and the shell says so).
+/// lines (<c>capture start FILE</c>, <c>capture stop</c>, <c>shot FILE</c>) go to the host when it offers them
+/// (<see cref="CommandSender.Host"/>: the editor does), and otherwise to the kernel, which refuses them, and the shell says so.
 /// What it keeps of its own is only how it looks: the camera, its spots, and whether a clip is running.</para>
 /// It allocates nothing per frame: text is made when something changes (the feed, a clip), not while drawing.</summary>
 public sealed class DirectorShell : IShell
@@ -26,14 +26,12 @@ public sealed class DirectorShell : IShell
     readonly Widgets ui = new();
     readonly Action<Entry> listen;
     public CommandSender Commands { get; }
-    public SceneCamera Camera { get; } = new() { Yaw = 30, Pitch = 35, Distance = 18 };
+    public SceneCamera Camera { get; } = new() { Yaw = 30, Pitch = 35, Distance = 18, Style = ShellInputStyle.Touch };
+    /// <summary>A phone held upright, by touch.</summary>
+    public ShellForm Form => ShellForm.Phone;
     public PanelMode Panels { get; set; }
     public Rect ViewRect => view;
     Rect view;
-
-    /// <summary>Where capture lines go when the host runs them itself (a script's or the window's capture); its
-    /// answer is shown like a refusal or a note. Null: they go to the kernel as command lines.</summary>
-    public Func<string, Answer> HostLine;
 
     // the camera's spots: how it looks from each, kept by the shell (view state, never a command)
     public struct Spot { public Vector3 Pivot; public float Yaw, Pitch, Distance, Zoom2D; public bool TopDown; }
@@ -54,7 +52,10 @@ public sealed class DirectorShell : IShell
     const int Kept = 6;
     readonly string[] recent = new string[Kept];   // newest first
     readonly Who[] recentWho = new Who[Kept];
+    readonly Entry[] recentEntry = new Entry[Kept];
+    readonly string[] recentText = new string[Kept];
     int recentCount;
+    bool unnamed;   // a change came in: its line gets who made it on the next frame (a shared session names them then)
 
     // a finger that moved this far isn't a tap
     const float TapSlop = 6;
@@ -65,7 +66,7 @@ public sealed class DirectorShell : IShell
     {
         k = kernel;
         Commands = new CommandSender(kernel);
-        listen = e => { if (Toasts.Describe(k, e) is { } text) Remember(e.Who, text); };
+        listen = e => { if (Toasts.Describe(k, e) is { } text) Remember(e, text); };
         k.Feed.Changed += listen;
         // three spots to start from: as it opens, from above, and low and close
         spots[0] = Here();
@@ -94,15 +95,43 @@ public sealed class DirectorShell : IShell
         _ => "Kettle",
     };
 
-    void Remember(Who who, string text)
+    void Remember(Entry e, string text)
     {
         lock (recent)
         {
             Array.Copy(recent, 0, recent, 1, Kept - 1);
             Array.Copy(recentWho, 0, recentWho, 1, Kept - 1);
-            recent[0] = Lines.Short(WhoWord(who) + " · " + text, 52);
-            recentWho[0] = who;
+            Array.Copy(recentEntry, 0, recentEntry, 1, Kept - 1);
+            Array.Copy(recentText, 0, recentText, 1, Kept - 1);
+            recent[0] = Lines.Short(WhoWord(e.Who) + " · " + text, 52);
+            recentWho[0] = e.Who; recentEntry[0] = e; recentText[0] = text;
             recentCount = Math.Min(Kept, recentCount + 1);
+            unnamed = true;
+        }
+    }
+
+    /// <summary>Who made a change, by name when the shared session says (<see cref="SessionClient.MadeBy"/>: "Mira";
+    /// your own are "You"), else in a word. Asked a frame after the change: the session names it once applied.</summary>
+    string WhoOf(Entry e)
+    {
+        var s = k.Session;
+        if (s?.MadeBy(e) is { } name) return name == s.Name ? "You" : name;
+        return WhoWord(e.Who);
+    }
+
+    /// <summary>The newest lines get their people's names (on the frame after they came, only then).</summary>
+    void NameLines()
+    {
+        lock (recent)
+        {
+            if (!unnamed) return;
+            unnamed = false;
+            for (int i = 0; i < recentCount; i++)
+                if (recentEntry[i] is { } e && (e.Who == Who.Peer || e.Who == Who.Agent) && WhoOf(e) is { } who && who != WhoWord(e.Who))
+                {
+                    recent[i] = Lines.Short(who + " · " + recentText[i], 52);
+                    recentEntry[i] = null;   // named: not asked again
+                }
         }
     }
 
@@ -133,18 +162,17 @@ public sealed class DirectorShell : IShell
         float x = (c.Width - w) / 2;
         var top = new Rect(x, m, w, row + 2 * Theme.Pad);
         int feedRows;
+        NameLines();
         lock (recent) feedRows = Math.Max(1, recentCount);
         float sheetH = 2 * Theme.Pad + 3 * row + 2 * Theme.Gap + Theme.Row * (1.1f + feedRows);
         var sheet = new Rect(x, c.Height - m - sheetH, w, sheetH);
         bool overPanel = top.Contains(input.Pointer) || sheet.Contains(input.Pointer);
 
-        // the camera: one finger (the left button) orbits, as Alt + drag does elsewhere; right look, middle pan
+        // the camera (a touch camera): one finger orbits, two pinch and pan; a mouse's right look and middle pan work too
         if (input.Pressed) { downAt = input.Pointer; dragged = false; }
-        if (input.Held && Vector2.Distance(input.Pointer, downAt) > TapSlop) dragged = true;
-        var cam = input;
-        if (input.Held && !input.RightHeld && !input.MiddleHeld && !overPanel) cam.Down |= ViewKeys.Alt;
+        if (input.Held && (Vector2.Distance(input.Pointer, downAt) > TapSlop || input.Fingers >= 2)) dragged = true;
         if (!ui.Typing && input.Tapped(ViewKeys.F) && k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected);
-        bool cameraBusy = Camera.Update(cam, view, c.Width, c.Height, overPanel, ui.Typing);
+        bool cameraBusy = Camera.Update(input, view, c.Width, c.Height, overPanel, ui.Typing);
         renderer?.SetView(Camera.View, Camera.Projection, Camera.Eye);
         GroundGrid.Draw(c, Camera, view, 1);
 
@@ -217,16 +245,8 @@ public sealed class DirectorShell : IShell
 
     bool Run(string line)
     {
-        bool ok;
-        string text;
-        if (HostLine != null)
-        {
-            var a = HostLine(line);
-            ok = a.Ok; text = a.Text;
-            if (ok) Commands.Sent.Add(line);
-            else Commands.LastRefusal(a.Text);
-        }
-        else { ok = Commands.Send(line); text = Commands.LastAnswer; }
+        bool ok = Commands.Send(line);
+        string text = Commands.LastAnswer;
         captureText = Lines.Short(ok ? (string.IsNullOrEmpty(text) ? line : text) : "Not offered here: " + text, 56);
         return ok;
     }

@@ -61,8 +61,8 @@ public sealed partial class StudioShell
 
     sealed class KindLook
     {
-        public Mesh Mesh;
-        public Material[] Materials;
+        /// <summary>Its mesh and materials, as the renderer draws them in the editor's view (<see cref="SceneRenderer.LookOf"/>).</summary>
+        public ViewLook Look;
         public Vector3 Center, Extent;
         /// <summary>The mesh's outermost points, along 26 directions (a box's faces, edges and corners): its screen
         /// box hugs the shape, where a box's corners near the camera project far wider. Null: use the box.</summary>
@@ -122,15 +122,12 @@ public sealed partial class StudioShell
                 {
                     var look = result[i] = new KindLook();
                     if (list[i] is not { } kindObj) continue;
-                    foreach (var f in kindObj.GetType().GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+                    look.Look = SceneRenderer.LookOf(kindObj);
+                    if (!look.Look.IsEmpty && look.Look.Bounds.size != Vector3.Zero)
                     {
-                        if (f.FieldType == typeof(Mesh[]) && look.Mesh == null && f.GetValue(kindObj) is Mesh[] ms) foreach (var m in ms) if (m != null) { look.Mesh = m; break; }
-                        if (f.FieldType == typeof(Material[]) && f.GetValue(kindObj) is Material[] mats) look.Materials = mats;
-                    }
-                    if (look.Mesh != null && look.Mesh.bounds.size != Vector3.Zero)
-                    {
-                        look.Center = look.Mesh.bounds.center; look.Extent = Vector3.Max(look.Mesh.bounds.extents, new Vector3(0.25f)); look.HasBounds = true;
-                        look.Hull = HullOf(look.Mesh.vertices);
+                        var mb = look.Look.Bounds;
+                        look.Center = mb.center; look.Extent = Vector3.Max(mb.extents, new Vector3(0.25f)); look.HasBounds = true;
+                        look.Hull = HullOf(look.Look.Vertices());
                     }
                 }
             }
@@ -312,17 +309,9 @@ public sealed partial class StudioShell
     void ItemGhost(in ShellInput input, SceneRenderer renderer)
     {
         if (item == null || dragAxis < 0 || !ItemOf(dragging) || k.Live == null) return;   // the game draws it (its runtime is current)
-        if (LooksOf(item.Obj, item.Comp) is not { } ls || item.KindIndex >= ls.Length || ls[item.KindIndex] is not { Mesh: { } mesh } look) return;
+        if (renderer == null || LooksOf(item.Obj, item.Comp) is not { } ls || item.KindIndex >= ls.Length || ls[item.KindIndex] is not { Look.IsEmpty: false } look) return;
         var (p, q, sc) = Dragged(input);
-        var m = ItemMatrix(p, q, sc);
-        int subs = Math.Max(1, mesh.subMeshCount);
-        for (int i = 0; i < subs; i++)
-        {
-            var mat = look.Materials is { Length: > 0 } mats ? mats[Math.Min(i, mats.Length - 1)] : null;
-            if (mat == null) continue;
-            var rp = new RenderParams(mat) { camera = renderer?.SceneViewCamera };
-            Graphics.RenderMesh(rp, mesh, i, m);
-        }
+        renderer.DrawInView(look.Look, ItemMatrix(p, q, sc));
     }
 
     /// <summary>The end of a handle drag on the picked item: one <c>set …instances[N].member</c>.</summary>

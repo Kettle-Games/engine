@@ -32,10 +32,27 @@ static class FoundationChecks
             if (f.Contains("/bin/") || f.Contains("/obj/") || f.Contains("/games/")) continue;
             string text = File.ReadAllText(f);
             var layer = Regex.Match(text, "<KettleLayer>(.*?)</KettleLayer>").Groups[1].Value;
-            var refs = Regex.Matches(text, "<ProjectReference Include=\"(.*?)\"").Select(m => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(f)!, m.Groups[1].Value))).ToList();
+            var refs = Regex.Matches(text, "<ProjectReference Include=\"(.*?)\"").SelectMany(m => Expand(Path.GetDirectoryName(f)!, m.Groups[1].Value)).ToList();
             list.Add(new Proj(Path.GetFullPath(f), Path.GetFileNameWithoutExtension(f), layer, refs));
         }
         return list;
+    }
+
+    /// <summary>A project reference's files: a path, or one with wildcards (every shell: shells/*/Kettle.Shell.*/…).</summary>
+    static IEnumerable<string> Expand(string dir, string include)
+    {
+        if (!include.Contains('*')) return new[] { Path.GetFullPath(Path.Combine(dir, include)) };
+        IEnumerable<string> at = new[] { dir };
+        var parts = include.Replace('\\', '/').Split('/');
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string part = parts[i];
+            bool last = i == parts.Length - 1;
+            at = part.Contains('*')
+                ? at.SelectMany(d => Directory.Exists(d) ? (last ? Directory.GetFiles(d, part) : Directory.GetDirectories(d, part)) : Array.Empty<string>())
+                : at.Select(d => Path.Combine(d, part));
+        }
+        return at.Select(Path.GetFullPath).Where(File.Exists).Order(StringComparer.Ordinal);
     }
 
     [Check("layers", Order = -10)]
@@ -61,7 +78,10 @@ static class FoundationChecks
             var m = doc.RootElement;
             Expect.Equal("module", m.GetProperty("kettle").GetString(), $"{manifest}: kettle");
             Expect.Equal(p.Layer, m.GetProperty("layer").GetString(), $"{manifest}: layer");
-            var declared = m.GetProperty("depends").EnumerateArray().Select(x => x.GetString()).OrderBy(x => x).ToList();
+            // "shells" stands for every shell (the hosts reference them by a wildcard; nothing lists them)
+            var declared = m.GetProperty("depends").EnumerateArray().Select(x => x.GetString())
+                .SelectMany(x => x == "shells" ? projects.Where(q => q.Layer == "shell" && ModuleName(q) != "Shell").Select(ModuleName) : new[] { x })
+                .OrderBy(x => x).ToList();
             var actual = p.Refs.Select(r => ModuleName(byPath[r])).OrderBy(x => x).ToList();
             Expect.Equal(string.Join(",", actual), string.Join(",", declared), $"{p.Name}: module.json depends vs project references");
             Expect.That(m.TryGetProperty("budget", out _), $"{p.Name}: module.json has no budget");

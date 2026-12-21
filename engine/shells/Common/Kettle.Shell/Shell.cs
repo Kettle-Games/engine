@@ -47,10 +47,30 @@ public struct ShellInput
     /// <summary>Characters typed this frame (null when none).</summary>
     public string Typed;
     public ShellKeys Keys;
+    /// <summary>Fingers on the screen now (0 with a mouse). The first finger is <see cref="Pointer"/> (with Pressed, Held
+    /// and Released as the left button); with two or more, <see cref="Finger2"/> is the second. Two fingers pinch
+    /// (the spread between them zooms) and pan (their middle carries the world).</summary>
+    public int Fingers;
+    public Vector2 Finger2;
 
     public readonly bool Key(ShellKeys k) => (Keys & k) == k;
     public readonly bool Is(ViewKeys k) => (Down & k) == k;
     public readonly bool Tapped(ViewKeys k) => (Hit & k) == k;
+}
+
+/// <summary>How a shell is driven. <see cref="Desktop"/>: a mouse and keyboard, with the scene view's desktop gestures
+/// (right-drag looks, right + WASD flies, middle-drag pans, Alt + left orbits, Alt + right zooms, the wheel dollies,
+/// F frames). <see cref="Touch"/>: fingers (one drags to orbit, two pinch to zoom and pan together, a tap picks).</summary>
+public enum ShellInputStyle { Desktop, Touch }
+
+/// <summary>The screen a shell is laid out for (points) and how it's driven: checks that run every shell lay out at
+/// this size and try its own gestures. Any shell still works at any size; this is the one it's made for.</summary>
+public readonly record struct ShellForm(int Width, int Height, ShellInputStyle Input)
+{
+    /// <summary>A desktop window, 1280 × 720, mouse and keyboard (the default).</summary>
+    public static readonly ShellForm Desktop = new(1280, 720, ShellInputStyle.Desktop);
+    /// <summary>A phone held upright, 390 × 844, by touch.</summary>
+    public static readonly ShellForm Phone = new(390, 844, ShellInputStyle.Touch);
 }
 
 /// <summary>An editor shell: a way of looking at and editing the game. It holds no game state (only how it looks: the
@@ -76,6 +96,8 @@ public interface IShell : IDisposable
     CommandSender Commands { get; }
     /// <summary>Every panel up (<see cref="PanelMode.All"/>), or only what's needed (<see cref="PanelMode.Focus"/>).</summary>
     PanelMode Panels { get; set; }
+    /// <summary>The screen it's made for and how it's driven (<see cref="ShellForm.Desktop"/> unless it says).</summary>
+    ShellForm Form => ShellForm.Desktop;
 }
 
 /// <summary>Sends command lines for a shell (as <see cref="Who.Mouse"/>, or the command bar's) and keeps what it sent and what came
@@ -98,6 +120,15 @@ public sealed class CommandSender
     /// shows it as an amber toast.</summary>
     public event Action<string> Refused;
 
+    /// <summary>The host's own lines, which aren't kernel commands: <c>shot FILE</c> and <c>capture start FILE</c> /
+    /// <c>capture stop</c> (a PNG of the window, a clip of the game). The editor sets this; null (a check, a host with no
+    /// screen) sends them to the kernel like any line, which refuses them. FILE is relative to the project.</summary>
+    public Func<string, Answer> Host;
+
+    /// <summary>True for a line <see cref="Host"/> runs: <c>shot …</c> or <c>capture …</c>.</summary>
+    public static bool IsHostLine(string line) =>
+        line.StartsWith("shot ", StringComparison.Ordinal) || line.StartsWith("capture ", StringComparison.Ordinal);
+
     /// <summary>When it answers true (running with Live edit off), structure edits (create, place, delete, rename,
     /// active, reparent, add, remove) go as <c>now …</c>: the running game only.</summary>
     public Func<bool> ForNow;
@@ -113,6 +144,15 @@ public sealed class CommandSender
     public bool Send(string line, Who who)
     {
         LastForNow = false;
+        if (Host != null && IsHostLine(line))
+        {
+            var h = Host(line);
+            LastAnswer = h.Text;
+            LastOk = h.Ok;
+            if (h.Ok) Sent.Add(line);
+            else { Log.Warn($"shell: `{line}` refused: {h.Text}"); Refused?.Invoke(h.Text); }
+            return h.Ok;
+        }
         if (ForNow != null && who != Who.Bar && ForNow())
             foreach (var v in StructureVerbs)
                 if (line.StartsWith(v, StringComparison.Ordinal)) { line = "now " + line; LastForNow = true; break; }
