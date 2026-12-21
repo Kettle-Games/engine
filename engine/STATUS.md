@@ -2012,7 +2012,7 @@ Fixed on the way:
     sees. Fix: selecting no longer wiped the camera from a person's presence (`SessionClient.PresentSelection`).
   - **Latency** (`agent-latency`, a fast check over loopback TLS with a serve loop): about 52 of 60 tool edits show
     on the person's next 60 Hz frame, and the worst takes 2 frames. Transport is about 1.6 ms median and 3.4 ms at
-    the 95th percentile. Budget: median ≤ 1 frame, all but one edit ≤ 3 frames and none over 10, 95th percentile under 8.3 ms. The serve loop now
+    the 95th percentile. Budget: median ≤ 1 frame, all but one edit ≤ 3 frames and none over 10, widened only by a loaded machine's measured TLS delay, 95th percentile under 8.3 ms. The serve loop now
     waits on `StreamWire.Arrived` instead of `Thread.Sleep(1)`, which takes about 15 ms on Windows.
   - **One undo for a burst.** The `group` tool (begin/end, labelled) makes a burst one step.
     - Locally it is the kernel's own group: one feed line and one undo.
@@ -2032,3 +2032,13 @@ Fixed on the way:
     kept and resent like edits, and undo waits while offline.
   - Gap for the editor lane: the Studio's "All" panels layout (the headless default) never shares presence. Only the
     focus layout and the Game view do, so `mcp-attach`'s person runs `panels focus`.
+
+## Merging without conflicts (goal 9, net lane, 2026-12-21)
+
+- **Sibling order moved on both sides** (`Merge.Order3`, `scene-merge-order`): a reorder on one side is kept. Before
+  this, our order won and their move was lost. Moves of different objects on both sides are both kept, and give the
+  same order whichever side is ours. The same move on both sides is one move. One object moved to two places keeps
+  ours and is an `(order)` conflict with each side's index; settling it with theirs moves it there
+  (`Changes.Resolve`). "Moved" means outside the longest run each side keeps in the base's order, found as a longest
+  increasing subsequence, which is n log n for scenes with thousands of roots. New or moved objects anchor on their
+  nearest predecessor that our side left in place.

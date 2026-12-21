@@ -582,7 +582,7 @@ public abstract partial class NetworkBehaviour : Behaviour
     {
         if (spawn) FindVariables();   // before the script writes them (Bards' outfit, as it spawns)
         try { if (spawn) OnNetworkSpawn(); else OnNetworkDespawn(); }
-        catch (Exception e) { Log.Warn($"{GetType().Name}.{(spawn ? nameof(OnNetworkSpawn) : nameof(OnNetworkDespawn))} threw: {e.Message}"); }
+        catch (Exception e) { Log.Error($"{GetType().Name}.{(spawn ? nameof(OnNetworkSpawn) : nameof(OnNetworkDespawn))} threw: {e.Message}"); }
     }
 
     /// <summary>Unity Netcode's: this machine now owns the object.</summary>
@@ -595,13 +595,13 @@ public abstract partial class NetworkBehaviour : Behaviour
     internal void CallOwnership(bool gained)
     {
         try { if (gained) OnGainedOwnership(); else OnLostOwnership(); }
-        catch (Exception e) { Log.Warn($"{GetType().Name}.{(gained ? nameof(OnGainedOwnership) : nameof(OnLostOwnership))} threw: {e.Message}"); }
+        catch (Exception e) { Log.Error($"{GetType().Name}.{(gained ? nameof(OnGainedOwnership) : nameof(OnLostOwnership))} threw: {e.Message}"); }
     }
 
     internal void CallOwnershipChanged(ulong was, ulong now)
     {
         try { OnOwnershipChanged(was, now); }
-        catch (Exception e) { Log.Warn($"{GetType().Name}.{nameof(OnOwnershipChanged)} threw: {e.Message}"); }
+        catch (Exception e) { Log.Error($"{GetType().Name}.{nameof(OnOwnershipChanged)} threw: {e.Message}"); }
     }
 
     /// <summary>Runs <paramref name="name"/> on the host, with arguments written by <paramref name="args"/>.</summary>
@@ -653,7 +653,7 @@ public abstract partial class NetworkBehaviour : Behaviour
         {
             m.Invoke(this, ps.Length switch { 0 => null, 1 => new object[] { args }, _ => new object[] { args, sender } });
         }
-        catch (TargetInvocationException e) { Log.Warn($"{GetType().Name}.{name} threw: {e.InnerException?.Message}"); }
+        catch (TargetInvocationException e) { Log.Error($"{GetType().Name}.{name} threw: {e.InnerException?.Message}"); }
     }
 }
 

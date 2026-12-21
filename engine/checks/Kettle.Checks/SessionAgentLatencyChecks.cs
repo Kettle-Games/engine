@@ -93,10 +93,52 @@ static class SessionAgentLatencyChecks
                 float x = X(probe, oak);
                 long now = Stopwatch.GetTimestamp();
                 for (int i = seen + 1; x >= 0 && i <= Math.Min((int)x, Volatile.Read(ref sent)); i++) { arrivedAt[i] = now; seen = i; }
-                Thread.SpinWait(50);
+                Thread.Yield();   // ready at once, but a core the pieces it measures need is theirs first
             }
         }) { IsBackground = true, Name = "probe" };
-        frames.Start(); probing.Start();
+        // the machine's own delay, measured beside the edits: a plain TLS stream over loopback between two threads, none
+        // of the session's code on it, carrying a timestamped line every 4 ms. Idle, a fraction of a millisecond; on a
+        // loaded CI runner, the CPU the socket and TLS work wait for. An edit takes two such hops (tool to server, server
+        // to the person), and the budget allows what they cost here beyond what they cost idle (none on an idle machine)
+        var wakes = new List<double>();
+        var pipeListener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        pipeListener.Start();
+        var pipeClient = new System.Net.Sockets.TcpClient();
+        var connecting = pipeClient.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)pipeListener.LocalEndpoint).Port);
+        var pipeServer = pipeListener.AcceptTcpClient();
+        connecting.Wait();
+        pipeClient.NoDelay = pipeServer.NoDelay = true;
+        var serverSsl = new System.Net.Security.SslStream(pipeServer.GetStream());
+        var clientSsl = new System.Net.Security.SslStream(pipeClient.GetStream(), false, (_, _, _, _) => true);
+        var handshake = serverSsl.AuthenticateAsServerAsync(cert);
+        clientSsl.AuthenticateAsClient("kettle");
+        handshake.Wait();
+        var waker = new Thread(() =>
+        {
+            using var reader = new StreamReader(serverSsl);
+            try
+            {
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                    lock (wakes) wakes.Add((Stopwatch.GetTimestamp() - long.Parse(line, CultureInfo.InvariantCulture)) * 1000.0 / Stopwatch.Frequency);
+            }
+            catch (IOException) { }
+        }) { IsBackground = true, Name = "pipe baseline" };
+        var ringer = new Thread(() =>
+        {
+            try
+            {
+                while (!Volatile.Read(ref stop) && Volatile.Read(ref sent) < Edits - 1)
+                {
+                    Thread.Sleep(4);
+                    var bytes = System.Text.Encoding.ASCII.GetBytes(Stopwatch.GetTimestamp().ToString(CultureInfo.InvariantCulture) + "\n");
+                    clientSsl.Write(bytes); clientSsl.Flush();
+                }
+            }
+            catch (IOException) { }
+            clientSsl.Dispose(); pipeClient.Dispose();
+        }) { IsBackground = true, Name = "pipe writer" };
+        frames.Start(); probing.Start(); waker.Start(); ringer.Start();
 
         // the tool: an edit at an odd moment every few frames, as a voice tool's would come
         var rng = new Random(7);
@@ -110,7 +152,8 @@ static class SessionAgentLatencyChecks
             Volatile.Write(ref sent, i);
             tool.Pump();
         }
-        frames.Join(); probing.Join();
+        frames.Join(); probing.Join(); ringer.Join(); waker.Join();
+        serverSsl.Dispose(); pipeServer.Dispose(); pipeListener.Stop();
         Volatile.Write(ref stop, true);
         serving.Join();
 
@@ -122,14 +165,22 @@ static class SessionAgentLatencyChecks
         long median = late[Edits / 2], worst = late[^1];
         int next = late.Count(x => x <= 1);
         double msMedian = ms[Edits / 2], ms95 = ms[(int)(Edits * 0.95)], msWorst = ms[^1];
-        Expect.That(median <= 1, $"most of the tool's edits show on the person's next frame (median {median} frames)");
-        // the budget: the next frame, or the one after when it lands just after a pump; CI stalls get one frame more
-        // one stall of the whole process (a full suite's collection) may hold one edit longer, never past 10 frames
+        List<double> wk; lock (wakes) wk = wakes.OrderBy(x => x).ToList();
+        Expect.That(wk.Count >= 20, $"the TLS baseline ran ({wk.Count} samples)");
+        double wakeMedian = wk[wk.Count / 2], wake95 = wk[(int)(wk.Count * 0.95)];
+        // the machine's share: an edit waits for the CPU at four hand-offs (the tool's write, the server's reader, its
+        // loop, the copy's reader), twice a bare hop's two; beyond the 2 ms that takes on an idle machine
+        double slackMs = Math.Max(0, 4 * wake95 - 2), slackMedianMs = Math.Max(0, 4 * wakeMedian - 2);
+        long slack = (long)Math.Round(slackMs / FrameMs), slackMedian = (long)Math.Round(slackMedianMs / FrameMs);   // whole frames: a fraction of one is none
         string byEdit = string.Join(" ", Enumerable.Range(0, Edits).Select(i => seenFrame[i] - sentFrame[i]));
-        Expect.That(late[^2] <= 3, $"every edit but at most one within three frames (by edit: {byEdit})");
-        Expect.That(worst <= 10, $"and none past ten (the worst {worst}; by edit: {byEdit})");
-        Expect.That(ms95 < FrameMs / 2, $"the transport takes well under a frame (95% within {ms95:0.0} ms; median {msMedian:0.0}, worst {msWorst:0.0})");
+        string load = FormattableString.Invariant($"a bare TLS hop here takes {wakeMedian:0.00} ms (median), {wake95:0.00} ms at 95%: {slack} frame(s), {slackMs:0.0} ms of slack");
+        Expect.That(median <= 1 + slackMedian, $"most of the tool's edits show on the person's next frame (median {median} frames; {load})");
+        // the next frame, or the one after when it lands just after a pump; one stall of the whole process may hold one
+        // edit longer, never past ten
+        Expect.That(late[^2] <= 3 + slack, $"every edit but at most one within {3 + slack} frames ({load}; by edit: {byEdit})");
+        Expect.That(worst <= 10 + slack, $"and none past {10 + slack} (the worst {worst}; {load}; by edit: {byEdit})");
+        Expect.That(ms95 < FrameMs / 2 + slackMs, FormattableString.Invariant($"the transport takes well under a frame (95% within {ms95:0.0} ms, budget {FrameMs / 2 + slackMs:0.0}; median {msMedian:0.0}, worst {msWorst:0.0}; {load})"));
         Note.Add(FormattableString.Invariant($"{Edits} edits from an attached tool over TLS: {next} on the person's next 60 Hz frame, the worst {worst} frames; ") +
-                 FormattableString.Invariant($"tool to another copy {msMedian:0.0} ms median, {ms95:0.0} ms at 95%, {msWorst:0.0} ms worst (a `kettle serve` loop)"));
+                 FormattableString.Invariant($"tool to another copy {msMedian:0.0} ms median, {ms95:0.0} ms at 95%, {msWorst:0.0} ms worst (a `kettle serve` loop); ") + load);
     }
 }
