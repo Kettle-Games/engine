@@ -1087,3 +1087,16 @@ by id; 0 B a frame).
   colour of the ground with the sun off, its edge in shadow-map steps). It came and went with the editing history,
   not the heights. Making a coarse chunk look up shadows at max(fine height, chord) didn't clear it, so that change
   isn't in.
+
+## A terrain's build racing strokes (terrain-road-meadow intermittent on next)
+
+A Terrain starts building its meshes on a worker in Awake. An editor script that makes a terrain and shapes it at once
+(`create Hills …` then `terrain raise …`) changes the heights while that build runs. Mesh() took the copy of "the heights
+the chunks were built from" after building, so a chunk built before a stroke and copied after it counted as built with
+it: never rebuilt, drawn at the old heights (the dark ellipse in the old terrain-road-meadow's "before", gone when hiding
+a layer rebuilt the ground: 7.5 % off, sometimes). The copy is now taken before any chunk is built; a stroke during the
+build is then a change the next Mesh rebuilds. Check: `terrain-build-race` (hills put in over a 1025² terrain's build:
+11 of 64 chunks 40 m off before, none after).
+
+The darker patch in some river shots (terrain-river-meadow close) is not this: it stays with the fix, moves with the
+sun, and is a sun shadow (likely the shadow map's resolution at a low sun); still open.
