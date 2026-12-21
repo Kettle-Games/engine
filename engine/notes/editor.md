@@ -5,6 +5,34 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 29 (two hierarchy bugs from net's two-Studio Bards test; the horse's box):**
+- **Spawned objects in the filter and under their parent.**
+  - The hierarchy's filter now finds what the game spawned. Before, a filter with any text hid every spawned row,
+    so typing "NetworkPlayer" found nothing.
+  - Without a filter, a spawned object now sits under its parent, after the parent's own children, one level in
+    (R10RunEditor: Arrow and Hit Spark under Player). Spawned objects with no parent come after the scene's roots.
+    A parent whose only children are spawned now gets a twisty.
+  - The rows are part of the tree (`TreeRow.Spawn`). The tree is rebuilt only when the set of spawned objects
+    changes.
+  - `editor-live-edit` checks both: where Camera/Spark sits, and that a filter of "Spark" finds it.
+- **A joiner ends with only the scene the others are in.**
+  - The welcome opens every scene the session holds, so in Bards a joiner had the Menu beside the Overworld.
+  - `Session.Join` now waits up to 1.5 s for the others' presence. It goes to the scene of whoever is playing
+    (anyone else's if nobody is), the same way picking a scene does: open it, close the rest.
+  - New check `live-sessions-join-scene` (slow): kettle serve, Ada's headless Studio in a second scene, then Bo joins.
+    Bo ends with only that scene open; before the fix he had both.
+  - Presence is shared only from the focus panels. Headless Studios in docked panels send none, so the check gives
+    Ada `panels focus`.
+- **The horse's selection box while running.** What the game built under an object now counts in its box,
+  recursively: the Horse's spawned "Horse Visual" rig, about 40 parts. While the game runs, selecting the Horse
+  outlines the whole horse.
+  - The unit cube that stands in for "nothing drawn" is left out when built parts exist.
+  - Parts drawn smaller than 5 cm are skipped. These are lines with all their points at one place: the reins before
+    their first LateUpdate sat at the world's origin and stretched the box across the screen.
+  - Disabled renderers are skipped too.
+  - `editor-live-edit` checks that a line added under the spawned Spark grows the Camera's box.
+  - Side-by-side: `docs/status/editor/pass/HorseRunningBox.jpg`.
+
 **Round 28, step 4 (board pass, continued):**
 - **Error toast (R4Error)** now follows spec 4.10:
   - an error icon in a 22 × 22 danger tile (radius 7); clicking the tile closes the toast, since the old × is gone;
