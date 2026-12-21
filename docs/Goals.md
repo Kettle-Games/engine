@@ -131,6 +131,8 @@ kept per object ("Save play mode edits"); a script moving something is never mis
   - Files moved or renamed outside the editor (git, the file manager, an agent) keep their IDs, so no reference
     breaks (`files-moved-outside`).
   - Hot reload keeps a removed type's fields as data and brings them back when the type returns.
+  - An editor that drops out of a shared session and reconnects loses nothing, offline edits and undos included: a
+    seeded chaos test cuts links at random points (`live-sessions-chaos`, 0 losses in 200 runs).
 - **Gap:**
   - One history with no seam: today undo reaches back through the current session (and a crash), and checkpoints
     reach further. Undo and "show me this object a week ago" should work the same after closing the editor, a
@@ -141,8 +143,6 @@ kept per object ("Save play mode edits"); a script moving something is never mis
   - Checks: close and reopen a project several times and still undo the first edit; kill the editor at random points
     in a long scripted session (sculpting, moving, renaming, joining a session) and lose nothing, on Windows too;
     the log flushed safely to disk for power loss.
-  - An editor that drops out of a shared session and reconnects loses nothing (partly done: catch-up after going
-    offline).
   - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
   - Components whose script doesn't compile keep their saved fields through the next write: with no Save step, this
     is the one silent data-loss path (engine lane; hot reload already keeps them).
@@ -164,9 +164,10 @@ enough to follow speech.
     budget median ≤ 1 frame, worst ≤ 3.
   - Grouping: the `group` tool makes a burst one undo step, locally and in a shared session (`session-agent-group`).
   - `hold` keeps input held across calls, so a tool can steer a character.
-- **Gap:**
-  - In a shared session, a grouped burst still shows one feed line per edit (plus a "grouped" note), not one.
-  - A check where a scripted "voice tool" process drives the editor through the entry while a person edits.
+  - A grouped burst is one feed line in every copy of a session.
+  - A scripted "voice tool" and a person edit the same scene at once through the entry; nothing is lost or crossed
+    and each undoes their own (`mcp-voice-and-person`).
+- **Gap:** none known; the real test is the user's own voice tool on their PC.
 
 ## 8. One project, every platform
 

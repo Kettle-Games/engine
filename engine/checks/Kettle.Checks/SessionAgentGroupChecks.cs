@@ -30,6 +30,14 @@ static class SessionAgentGroupChecks
         room.Settle();
         Expect.That(you.Messages.Any(m => m.Contains("voice: 3 edits are one step, \"rounder\"")), "the owner hears of the group: " + string.Join(" | ", you.Messages));
         room.Same("after grouping");
+        // one feed line everywhere: the owner's, the agent's own and the server's
+        foreach (var (who, feed, label) in new[] { ("you", you.Kernel.Feed, "voice: rounder"), ("voice", voice.Kernel.Feed, "rounder"), ("the server", room.Server.Kernel.Feed, "voice: rounder") })
+        {
+            var lines = feed.Recent.Select(e => e.Label).ToList();
+            Expect.Equal(1, lines.Count(l => l == label), $"{who}'s feed has the burst as one line: {string.Join(" | ", lines)}");
+            Expect.That(!lines.Any(l => l.Contains("localPosition")), $"and not its parts: {string.Join(" | ", lines)}");
+            Expect.That(lines.Any(l => l.Contains("localScale")) && lines.Any(l => l.Contains("Your Rock")), $"the edits around it stay: {string.Join(" | ", lines)}");
+        }
 
         room.Ok("voice", "undo");
         room.Settle();
