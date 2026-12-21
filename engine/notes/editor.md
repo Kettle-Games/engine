@@ -5,6 +5,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 39 (past the kernel: the renderer's overlay):** Studio draws the scatter item's drag ghost with
+`SceneRenderer.DrawInView`, reads a kind's look with `LookOf` (bounds and hull from `ViewLook`), and looks through a
+scene camera with `TryCameraView`. Graphics, RenderParams, Material and Mesh are off past-the-kernel.txt (38 → 34).
+Renderer and Camera stay: `RendererBox` needs a renderer's oriented local box, also in checks with no SceneRenderer
+(`TryBounds` is a world box of the last drawn scene), and the camera menu lists cameras the game spawned.
+
 **Round 38 (the Director's gaps, 2–6):**
 - **Form** (2, 4): `IShell.Form` (a `ShellForm`: size in points and `ShellInputStyle` Desktop | Touch; default
   Desktop 1280 × 720, `ShellForm.Phone` 390 × 844 touch). scene-camera and editor-big-scene lay each shell out at its

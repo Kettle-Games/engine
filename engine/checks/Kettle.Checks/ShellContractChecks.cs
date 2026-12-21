@@ -46,6 +46,9 @@ static class ShellContractChecks
         "Kettle.Render.SceneRenderer::SetView", "Kettle.Render.SceneRenderer::SetCamera",
         "Kettle.Render.SceneRenderer::UseSceneCamera", "Kettle.Render.SceneRenderer::get_Width",
         "Kettle.Render.SceneRenderer::get_Height", "Kettle.Render.SceneRenderer::get_SceneViewCamera",
+        // the overlay: a look drawn in the editor's view only, a drawn box and a scene camera's view, by id
+        "Kettle.Render.SceneRenderer::LookOf", "Kettle.Render.SceneRenderer::DrawInView",
+        "Kettle.Render.SceneRenderer::TryBounds", "Kettle.Render.SceneRenderer::TryCameraView",
     };
 
     /// <summary>System members that write files or reach into objects by reflection.</summary>
@@ -72,6 +75,7 @@ static class ShellContractChecks
                 return member != null && CoreWrite(type, member) ? "writes scene data in place" : null;
             case "Kettle.Render":
                 if (type == "Kettle.Render.SceneRenderer" && (member == null || Viewport.Contains(full))) return null;
+                if (type == "Kettle.Render.ViewLook") return null;   // the overlay's look (a handle: no mesh or material in reach)
                 return "the renderer beyond the viewport";
             default:
                 if (assembly.StartsWith("Kettle", StringComparison.Ordinal)) return "a module or platform layer under the kernel";
