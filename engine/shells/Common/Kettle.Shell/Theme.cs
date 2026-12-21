@@ -99,8 +99,79 @@ public sealed class ThemeData
             return reader.ReadToEnd();
         }
         source = Path.GetFullPath(key);
-        if (!File.Exists(source)) throw new FileNotFoundException($"no theme \"{key}\" (built in: {string.Join(", ", BuiltIn)}; or a .theme.json file)");
+        if (!File.Exists(source) && Named(key) is { } found) source = found;
+        if (!File.Exists(source)) throw new FileNotFoundException($"no theme \"{key}\" (built in: {string.Join(", ", BuiltIn)}; yours: {string.Join(", ", Available().Skip(BuiltIn.Length).Select(a => a.Name))}; or a .theme.json file)");
         return File.ReadAllText(source);
+    }
+
+    /// <summary>Folders whose <c>*.theme.json</c> files are themes by name (the host adds the user's
+    /// <c>Kettle/themes</c>, beside editor.json): skins a person or an agent writes and edits live.</summary>
+    public static readonly List<string> Folders = new();
+
+    /// <summary>The file of a theme in <see cref="Folders"/> by its name (the file's, without .theme.json), or null.</summary>
+    static string Named(string name)
+    {
+        foreach (var dir in Folders)
+        {
+            if (!Directory.Exists(dir)) continue;
+            foreach (var f in Directory.GetFiles(dir, "*.theme.json"))
+                if (Stem(f).Equals(name, StringComparison.OrdinalIgnoreCase)) return f;
+        }
+        return null;
+    }
+
+    static string Stem(string file) => Path.GetFileName(file)[..^".theme.json".Length];
+
+    /// <summary>Every theme there is to choose: the built-in ones, then the files in <see cref="Folders"/> (a file that
+    /// doesn't load is left out, with a warning). Name is what <see cref="Load"/> takes; Label its own name.</summary>
+    public static List<(string Name, string Label, string Source)> Available()
+    {
+        var list = new List<(string, string, string)> { ("frost", "Frost", "builtin:frost"), ("dark", "Solid dark", "builtin:dark") };
+        foreach (var dir in Folders)
+        {
+            if (!Directory.Exists(dir)) continue;
+            foreach (var f in Directory.GetFiles(dir, "*.theme.json").Order(StringComparer.OrdinalIgnoreCase))
+            {
+                try { var t = Load(f); list.Add((Stem(f), t.Name, t.Source)); }
+                catch (Exception e) when (e is FormatException or JsonException or IOException or InvalidOperationException)
+                { Log.Warn($"theme {f} left out: {e.Message}"); }
+            }
+        }
+        return list;
+    }
+
+    /// <summary>A new theme file's text: the theme <paramref name="from"/> as its base, its own name, the highlight in
+    /// use, and a note of everything it can change. Saved in a theme folder, it can be chosen and edited live.</summary>
+    public static string Starter(string name, ThemeData from)
+    {
+        string baseName = from.Source.StartsWith("builtin:", StringComparison.Ordinal) ? from.Source["builtin:".Length..] : from.Source.Replace('\\', '/');
+        return $$"""
+            // {{name}}: a Kettle editor theme. Save this file and the editor changes as you do (a mistake keeps the
+            // last good look and says why in the log). It starts as {{baseName}} and changes only what it names.
+            // colors ("#RRGGBB" or "#RRGGBBAA"): panel panelSolid panelEdge highlight shadow button buttonHover field
+            //   tabStrip accent onAccent selection text dim good warn error agent textShadow grid axisX axisZ marker hover
+            // type: fonts (a list of font files), size, large, small
+            // sizes in points: row pad gap margin radius controlRadius shadowSize · glass 0 (clear) to 1 (solid) · motion (seconds)
+            {
+              "kettle": "theme",
+              "version": 1,
+              "name": "{{name}}",
+              "base": "{{baseName}}",
+              "colors": {
+                "accent": "{{Hex(Theme.Accent)}}"
+              },
+              "radius": {{from.Radius.ToString(CultureInfo.InvariantCulture)}}
+            }
+
+            """;
+    }
+
+    /// <summary>"#RRGGBBAA" (or "#RRGGBB" when opaque).</summary>
+    public static string Hex(Color c)
+    {
+        static int B(float f) => (int)MathF.Round(Math.Clamp(f, 0, 1) * 255);
+        string rgb = $"#{B(c.r):X2}{B(c.g):X2}{B(c.b):X2}";
+        return B(c.a) == 255 ? rgb : rgb + $"{B(c.a):X2}";
     }
 
     void Apply(JsonObject o, string source)
@@ -292,5 +363,37 @@ public static class Theme
         if (color.a <= 0) return;
         if (Current.ControlRadius > 0) c.RoundFill(r, Current.ControlRadius, color);
         else c.Fill(r, color);
+    }
+}
+
+/// <summary>Watches the theme in use when it's a file: <see cref="Poll"/> (now and then, not every frame) reads it again
+/// once it's saved. A broken edit keeps the look in force and says why.</summary>
+public sealed class ThemeWatch
+{
+    DateTime stamp;
+    /// <summary>The file watched (null for a built-in theme).</summary>
+    public string File { get; private set; }
+
+    public void Watch(ThemeData t)
+    {
+        File = t == null || t.Source.StartsWith("builtin:", StringComparison.Ordinal) ? null : t.Source;
+        stamp = File == null ? default : System.IO.File.GetLastWriteTimeUtc(File);
+    }
+
+    /// <summary>The theme read again when its file changed since; null when it didn't, or with <paramref name="error"/>
+    /// when the edit doesn't load.</summary>
+    public ThemeData Poll(out string error)
+    {
+        error = null;
+        if (File == null || !System.IO.File.Exists(File)) return null;
+        var now = System.IO.File.GetLastWriteTimeUtc(File);
+        if (now == stamp) return null;
+        stamp = now;
+        try { return ThemeData.Load(File); }
+        catch (Exception e) when (e is FormatException or JsonException or IOException or InvalidOperationException)
+        {
+            error = e.Message;
+            return null;
+        }
     }
 }

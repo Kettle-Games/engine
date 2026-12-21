@@ -14,7 +14,7 @@ sealed class ShellHost : IDisposable
     UiCanvas canvas;
     readonly List<string> sentBefore = new();
     public IShell Current { get; private set; }
-    public static readonly string[] Names = { "level", "studio", "none" };
+    public static readonly string[] Names = { "level", "studio", "template", "none" };
     /// <summary>The UI scale in force (pixels per point).</summary>
     public float Scale { get; private set; } = 1;
     public UiCanvas Canvas => canvas;
@@ -35,32 +35,58 @@ sealed class ShellHost : IDisposable
         return Theme.BakeFont(scale);
     }
 
-    /// <summary>Uses a theme (a built-in name or a .theme.json file): its font is baked on the next frame.</summary>
-    public void UseTheme(string nameOrPath)
+    /// <summary>The user's own themes (skins): <c>themes/</c> beside editor.json. Their files are themes by name, listed
+    /// in Studio's Theme menu, and the one in use is read again when it's saved.</summary>
+    public static string UserThemes => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(Kettle.Shells.EditorSettings.DefaultPath()))!, "themes");
+
+    /// <summary>Uses a theme (a built-in name, a theme of the user's by name, or a .theme.json file): its font is baked
+    /// on the next frame. <paramref name="orFrost"/>: one that no longer loads (a remembered choice) falls back to
+    /// Frost with a warning instead of failing.</summary>
+    public void UseTheme(string nameOrPath, bool orFrost = false)
     {
-        var t = ThemeData.Load(nameOrPath);
+        if (!ThemeData.Folders.Contains(UserThemes)) ThemeData.Folders.Add(UserThemes);
+        ThemeData t;
+        try { t = ThemeData.Load(nameOrPath); }
+        catch (Exception e) when (orFrost && e is FormatException or System.Text.Json.JsonException or IOException or InvalidOperationException)
+        {
+            Log.Warn($"theme \"{nameOrPath}\" doesn't load ({e.Message}); using Frost");
+            t = ThemeData.Load("frost");
+        }
         Theme.Use(t);
-        themeFile = t.Source.StartsWith("builtin:", StringComparison.Ordinal) ? null : t.Source;
-        themeStamp = themeFile == null ? default : File.GetLastWriteTimeUtc(themeFile);
+        watch.Watch(t);
         Log.Info($"theme {t.Name} ({t.Source})");
     }
 
-    string themeFile;
-    DateTime themeStamp;
+    readonly ThemeWatch watch = new();
 
     /// <summary>A theme file edited while the editor runs is read again (call now and then, not every frame).
     /// A broken edit keeps the theme in force and says why.</summary>
     public void WatchTheme()
     {
-        if (themeFile == null || !File.Exists(themeFile)) return;
-        var stamp = File.GetLastWriteTimeUtc(themeFile);
-        if (stamp == themeStamp) return;
-        themeStamp = stamp;
-        try { Theme.Use(ThemeData.Load(themeFile)); Log.Info("theme reloaded: " + themeFile); }
-        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or IOException or InvalidOperationException)
+        if (watch.Poll(out string error) is { } t) { Theme.Use(t); Log.Info("theme reloaded: " + watch.File); }
+        else if (error != null) Log.Warn($"theme not reloaded: {error}");
+    }
+
+    /// <summary>Studio's New theme: a file in the user's themes from the one in use, used now; a toast says where.</summary>
+    void NewTheme(StudioShell studio)
+    {
+        try
         {
-            Log.Warn($"theme not reloaded: {e.Message}");
+            Directory.CreateDirectory(UserThemes);
+            string name = "My theme";
+            for (int n = 2; File.Exists(Path.Combine(UserThemes, name + ".theme.json")); n++) name = "My theme " + n;
+            string file = Path.Combine(UserThemes, name + ".theme.json");
+            File.WriteAllText(file, ThemeData.Starter(name, Theme.Current));
+            UseTheme(file);
+            if (Settings != null)
+            {
+                Settings.Theme = name;
+                if (Settings.Path != null) Settings.Save();
+            }
+            studio.Toasts.Offer($"Made {name}: edit its file and the editor changes as you save", "Open file", () => OpenFile(file), Kettle.Kernel.Who.Kernel, Icon.Theme, bold: name, hold: 6);
+            Log.Info("new theme: " + file);
         }
+        catch (IOException e) { studio.Commands.LastRefusal("couldn't make a theme: " + e.Message); }
     }
 
     void Rebake()
@@ -132,6 +158,7 @@ sealed class ShellHost : IDisposable
         {
             "level" => new LevelShell(s.Kernel),
             "studio" => new StudioShell(s.Kernel),
+            "template" => new Kettle.Shells.Template.TemplateShell(s.Kernel),
             "none" => null,
             _ => throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
         };
@@ -163,9 +190,10 @@ sealed class ShellHost : IDisposable
                 if (Settings.Path == null) return;
                 try { Settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
             };
+            shown.NewThemeAsked += () => NewTheme(shown);
             shown.ThemeChosen += name =>
             {
-                themeFile = null;
+                watch.Watch(Theme.Current);   // a theme file of the user's is watched too
                 if (Settings == null) return;
                 Settings.Theme = name;
                 if (Settings.Path == null) return;
