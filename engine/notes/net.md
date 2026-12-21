@@ -1205,4 +1205,7 @@ pausing for 125 ms. After that pause it ran frames back to back, and the session
 later. So lateness is now measured from when the probe had the edit to when the frame that showed it began, in 60 Hz
 frames by the frame thread's own clock: at most 2 (one may take 4). The count from sending, and the longest frame gap,
 are reported, not judged.
+Second macOS run: measuring by the frame clock alone failed the other way. The frame thread's `Thread.Sleep` overran
+by up to 130 ms, so the frame after arrival began late even though it was the very next frame. The wait is now the
+smaller of frames counted and frame-time elapsed.
 
