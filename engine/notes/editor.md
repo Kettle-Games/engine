@@ -5,7 +5,9 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
-**Round 32 (the game's shader names in the Studio):**
+**Round 32 (the game's shader names in the Studio; presence from the docked layout):**
+- The docked layout (every panel: a headless script's default) shares presence each frame, as the focus layout
+  does: camera, pointer, selection. Net's report; editor-presence checks the camera reaching the other person.
 - Session.Open loads the project's shader-map.json (`Kettle.Render.ShaderMap.Load`) right after the project,
   before the kernel opens scenes or any script loads, as the player does. Bards (freshly converted, 49 names): its
   materials now draw with their Kettle shaders in the Studio instead of the lit fallback. The ground's paths, the
