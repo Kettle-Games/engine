@@ -1,4 +1,4 @@
-// Bards' terrain with its ground detail ("Bards/Flat Terrain" while Bards' GroundDetail is on): the layer's colour
+// Bards' terrain with its ground detail ("Kettle/Flat Terrain" while Bards' GroundDetail is on): the layer's colour
 // map in Bards' flat lighting (lit.hlsli's flat mode), with the roads painted near the camera from the road mask's
 // distance field: dirt with a wandering edge, ruts and a crown; flagstones and cobbles (a jittered cell pattern) with
 // joints, wear, gaps the verge takes back and moss; then tone patches and specks everywhere. Ported from Bards'

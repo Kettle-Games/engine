@@ -37,6 +37,8 @@ static class Player
             if (args.Length > 0) Log.Info("arguments: " + string.Join(' ', args));
             if (args.Contains("--profile") || Environment.GetEnvironmentVariable("KETTLE_PROFILE") == "1")
                 Log.Info(Profiler.Start(out var noTracy) ? "profiling: Tracy is listening (open Tracy's viewer and connect)" : "not yet: profiling here (" + noTracy + ")");
+            int aliased = ShaderMap.Load(project.Root);   // the game's shader and property names, before any is used
+            if (aliased > 0) Log.Info($"shader map: {aliased} name(s)");
             var runtime = new Runtime { Deterministic = args.Contains("--deterministic") };
             RenderModule.Register(runtime.Types);
             bool physics = Kettle.Physics.PhysicsModule.Available;

@@ -1,4 +1,4 @@
-// Ground fog ("Bards/Ground Fog", drawn by Bards' GroundFog with Graphics.RenderMesh of one full-screen triangle):
+// Ground fog ("Kettle/Ground Fog", drawn by Bards' GroundFog with Graphics.RenderMesh of one full-screen triangle):
 // Kettle's take on Bards' ray-marched mist lying on the ground. Each pixel walks its view ray from the camera to what
 // the depth buffer says it hits (or the fog's radius), sampling the fog at `steps` points packed toward the eye and
 // jittered per pixel. At each point: the floor under it (the terrain's heights, plus water standing there from the

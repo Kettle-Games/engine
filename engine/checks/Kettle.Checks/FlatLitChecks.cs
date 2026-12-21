@@ -4,7 +4,7 @@ using Kettle.Render;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' flat look ("Bards/Flat Lit"): matte, faceted from per-pixel face normals, the baked vertex shades,
+/// <summary>Bards' flat look ("Kettle/Flat Lit"): matte, faceted from per-pixel face normals, the baked vertex shades,
 /// a property block's tint, emission, wind sway and Bards' fog, through the foliage shader's flat mode.</summary>
 static class FlatLitChecks
 {
@@ -64,15 +64,15 @@ static class FlatLitChecks
         var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "valley"), "valley");
         var eye = new Vector3(0, 1.4f, -4);
         rr.SetCamera(eye, RenderChecks.Look(eye, new Vector3(0, 1, 0)), 50);
-        Shader.SetGlobalVector("_BardsWind", Vector4.Zero);
+        Shader.SetGlobalVector("_Wind", Vector4.Zero);
         int logged = 0;
-        void Count(string level, string line) { if (line.Contains("\"Bards/Flat Lit\"")) logged++; }
+        void Count(string level, string line) { if (line.Contains("\"Kettle/Flat Lit\"")) logged++; }
         Log.Written += Count;
         try
         {
             byte[] Draw() { r.Step(); return rr.RenderAndRead(scene); }
             var bare = Draw();
-            var mat = new Material(Shader.Find("Bards/Flat Lit")) { name = "flat" };
+            var mat = new Material(Shader.Find("Kettle/Flat Lit")) { name = "flat" };
             mat.SetColor("_BaseColor", new Color(0.8f, 0.3f, 0.2f));
             var ball = scene.Spawn("Ball");
             ball.transform.position = new Vector3(0, 1, 0);
@@ -119,9 +119,9 @@ static class FlatLitChecks
             // wind sway: still air keeps it still; a wind leans it
             mat.SetFloat("_WindSway", 1); mat.SetFloat("_WindHeight", 0.8f);
             var still = Draw();
-            Shader.SetGlobalVector("_BardsWind", new Vector4(0.4f, 0, 0, 0.3f));
+            Shader.SetGlobalVector("_Wind", new Vector4(0.4f, 0, 0, 0.3f));
             var leaning = Draw();
-            Shader.SetGlobalVector("_BardsWind", Vector4.Zero);
+            Shader.SetGlobalVector("_Wind", Vector4.Zero);
             int moved = Changed(still, leaning);
             Expect.That(moved > 100, $"the wind leans it: {moved} px");
             mat.SetFloat("_WindSway", 0);
@@ -204,10 +204,10 @@ static class FlatLitChecks
         var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "valley"), "valley");
         var eye = new Vector3(0.6f, 1.6f, -3.2f);
         rr.SetCamera(eye, RenderChecks.Look(eye, new Vector3(0, 1.2f, 0)), 50);
-        Shader.SetGlobalVector("_BardsWind", Vector4.Zero);
+        Shader.SetGlobalVector("_Wind", Vector4.Zero);
         byte[] Draw() { r.Step(); return rr.RenderAndRead(scene); }
         var bare = Draw();
-        var mat = new Material(Shader.Find("Bards/Flat Lit")) { name = "stone" };
+        var mat = new Material(Shader.Find("Kettle/Flat Lit")) { name = "stone" };
         mat.SetColor("_BaseColor", new Color(0.72f, 0.68f, 0.6f));
         mat.SetFloat("_Faceted", 0);
         var wall = scene.Spawn("Wall");

@@ -71,7 +71,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     /// <summary>The terrain's corner in the world.</summary>
     public Vector3 GetPosition() => transform.position;
 
-    /// <summary>Kept for scripts, and on "Bards/Flat Terrain" drawn with Bards' look (else Kettle's two colours).</summary>
+    /// <summary>Kept for scripts, and on "Kettle/Flat Terrain" drawn with that shader's look (else Kettle's two colours).</summary>
     public Material materialTemplate { get; set; }
     public bool drawInstanced { get; set; }
     public float basemapDistance { get; set; } = 1000;
@@ -138,7 +138,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         Built();
         if (meshed != _data.Version || meshedAngle != steepAngle) Mesh();
         else if (patched != _data.EditCount) Patch();
-        // Bards' look when its material template is "Bards/Flat Terrain" (the renderer's), with its first layer's picture
+        // the flat terrain look when its material template is "Kettle/Flat Terrain" (the renderer's), with its first layer's picture
         var layer = _data.terrainLayers is { Length: > 0 } layers ? layers[0] : null;
         float tiling = layer != null && layer.tileSize.X > 0 ? _data.Size.X / layer.tileSize.X : 1;
         var ground = layer?.diffuseTexture;

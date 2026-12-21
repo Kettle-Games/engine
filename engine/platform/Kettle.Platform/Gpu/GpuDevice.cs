@@ -38,6 +38,15 @@ public sealed unsafe partial class GpuDevice : IDisposable
         return OperatingSystem.IsWindows() ? "direct3d12" : OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? "metal" : "vulkan";
     }
 
+    /// <summary>Makes the direct back end; set by Kettle.Gpu.Vulkan when the player is built with it.</summary>
+    internal static Func<GpuBackEnd> Direct;
+
+    /// <summary>KETTLE_GPU_BACKEND: "vulkan" for the direct back end, else (and by default) "sdl".</summary>
+    public static string ChooseBackEnd() => Environment.GetEnvironmentVariable("KETTLE_GPU_BACKEND")?.ToLowerInvariant() ?? "sdl";
+
+    /// <summary>Which back end draws: "sdl" (SDL3 GPU) or "vulkan" (the direct one).</summary>
+    public string BackEnd => Back is SdlGpu ? "sdl" : "vulkan";
+
     /// <param name="xr">Ask SDL to create the device for OpenXR (it creates the instance and picks the adapter the
     /// headset is on); the instance and system come back in it. Null: no XR.</param>
     public GpuDevice(bool headless, int width, int height, string title, bool fullscreen = false, Xr.XrDeviceRequest xr = null)
@@ -50,7 +59,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
             SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_EVENTS)) throw new InvalidOperationException("SDL_Init: " + SDL_GetError());
         if (!headless) Gamepad.Start();
-        Back = new SdlGpu(driver, xr);
+        // the direct back end (Kettle.Gpu.Vulkan, ultra) when asked for, registered, and headless for now; else SDL3 GPU
+        Back = Direct != null && xr == null && headless && ChooseBackEnd() == "vulkan" ? Direct() : new SdlGpu(driver, xr);
         Driver = Back.Driver; Adapter = Back.Adapter; Bytecode = Back.Bytecode;
         if (!headless)
         {

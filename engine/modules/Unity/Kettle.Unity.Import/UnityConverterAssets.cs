@@ -158,6 +158,13 @@ public sealed partial class UnityConverter
         return DeclaredShaderName(path) ?? "Universal Render Pipeline/Lit";
     }
 
+    /// <summary>The Kettle shader a material's shader is drawn with: its name through the port's shader map.</summary>
+    string KettleShader(UnityRef shader)
+    {
+        string name = ShaderName(shader);
+        return Port?.ShaderNames.TryGetValue(name, out var kettle) == true ? kettle : name;
+    }
+
     /// <summary>The name a .shader file declares (its <c>Shader "…"</c> line), or null.</summary>
     string DeclaredShaderName(string path)
     {

@@ -1,4 +1,4 @@
-// The ground fog's motion ("Hidden/Bards/Ground Fog Sim", run by Bards' GroundFog through Graphics.Blit): Kettle's
+// The ground fog's motion ("Hidden/Kettle/Ground Fog Sim", run by Bards' GroundFog through Graphics.Blit): Kettle's
 // take on one step of Bards' small 2D fluid over a window round the camera, ping-ponged between two half-float
 // textures. Texel = (velocity x, velocity z, density, 1), density 1 = undisturbed fog. The texture is world-anchored
 // and wraps, so the camera moving never resamples it; texels that have just come into the window start fresh. Each

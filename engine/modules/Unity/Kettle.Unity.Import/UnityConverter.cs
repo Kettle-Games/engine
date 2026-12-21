@@ -20,6 +20,8 @@ public sealed partial class UnityConverter
     public readonly ConvertReport Report = new();
     /// <summary>Terrains with more samples a side are thinned to this (every second sample, and so on).</summary>
     public int MaxTerrainResolution = 1025;
+    /// <summary>The game's port plan (its shader map names the game's shaders as Kettle's), or null.</summary>
+    public PortPlan Port { get; set; }
     readonly Dictionary<string, Assembled> prefabs = new();
     readonly Dictionary<string, string> models = new(StringComparer.Ordinal);   // mesh + materials → model path
     readonly Dictionary<string, UnityMesh.Result> meshes = new(StringComparer.Ordinal);
@@ -314,8 +316,8 @@ public sealed partial class UnityConverter
             s.Fields.Add(new("mesh", Value.Of(shape == "quad" ? "plane" : shape)));
             s.Fields.Add(new("color", Value.Of(Hex(col))));
             if (!shadows) s.Fields.Add(new("castShadows", Value.False));
-            // Bards' water on a built-in mesh (its lakes and ponds): name the material (the render lane draws it)
-            if (mat != null && ShaderName(UnityRef.Of(mat.Body["m_Shader"])) == "Bards/Water" && !mats[0].BuiltIn
+            // water on a built-in mesh (lakes and ponds): name the material (Kettle's water draws from it)
+            if (mat != null && KettleShader(UnityRef.Of(mat.Body["m_Shader"])) == "Kettle/Water" && !mats[0].BuiltIn
                 && Project.PathOf(mats[0].Guid) is string wp && AssetReference(wp, mats[0].FileId) is { } wv)
                 s.Fields.Add(new("m_Materials", Value.Array(new[] { wv })));
             target.Components.Add(s);
@@ -328,9 +330,9 @@ public sealed partial class UnityConverter
         var mc = new ComponentData { Type = "Model", Id = Id(cx, renderer.FileId, 0) };
         mc.Fields.Add(new("model", Value.Of(model)));
         if (!shadows) mc.Fields.Add(new("castShadows", Value.False));
-        // Bards' own shaders (masonry, foliage) draw from their material's settings, which the model's baked colours
-        // can't carry: name the materials (the render lane reads them)
-        if (mats.Any(r => Project.Resolve(r, cx.A.File) is { } m && ShaderName(UnityRef.Of(m.Body["m_Shader"])) is "Bards/Flat Lit" or "Bards/Foliage" or "Bards/Water"))
+        // Kettle's own shaders (flat lit, foliage, water) draw from their material's settings, which the model's baked
+        // colours can't carry: name the materials (the renderer reads them)
+        if (mats.Any(r => Project.Resolve(r, cx.A.File) is { } m && KettleShader(UnityRef.Of(m.Body["m_Shader"])) is "Kettle/Flat Lit" or "Kettle/Foliage" or "Kettle/Water"))
             mc.Fields.Add(new("m_Materials", Value.Array(mats.Select(r =>
                 (r.IsNone || r.BuiltIn ? null : Project.PathOf(r.Guid)) is string p && AssetReference(p, r.FileId) is { } v ? v : Value.Null))));
         o.Components.Add(mc);

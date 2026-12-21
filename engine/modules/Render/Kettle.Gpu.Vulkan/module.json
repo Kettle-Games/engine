@@ -5,6 +5,6 @@
   "layer": "module",
   "assembly": "Kettle.Gpu.Vulkan",
   "depends": ["Platform"],
-  "checks": ["render-ultra-caps"],
-  "budget": {"assemblyKB": 16}
+  "checks": ["render-ultra-caps", "gpu-vulkan-frames"],
+  "budget": {"assemblyKB": 64, "why": "the direct Vulkan back end (M15, U1); trimmed from the default player, which never loads it"}
 }

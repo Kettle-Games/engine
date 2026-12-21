@@ -8,6 +8,7 @@
     <PackageVersion Include="ppy.SDL3-CS" Version="$(KettleSdlVersion)" />
     <PackageVersion Include="Vortice.Dxc" Version="3.9.0" />
     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
+    <PackageVersion Include="Vortice.Vulkan" Version="3.4.0" />
     <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
     <PackageVersion Include="LiteNetLib" Version="2.1.5" />
     <PackageVersion Include="Steamworks.NET" Version="2024.8.0" />

@@ -1,4 +1,4 @@
-// Bards' water ("Bards/Water": lakes, ponds, the moat, the swamp, rivers), ported from Bards' own shader. Drawn in
+// Bards' water ("Kettle/Water": lakes, ponds, the moat, the swamp, rivers), ported from Bards' own shader. Drawn in
 // its own pass after the opaque scene, replacing what's under it: the bed is the opaque picture seen through the
 // surface (bent by the waves), its position rebuilt from the depth. Beer–Lambert per channel toward the shallow
 // colour, the deep colour scattering in, caustics on the bed, Schlick toward the Bards sky colour along the reflected
@@ -255,7 +255,7 @@ float4 PSMain(WaterOut i) : SV_Target0
     float3 r = reflect(-viewDir, normalWS);
     r.y = abs(r.y);
     float fresnel = 0.02 + 0.98 * pow(1.0 - saturate(dot(normalWS, viewDir)), 5.0);
-    color = lerp(color, BardsFogColor(normalize(r)) * (0.6 + 0.4 * shadow), fresnel * Edge.w);
+    color = lerp(color, AtmosphereFogColor(normalize(r)) * (0.6 + 0.4 * shadow), fresnel * Edge.w);
 
     // metres out from the waterline: the depth over how fast it deepens here on screen. Kettle's depth is not
     // reversed, so far off it comes in steps (eye² × the smallest step ÷ near): a step between two pixels is not

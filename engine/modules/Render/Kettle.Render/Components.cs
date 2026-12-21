@@ -435,7 +435,7 @@ public static class RenderModule
 {
     // a base class's saved private fields are kept ahead of time only if named here (trim-kept-fields)
     [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicFields, typeof(Renderer))]
-    /// <summary>A Resources shader the converter names by the name it declares ("shader:Bards/Inspiration Glow"):
+    /// <summary>A Resources shader the converter names by the name it declares ("shader:Kettle/Rim Glow"):
     /// Resources.Load&lt;Shader&gt;("InspirationGlow").</summary>
     static object LoadShader(Runtime r, string path, Type type)
         => type == typeof(Shader) && path.StartsWith("shader:", StringComparison.Ordinal) ? Shader.Find(path[7..]) : null;

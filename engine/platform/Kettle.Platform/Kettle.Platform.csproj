@@ -6,6 +6,8 @@
   <ItemGroup>
     <PackageReference Include="ppy.SDL3-CS" />
     <PackageReference Include="StbImageWriteSharp" />
+    <!-- the direct GPU back end (M15) implements the internal GpuBackEnd -->
+    <InternalsVisibleTo Include="Kettle.Gpu.Vulkan" />
     <!-- only Tracy's native client: the engine has its own few bindings (Diagnostics/Profiler.cs) -->
     <PackageReference Include="Tracy-CSharp" IncludeAssets="native" PrivateAssets="none" />
   </ItemGroup>

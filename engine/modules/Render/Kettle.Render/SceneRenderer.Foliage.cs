@@ -6,19 +6,19 @@ using Kettle.Platform;
 namespace Kettle.Render;
 
 /// <summary>
-/// Bards' foliage: a material on "Bards/Foliage" (the trees, plants, logs and rocks ScatterField draws with
+/// Bards' foliage: a material on "Kettle/Foliage" (the trees, plants, logs and rocks ScatterField draws with
 /// <see cref="Graphics.RenderMeshInstanced{T}(in RenderParams, Mesh, int, T[], int, int)"/>, or a MeshRenderer) draws
 /// with foliage.hlsl, Kettle's take on Bards' foliage shader, instead of the lit one; its shadows with
 /// foliage-shadow.hlsl, which places and cuts them out the same way. Leaves (<c>_Leaves</c> or the <c>_LEAVES</c>
 /// keyword): cards cut out of <c>_BaseMap</c>'s alpha, turned toward the view, fluttering, each tree coloured by
 /// <c>_LeafColor0..3</c>, lit through from behind; bark: <c>_BaseColor</c> marked by the texture. Both sway with
-/// <c>_BardsWind</c>; leaves are pushed by the GrassBenders' wakes (<c>_GrassBenders</c>, <c>_GrassBenderMotion</c>,
-/// <c>_BardsBenderWake</c>, <c>_BardsFoliagePush</c>). The cards and shades come from the mesh's vertex colours and UV
+/// <c>_Wind</c>; leaves are pushed by the GrassBenders' wakes (<c>_GrassBenders</c>, <c>_GrassBenderMotion</c>,
+/// <c>_BenderWake</c>, <c>_FoliagePush</c>). The cards and shades come from the mesh's vertex colours and UV
 /// channels 1 and 2 (<see cref="MeshData.Extras"/>). Not yet: alpha to coverage (no MSAA: an alpha test, smoothed by TAA).
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    internal const string FoliageShader = "Bards/Foliage", FlatLitShader = "Bards/Flat Lit";
+    internal const string FoliageShader = "Kettle/Foliage", FlatLitShader = "Kettle/Flat Lit";
 
     [StructLayout(LayoutKind.Sequential)]
     struct FoliageVertexUniforms
@@ -40,7 +40,7 @@ public sealed partial class SceneRenderer
     int foliageCount;
     Vector3 foliageRight = Vector3.UnitX, foliageUp = Vector3.UnitY;
 
-    /// <summary>Copies drawn last frame on "Bards/Foliage" (instances and single draws).</summary>
+    /// <summary>Copies drawn last frame on "Kettle/Foliage" (instances and single draws).</summary>
     public int FoliageCopies { get; private set; }
 
     static readonly int MarkColorId = Shader.PropertyToID("_MarkColor"), MarkAmountId = Shader.PropertyToID("_MarkAmount"),
@@ -48,12 +48,12 @@ public sealed partial class SceneRenderer
         TreeVarietyId = Shader.PropertyToID("_TreeVariety"), CutoffId = Shader.PropertyToID("_Cutoff"),
         BillboardId = Shader.PropertyToID("_Billboard"), WindSwayId = Shader.PropertyToID("_WindSway"),
         WindHeightId = Shader.PropertyToID("_WindHeight"), CullId = Shader.PropertyToID("_Cull"),
-        FoliagePushId = Shader.PropertyToID("_BardsFoliagePush"), BenderMotionId = Shader.PropertyToID("_GrassBenderMotion"),
-        BenderWakeId = Shader.PropertyToID("_BardsBenderWake"), BaseMapId = Shader.PropertyToID("_BaseMap"),
+        FoliagePushId = Shader.PropertyToID("_FoliagePush"), BenderMotionId = Shader.PropertyToID("_GrassBenderMotion"),
+        BenderWakeId = Shader.PropertyToID("_BenderWake"), BaseMapId = Shader.PropertyToID("_BaseMap"),
         FoliageBaseColorId = Shader.PropertyToID("_BaseColor"), FacetedId = Shader.PropertyToID("_Faceted"),
         VertexColorId = Shader.PropertyToID("_VertexColor"), BrightnessId = Shader.PropertyToID("_Brightness"),
-        EmissionColorId = Shader.PropertyToID("_EmissionColor"), ShadowTintId = Shader.PropertyToID("_BardsShadowTint"),
-        SunParamsId = Shader.PropertyToID("_BardsSunParams"), MasonryId = Shader.PropertyToID("_Masonry"),
+        EmissionColorId = Shader.PropertyToID("_EmissionColor"), ShadowTintId = Shader.PropertyToID("_ShadowTint"),
+        SunParamsId = Shader.PropertyToID("_SunParams"), MasonryId = Shader.PropertyToID("_Masonry"),
         BlockSizeId = Shader.PropertyToID("_BlockSize"), MortarWidthId = Shader.PropertyToID("_MortarWidth"),
         MortarColorId = Shader.PropertyToID("_MortarColor"), BlockVariationId = Shader.PropertyToID("_BlockVariation"),
         BlockTintId = Shader.PropertyToID("_BlockTint"), BlockTintAmountId = Shader.PropertyToID("_BlockTintAmount"),
@@ -88,7 +88,7 @@ public sealed partial class SceneRenderer
         noExtras.UploadNow<VertexExtra>([new VertexExtra { Color = Vector4.One }]);
     }
 
-    /// <summary>Drawn by foliage.hlsl: Bards' foliage, and Bards' flat look ("Bards/Flat Lit": matte, faceted, the
+    /// <summary>Drawn by foliage.hlsl: Bards' foliage, and Bards' flat look ("Kettle/Flat Lit": matte, faceted, the
     /// baked vertex shades, wind sway, Bards' fog), which shares its wind, extras and fog.</summary>
     static bool IsFoliage(Material m) => m?.shader is { } s && (s.name == FoliageShader || s.name == FlatLitShader);
     static bool IsFlatLit(Material m) => m.shader?.name == FlatLitShader;
@@ -126,7 +126,7 @@ public sealed partial class SceneRenderer
         int entry = FoliageEntry(material, drawFade, key);
         bool twoSided = material.values.TryGetValue(CullId, out var cull) ? cull.X < 0.5f : false;
         var textures = Textured(material.GetTexture(BaseMapId) as Texture2D);
-        float reach = MathF.Max(foliageVertex[entry].Sway.X, 0) * MathF.Max(MathF.Abs(Shader.GetGlobalVector(BardsWindId).X), MathF.Abs(Shader.GetGlobalVector(BardsWindId).Y));
+        float reach = MathF.Max(foliageVertex[entry].Sway.X, 0) * MathF.Max(MathF.Abs(Shader.GetGlobalVector(WindId).X), MathF.Abs(Shader.GetGlobalVector(WindId).Y));
         int first = drawCount;
         DrawMeshInstancedAt(index, subMesh, worlds, default, Color.white, Color.black, 0, 1, castShadows, twoSided);
         for (int i = first; i < drawCount; i++)
@@ -212,7 +212,7 @@ public sealed partial class SceneRenderer
         var leaf = new Vector4(0.31f, 0.56f, 0.18f, 1);
         v = default;
         v.Sway = new Vector4(F(WindSwayId, 0), F(WindHeightId, 5), F(FlutterId, 0.04f), F(BillboardId, 0.6f));
-        v.Wind = Shader.GetGlobalVector(BardsWindId);
+        v.Wind = Shader.GetGlobalVector(WindId);
         v.Push = Shader.GetGlobalVector(FoliagePushId);
         v.Wake = Shader.GetGlobalVector(BenderWakeId);
         var benders = Shader.GlobalArray(BendersId);

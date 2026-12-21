@@ -7,8 +7,8 @@ namespace Kettle.Unity.Import;
 /// <summary>
 /// A Unity material (class 21) as a glTF-style <see cref="MaterialData"/>: the base colour and map (URP's
 /// <c>_BaseColor</c>/<c>_BaseMap</c> or the built-in <c>_Color</c>/<c>_MainTex</c>), metallic, smoothness, emission and
-/// alpha clipping. Bards' own shaders keep their look in extra properties; the leaves' colours are averaged into the
-/// base colour. Colours in .mat files are sRGB; glTF's factors are linear.
+/// alpha clipping. Kettle's own shaders keep their look in extra properties (Kettle/Water's <c>_BodyColor</c>, Kettle/Foliage's
+/// leaf colours, which are averaged into the base colour). Colours in .mat files are sRGB; glTF's factors are linear.
 /// </summary>
 public static class UnityMaterial
 {
@@ -83,10 +83,10 @@ public static class UnityMaterial
 
     static Vector4 MainColor(Func<string, Vector4?> C, Func<string, float?> F, HashSet<string> keywords, out bool leaves)
     {
-        Vector4 color = C("_BaseColor") ?? C("_Color") ?? C("_BodyColor") ?? Vector4.One;   // _BodyColor: Bards' water
+        Vector4 color = C("_BaseColor") ?? C("_Color") ?? C("_BodyColor") ?? Vector4.One;   // _BodyColor: Kettle/Water's
         leaves = keywords.Contains("_LEAVES") || F("_Leaves") >= 0.5f;
         if (!leaves) return color;
-        // Bards' foliage: leaves take one of up to four colours by where they stand; use their average
+        // Kettle/Foliage: leaves take one of up to four colours by where they stand; use their average
         int count = Math.Clamp((int)MathF.Round(F("_LeafColorCount") ?? 1), 1, 4);
         var sum = Vector4.Zero;
         for (int i = 0; i < count; i++) sum += C("_LeafColor" + i) ?? color;

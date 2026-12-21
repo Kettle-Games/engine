@@ -691,7 +691,9 @@ static class Cli
         for (int i = 1; i < args.Length - 1; i++) if (args[i] == "--scene") scenes.Add(args[i + 1]);
         if (scenes.Count == 0) scenes = project.BuildScenes();
         if (scenes.Count == 0) throw new ArgumentException("convert-unity: no scenes named and none in the build settings");
-        var conv = new Kettle.Unity.Import.UnityConverter(project, outDir);
+        // --port <dir>: the game's port plan (ports/<game>/port.json: shader map, scripts dropped, hand-written replacements)
+        var plan = Arg(args, "--port") is { } portDir ? Kettle.Unity.Import.PortPlan.Load(Path.GetFullPath(portDir)) : null;
+        var conv = new Kettle.Unity.Import.UnityConverter(project, outDir) { Port = plan };
         var written = new List<string>();
         foreach (var scene in scenes)
         {
@@ -709,8 +711,6 @@ static class Cli
         var (names, have, uses, haveUses) = scripts.Coverage(kettleApi);
         Console.WriteLine($"scripts: {scripts.Files} read; Kettle has {have} of {names} Unity names they use ({100.0 * haveUses / Math.Max(1, uses):F0}% of uses)");
         var rewriter = new Kettle.Unity.Import.ScriptRewriter();
-        // --port <dir>: the game's port plan (games/<Game>/port.json: scripts dropped, hand-written replacements)
-        var plan = Arg(args, "--port") is { } portDir ? Kettle.Unity.Import.PortPlan.Load(Path.GetFullPath(portDir)) : null;
         string rewriteReport = rewriter.RewriteProject(project.Root, conv.Out, out var left, out int scriptFiles, plan);
         if (plan != null) Console.WriteLine(plan);
         File.WriteAllText(Path.Combine(conv.Out, "scripts-report.md"), apiReport + "\n" + rewriteReport);

@@ -4,12 +4,12 @@ namespace Kettle.Render;
 
 /// <summary>Bards' additive passes, drawn by the lit shader's additive pipelines (lit[4], lit[5]): "Bards/Inspiration
 /// Glow", a material Bards' muses and Inspiration append to a renderer's materials so its mesh draws again as a soft
-/// wash and a rim brightening toward the silhouette, and "Bards/Inspiration Ring", the composer's unlit additive
+/// wash and a rim brightening toward the silhouette, and "Kettle/Additive Line", the composer's unlit additive
 /// circle (a LineRenderer). Reimplemented from what those shaders do; the glow covers every sub-mesh (Unity draws a
 /// material past the last sub-mesh with the last sub-mesh, which is the whole mesh for Bards' one-part props).</summary>
 public sealed partial class SceneRenderer
 {
-    internal const string InspirationGlowShader = "Bards/Inspiration Glow", InspirationRingShader = "Bards/Inspiration Ring";
+    internal const string InspirationGlowShader = "Kettle/Rim Glow", InspirationRingShader = "Kettle/Additive Line";
     static readonly int GlowColorId = Shader.PropertyToID("_Color"), GlowPowerId = Shader.PropertyToID("_Power"),
         GlowIntensityId = Shader.PropertyToID("_Intensity"), GlowBaseId = Shader.PropertyToID("_Base");
     const int AdditivePipeline = 4;   // lit[4]: additive, culled; lit[5]: additive, two-sided
@@ -60,7 +60,7 @@ public sealed partial class SceneRenderer
         if (drawCount > before) Glow(ref draws[drawCount - 1], glow);
     }
 
-    /// <summary>A line on "Bards/Inspiration Ring": its colour added to the picture, weighted by its alpha, both sides.</summary>
+    /// <summary>A line on "Kettle/Additive Line": its colour added to the picture, weighted by its alpha, both sides.</summary>
     internal void DrawRing(MeshData mesh, in Matrix4x4 world, Color color)
     {
         int before = drawCount;

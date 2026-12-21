@@ -1,7 +1,7 @@
-// Bards' sky ("Bards/Gradient Sky", RenderSettings.skybox, set by its Atmosphere), drawn behind everything when the
+// Bards' sky ("Kettle/Gradient Sky", RenderSettings.skybox, set by its Atmosphere), drawn behind everything when the
 // camera clears to its skybox: a three-colour gradient (zenith, horizon, below), the sun's band and halo along the
 // horizon, a vivid upper sky, stars and the moon at night, flat clouds overhead lit from the sun's side, the hard sun
-// disc, and the world's height fog over it all, so the far haze and the sky behind it are one (bardsfog.hlsli).
+// disc, and the world's height fog over it all, so the far haze and the sky behind it are one (atmosphere.hlsli).
 // Kettle's take on Bards' sky shader. One full-screen triangle; each pixel's view direction from the inverse of the
 // camera's view-projection. SDL3 GPU bindings: the sky's values at b0 space3.
 
@@ -12,7 +12,7 @@ cbuffer Sky : register(b0, space3)
     row_major float4x4 InverseViewProjection;
     float4 CameraPosition;
     float4 FogColor;          // linear: the scene's fog colour (the horizon haze)
-    float4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+    float4 AtmosphereSun, AtmosphereSunColor, AtmosphereHalo, HeightFog, AtmosphereSky, AtmosphereZenith, FogLimit;
     float4 ZenithColor, HorizonColor, GroundColor;   // linear
     float4 Shape;             // sky curve, ground sharpness, exposure, vibrance
     float4 SunDirection;      // toward the sun
@@ -29,7 +29,7 @@ cbuffer Sky : register(b0, space3)
 
 FullscreenOut VSMain(uint id : SV_VertexID) { return Fullscreen(id); }
 
-#include "bardsfog.hlsli"
+#include "atmosphere.hlsli"
 
 float SkyHash(float2 p)
 {
@@ -87,21 +87,21 @@ float4 PSMain(FullscreenOut i) : SV_Target0
     float3 d = normalize(far.xyz / far.w - CameraPosition.xyz);
     float y = d.y;
 
-    float3 sky = BardsSkyGradient(y, HorizonColor.rgb, ZenithColor.rgb, Shape.x);
+    float3 sky = SkyGradient(y, HorizonColor.rgb, ZenithColor.rgb, Shape.x);
     float3 below = lerp(HorizonColor.rgb, GroundColor.rgb, saturate(-y * Shape.y));
     float3 color = y >= 0 ? sky : below;
 
     float3 sunDir = normalize(SunDirection.xyz + float3(0, 1e-5, 0));
-    float angle = acos(clamp(dot(d, sunDir), -1.0, 1.0)) * (180.0 / BardsPi);
+    float angle = acos(clamp(dot(d, sunDir), -1.0, 1.0)) * (180.0 / AtmospherePi);
     float halo = SunShape.y > 0 ? pow(saturate(1.0 - angle / SunShape.y), 3.0) : 0;
-    color += BardsSunGlow(d, sunDir, SunColor.rgb, SunShape.w, SunShape.y, SunShape.z);
-    float up = BardsSkyUp(y);
-    color = BardsSkyVibrance(color, y, Shape.w);
+    color += SunGlow(d, sunDir, SunColor.rgb, SunShape.w, SunShape.y, SunShape.z);
+    float up = SkyUp(y);
+    color = SkyVibrance(color, y, Shape.w);
 
     if (Stars.x > 0.001 && y > 0) color += StarField(d) * Stars.x * smoothstep(0.0, 0.25, y);
 
     float3 moonDir = normalize(MoonDirection.xyz + float3(0, 1e-5, 0));
-    float moonAngle = acos(clamp(dot(d, moonDir), -1.0, 1.0)) * (180.0 / BardsPi);
+    float moonAngle = acos(clamp(dot(d, moonDir), -1.0, 1.0)) * (180.0 / AtmospherePi);
     float moonAA = max(fwidth(moonAngle), 1e-4);
     float moonUp = saturate(moonDir.y * 20.0 + 0.5);
     float moonHalo = MoonShape.x > 0 ? pow(saturate(1.0 - moonAngle / (MoonShape.x * 10.0)), 3.0) : 0;
@@ -130,6 +130,6 @@ float4 PSMain(FullscreenOut i) : SV_Target0
     color = lerp(color, SunColor.rgb * 4.0, disc * saturate(y * 40.0 + 1.0));
 
     // the world's height fog over the sky, only the sky haze of it on the upper sky
-    float haze = BardsHeightFogAmount(d, 100000.0) * lerp(1.0, MoonShape.z, up);
-    return float4(lerp(color * Shape.z, BardsHorizonFogColor(d), haze), 1);
+    float haze = HeightFogAmount(d, 100000.0) * lerp(1.0, MoonShape.z, up);
+    return float4(lerp(color * Shape.z, HorizonFogColor(d), haze), 1);
 }

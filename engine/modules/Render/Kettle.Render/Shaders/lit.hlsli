@@ -121,8 +121,8 @@ cbuffer Frame : register(b0, space3)
     float4 Screen;          // width, height, 1/width, 1/height
     float4 FogColor;        // linear rgb, w how much (0: no fog)
     float4 FogParams;       // x mode (1 linear, 2 exp, 3 exp²), y start, z end, w density
-    // Bards' fog (bardsfog.hlsli), zero without its Atmosphere
-    float4 BardsFogSun, BardsFogSunColor, BardsFogHalo, BardsHeightFog, BardsFogSky, BardsFogZenith, BardsFogLimit;
+    // Bards' fog (atmosphere.hlsli), zero without its Atmosphere
+    float4 AtmosphereSun, AtmosphereSunColor, AtmosphereHalo, HeightFog, AtmosphereSky, AtmosphereZenith, FogLimit;
     float4 Equator;         // Unity's Trilight ambient from the sides; w = 1 when set (else sky to ground)
 };
 
@@ -135,7 +135,7 @@ float3 AmbientAt(float3 n)
     return Sky.rgb * up + Ground.rgb * down + Equator.rgb * (1 - up - down);
 }
 
-#include "bardsfog.hlsli"
+#include "atmosphere.hlsli"
 
 // The fog over a lit surface at world: the scene's distance fog (capped as Bards caps it), faded to full toward a
 // draw distance (drawFade x to y metres; 0, 0 none), then Bards' height fog, both in the colour of the sky behind.
@@ -148,11 +148,11 @@ float3 Fogged(float3 color, float3 world, float2 drawFade)
     float f = FogParams.x < 1.5 ? saturate((dist - FogParams.y) / max(FogParams.z - FogParams.y, 1e-3))
             : FogParams.x < 2.5 ? 1 - exp(-FogParams.w * dist)
             : 1 - exp(-(FogParams.w * dist) * (FogParams.w * dist));
-    f = BardsFogCap(f * FogColor.w);
+    f = FogCap(f * FogColor.w);
     if (drawFade.y > drawFade.x) f = max(f, smoothstep(drawFade.x, drawFade.y, dist));
-    float3 fogColor = BardsFogColor(d);
+    float3 fogColor = AtmosphereFogColor(d);
     color = lerp(color, fogColor, f);
-    return lerp(color, fogColor, BardsHeightFogAmount(d, dist));
+    return lerp(color, fogColor, HeightFogAmount(d, dist));
 }
 
 #ifndef GRASS
@@ -275,7 +275,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     if (Params2.z > 2.5)
     {
         // Bards' additive passes (the additive pipelines): 4, an unlit line in its colour weighted by its alpha
-        // ("Bards/Inspiration Ring"); 3, "Bards/Inspiration Glow": a wash and a rim brightening toward the silhouette
+        // ("Kettle/Additive Line"); 3, "Kettle/Rim Glow": a wash and a rim brightening toward the silhouette
         // (Params x rim power, y wash, z intensity)
         if (Params2.z > 3.5) return float4(BaseColor.rgb * BaseColor.a, 0);
         float facing = saturate(dot(normalize(i.normal), normalize(CameraPosition.xyz - i.world)));
@@ -301,7 +301,7 @@ float4 PSMain(VSOut i, bool front : SV_IsFrontFace) : SV_Target0
     if (!front) n = -n;
     if (Params2.z > 0.5)
     {
-        // Bards' flat look (a skinned mesh on "Bards/Flat Lit"; rigid ones draw through the foliage shader's flat mode):
+        // Bards' flat look (a skinned mesh on "Kettle/Flat Lit"; rigid ones draw through the foliage shader's flat mode):
         // matte, faceted from the position's screen derivatives, the sun wrapped round the terminator in its shadows,
         // the sky and ground ambient tinted on the sunless side, point lights, emission, fog
         if (Params2.z > 1.5)

@@ -4,7 +4,7 @@ using Kettle.Render;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' radial wheels: a LineRenderer on "Bards/Glass Line" draws a wedge of frosted glass (an arc with
+/// <summary>Bards' radial wheels: a LineRenderer on "Kettle/Frosted Line" draws a wedge of frosted glass (an arc with
 /// round ends from <c>_GlassArc</c> in its own space) over the finished picture, in front of everything.</summary>
 static class GlassLineChecks
 {
@@ -53,7 +53,7 @@ static class GlassLineChecks
             }
             lr.startWidth = lr.endWidth = Thickness * 1.12f;
             lr.startColor = lr.endColor = new Color(0.9f, 0.95f, 1f, 0.25f);
-            lr.sharedMaterial = new Material(Shader.Find("Bards/Glass Line")) { name = "Glass Line" };
+            lr.sharedMaterial = new Material(Shader.Find("Kettle/Frosted Line")) { name = "Glass Line" };
             var block = new MaterialPropertyBlock();
             block.SetVector("_GlassArc", new Vector4(Centre * MathF.PI / 180, Aperture / 2 * MathF.PI / 180, Radius, Thickness / 2));
             block.SetMatrix("_GlassWorldToLocal", Matrix4x4.Identity);

@@ -4,7 +4,7 @@ using Kettle.Render;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' water: a mesh on "Bards/Water" draws in its own pass after the opaque scene, looking through it:
+/// <summary>Bards' water: a mesh on "Kettle/Water" draws in its own pass after the opaque scene, looking through it:
 /// turquoise over the shallow bed, foam and a pale rim along the shore, and what stands in front of it untouched.
 /// Rivers carry their downstream direction in uv1.</summary>
 static class WaterChecks
@@ -140,7 +140,7 @@ static class WaterChecks
         lake.transform.position = new Vector3(0, 0, 30);
         lake.transform.localScale = new Vector3(80, 1, 160);
         var shape = lake.AddComponent<Shape>(); shape.mesh = "plane";
-        shape.sharedMaterial = new Material(Shader.Find("Bards/Water")) { name = "Water Lake" };
+        shape.sharedMaterial = new Material(Shader.Find("Kettle/Water")) { name = "Water Lake" };
         foreach (var e in scene.roots)
             if (e.name == "Camera") { e.transform.position = new Vector3(0, 4.5f, -8); e.transform.LookAt(new Vector3(0, 0, 45)); }
         rr.RenderAndRead(scene);
@@ -169,7 +169,7 @@ static class WaterChecks
         RenderModule.Register(r.Types);
         var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "valley"), "valley");
         foreach (var e in scene.roots.ToList()) if (e.name is "Ground" or "Glow" or "Ball") scene.Destroy(e);
-        var material = new Material(Shader.Find("Bards/Water")) { name = "Water River" };
+        var material = new Material(Shader.Find("Kettle/Water")) { name = "Water River" };
         material.SetColor("_BodyColor", new Color(0.3f, 0.56f, 0.69f));
         double Look(Vector3 origin, string png)
         {
@@ -219,7 +219,7 @@ static class WaterChecks
 
         var river = scene.Spawn("River");
         river.AddComponent<MeshFilter>().sharedMesh = River(new Vector2(0, 1));
-        var material = new Material(Shader.Find("Bards/Water")) { name = "Water River" };
+        var material = new Material(Shader.Find("Kettle/Water")) { name = "Water River" };
         material.SetColor("_BodyColor", new Color(0.3f, 0.56f, 0.69f));
         river.AddComponent<MeshRenderer>().sharedMaterial = material;
         var wet = rr.RenderAndRead(scene);

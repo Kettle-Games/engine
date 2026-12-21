@@ -5,17 +5,17 @@ using Kettle.Platform;
 namespace Kettle.Render;
 
 /// <summary>
-/// Bards' radial wheels: a LineRenderer on "Bards/Glass Line" is a wedge of frosted glass, an arc with round ends
+/// Bards' radial wheels: a LineRenderer on "Kettle/Frosted Line" is a wedge of frosted glass, an arc with round ends
 /// (its property block's or material's <c>_GlassArc</c>: centre angle, half aperture, radius, half thickness, in the
-/// segment's own space) showing the blurred picture behind it with Bards' frost (<c>_BardsGlassLook</c>,
-/// <c>_BardsGlassRim</c>, <c>_BardsGlassShape</c>, <c>_BardsGlassLine</c>, <c>_BardsGlassUnder</c>; UiStyle.frost's
+/// segment's own space) showing the blurred picture behind it with Bards' frost (<c>_FrostLook</c>,
+/// <c>_FrostRim</c>, <c>_FrostShape</c>, <c>_FrostLine</c>, <c>_FrostUnder</c>; UiStyle.frost's
 /// defaults while the game hasn't set them), tinted by the line's colour. Drawn over the finished picture before the
 /// game UI, in front of everything, as Bards' shader draws them (Transparent+100, ZTest Always). The renderer keeps
 /// its blurred backdrop while any are drawn.
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    internal const string GlassLineShader = "Bards/Glass Line", OverlayLineShader = "Bards/Overlay Line";
+    internal const string GlassLineShader = "Kettle/Frosted Line", OverlayLineShader = "Kettle/Overlay Line";
 
     [StructLayout(LayoutKind.Sequential)] struct GlassVertexUniforms { public Matrix4x4 ArcToClip; public Vector4 Extent; }
     [StructLayout(LayoutKind.Sequential)] struct GlassPixelUniforms { public Vector4 Arc, Tint, Look, Rim, Shape, Line, Under, Params; }
@@ -31,9 +31,9 @@ public sealed partial class SceneRenderer
     /// <summary>Glass wedges drawn last frame.</summary>
     public int GlassLinesDrawn { get; private set; }
 
-    static readonly int GlassArcId = Shader.PropertyToID("_GlassArc"), GlassLookId = Shader.PropertyToID("_BardsGlassLook"),
-        GlassRimId = Shader.PropertyToID("_BardsGlassRim"), GlassShapeId = Shader.PropertyToID("_BardsGlassShape"),
-        GlassLineId = Shader.PropertyToID("_BardsGlassLine"), GlassUnderId = Shader.PropertyToID("_BardsGlassUnder");
+    static readonly int GlassArcId = Shader.PropertyToID("_GlassArc"), GlassLookId = Shader.PropertyToID("_FrostLook"),
+        GlassRimId = Shader.PropertyToID("_FrostRim"), GlassShapeId = Shader.PropertyToID("_FrostShape"),
+        GlassLineId = Shader.PropertyToID("_FrostLine"), GlassUnderId = Shader.PropertyToID("_FrostUnder");
 
     internal static bool IsGlassLine(Material m) => m?.shader?.name == GlassLineShader;
 

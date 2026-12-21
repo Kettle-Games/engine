@@ -4,22 +4,22 @@ using Kettle.Platform;
 
 namespace Kettle.Render;
 
-// Bards' terrain look ("Bards/Flat Terrain", which Bards' Atmosphere sets as every terrain's materialTemplate),
+// Bards' terrain look ("Kettle/Flat Terrain", which Bards' Atmosphere sets as every terrain's materialTemplate),
 // reimplemented from what that shader does: the terrain's layer (Bards has one, a colour map painted over the whole
 // world) times _Brightness, lit by Bards' flat lighting (the sun wrapped by _Wrap plus Atmosphere's, its shadows, the
-// sky and ground ambient tinted on the sunless side by _BardsShadowTint, point lights, fog), with the smooth normal
-// of the heightmap (Atmosphere's terrainSmoothness, _BardsTerrainShape.x; without it, faceted by _Faceted). It draws
-// through the lit shader's flat mode, or, while Bards' GroundDetail is on (_BardsGroundDetail.x), through the terrain
+// sky and ground ambient tinted on the sunless side by _ShadowTint, point lights, fog), with the smooth normal
+// of the heightmap (Atmosphere's terrainSmoothness, _TerrainShape.x; without it, faceted by _Faceted). It draws
+// through the lit shader's flat mode, or, while Bards' GroundDetail is on (_GroundDetail.x), through the terrain
 // shader, which paints the roads, stones, moss, tone patches and specks near the camera from the road mask (its
 // globals as GroundDetail sets them). Not yet: more than one layer (the control map), holes.
 public sealed partial class SceneRenderer
 {
-    internal const string FlatTerrainShader = "Bards/Flat Terrain";
-    static readonly int TerrainShapeId = Shader.PropertyToID("_BardsTerrainShape");
+    internal const string FlatTerrainShader = "Kettle/Flat Terrain";
+    static readonly int TerrainShapeId = Shader.PropertyToID("_TerrainShape");
     readonly Dictionary<Texture2D, GpuMaterial> terrainMaterials = new();
 
     /// <summary>Draws a terrain mesh (its uv 0 to 1 across the terrain, v down as on the GPU) with Bards' look when
-    /// <paramref name="template"/> is on "Bards/Flat Terrain"; false when it isn't (the terrain draws itself as before).
+    /// <paramref name="template"/> is on "Kettle/Flat Terrain"; false when it isn't (the terrain draws itself as before).
     /// <paramref name="layer"/> is its first layer's picture, repeated <paramref name="tiling"/> times across it
     /// (null: the terrain's <paramref name="color"/>).</summary>
     public bool DrawFlatTerrain(MeshData mesh, in Matrix4x4 world, Material template, Color color, Texture2D layer, float tiling)
@@ -54,15 +54,15 @@ public sealed partial class SceneRenderer
             DirtColor, StoneColor, MossColor, StoneTint, JointColor, Gap;
     }
 
-    static readonly int RoadMaskId = Shader.PropertyToID("_BardsRoadMask"), MaskInfoId = Shader.PropertyToID("_BardsRoadMaskInfo"),
-        TerrainRectId = Shader.PropertyToID("_BardsTerrainRect"), GroundDetailId = Shader.PropertyToID("_BardsGroundDetail"),
-        GroundToneId = Shader.PropertyToID("_BardsGroundTone"), GroundSpeckId = Shader.PropertyToID("_BardsGroundSpeck"),
-        RoadEdgeId = Shader.PropertyToID("_BardsRoadEdge"), RoadRutsId = Shader.PropertyToID("_BardsRoadRuts"),
-        Stone0Id = Shader.PropertyToID("_BardsStone0"), Stone1Id = Shader.PropertyToID("_BardsStone1"),
-        StoneWearId = Shader.PropertyToID("_BardsStoneWear"), MossId = Shader.PropertyToID("_BardsMoss"),
-        RoadDirtColorId = Shader.PropertyToID("_BardsRoadDirtColor"), RoadStoneColorId = Shader.PropertyToID("_BardsRoadStoneColor"),
-        MossColorId = Shader.PropertyToID("_BardsMossColor"), StoneTintId = Shader.PropertyToID("_BardsStoneTint"),
-        JointColorId = Shader.PropertyToID("_BardsJointColor"), StoneGapId = Shader.PropertyToID("_BardsStoneGap");
+    static readonly int RoadMaskId = Shader.PropertyToID("_RoadMask"), MaskInfoId = Shader.PropertyToID("_RoadMaskInfo"),
+        TerrainRectId = Shader.PropertyToID("_TerrainRect"), GroundDetailId = Shader.PropertyToID("_GroundDetail"),
+        GroundToneId = Shader.PropertyToID("_GroundTone"), GroundSpeckId = Shader.PropertyToID("_GroundSpeck"),
+        RoadEdgeId = Shader.PropertyToID("_RoadEdge"), RoadRutsId = Shader.PropertyToID("_RoadRuts"),
+        Stone0Id = Shader.PropertyToID("_Stone0"), Stone1Id = Shader.PropertyToID("_Stone1"),
+        StoneWearId = Shader.PropertyToID("_StoneWear"), MossId = Shader.PropertyToID("_Moss"),
+        RoadDirtColorId = Shader.PropertyToID("_RoadDirtColor"), RoadStoneColorId = Shader.PropertyToID("_RoadStoneColor"),
+        MossColorId = Shader.PropertyToID("_MossColor"), StoneTintId = Shader.PropertyToID("_StoneTint"),
+        JointColorId = Shader.PropertyToID("_JointColor"), StoneGapId = Shader.PropertyToID("_StoneGap");
 
     GpuPipeline groundPipeline;
     GroundDetailData groundDetail;

@@ -26,13 +26,13 @@ public sealed class FloatTexture : Texture
     public void Apply() => version++;
 }
 
-/// <summary>Bards' ground fog: GroundFog draws one full-screen triangle with "Bards/Ground Fog" each frame, and steps
-/// its motion with Graphics.Blit and "Hidden/Bards/Ground Fog Sim" into two render textures. Kettle runs both with its
+/// <summary>Bards' ground fog: GroundFog draws one full-screen triangle with "Kettle/Ground Fog" each frame, and steps
+/// its motion with Graphics.Blit and "Hidden/Kettle/Ground Fog Sim" into two render textures. Kettle runs both with its
 /// own shaders (groundfog.hlsl, groundfog-sim.hlsl), reading the materials' values as Bards' shaders do. The fog is a
 /// pass of its own after the opaque scene, since it reads the depth buffer.</summary>
 public sealed partial class SceneRenderer
 {
-    internal const string GroundFogShader = "Bards/Ground Fog", GroundFogSimShader = "Hidden/Bards/Ground Fog Sim";
+    internal const string GroundFogShader = "Kettle/Ground Fog", GroundFogSimShader = "Hidden/Kettle/Ground Fog Sim";
     const int FogDisturbers = 48;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -54,7 +54,7 @@ public sealed partial class SceneRenderer
     GpuSampler repeatSampler;
     GroundFogUniforms groundFogData;
     SimUniforms simData;
-    Material groundFog;           // this frame's "Bards/Ground Fog" draw (null: none)
+    Material groundFog;           // this frame's "Kettle/Ground Fog" draw (null: none)
     bool builtFog;                // the graph has the fog's pass
     GpuTexture fogHeights, fogMist, fogNoise, fogSim;
     readonly Dictionary<RenderTexture, GpuTexture> blitTargets = new();

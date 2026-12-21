@@ -16,7 +16,7 @@ cbuffer FoliagePixel : register(b1, space3)
     float4 Mark;        // linear rgb: the bark-mark colour, w how much the marks show (flat: the emission, w faceted)
     float4 Look;        // x alpha cutoff, y translucency (flat: 1 vertex shades), z light wrap, w 1 leaves / 0 bark / 2 flat
     float4 DrawFade;    // fog to full from x to y metres (0, 0: none)
-    float4 ShadowTint;  // flat: the sunless side's tint (Bards' _BardsShadowTint), a its strength
+    float4 ShadowTint;  // flat: the sunless side's tint (Bards' _ShadowTint), a its strength
     // flat masonry (Bards' _Masonry): blocks laid out in uv0 read as metres
     float4 Block;       // x, y the block's size (along, course), z the joint's width, w the tone variation
     float4 MortarColor; // linear rgb, w 1 masonry on

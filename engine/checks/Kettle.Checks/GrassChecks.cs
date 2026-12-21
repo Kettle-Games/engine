@@ -4,7 +4,7 @@ using Kettle.Render;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' grass ("Bards/Grass", drawn by GrassField with Graphics.RenderMeshInstanced) and shaders Kettle
+/// <summary>Bards' grass ("Kettle/Grass", drawn by GrassField with Graphics.RenderMeshInstanced) and shaders Kettle
 /// can't run.</summary>
 static class GrassChecks
 {
@@ -83,12 +83,12 @@ static class GrassChecks
         var field = Field(6000, -9, 9, -4, 14);
 
         var green = Ground(new Color(0.30f, 0.52f, 0.16f), new Color(0.42f, 0.55f, 0.2f));
-        var material = new Material(Shader.Find("Bards/Grass")) { name = "grass", enableInstancing = true };
+        var material = new Material(Shader.Find("Kettle/Grass")) { name = "grass", enableInstancing = true };
         material.SetTexture("_GroundTex", green);
         material.SetVector("_GroundRect", new Vector4(-20, -20, 1 / 40f, 1 / 40f));
         material.SetColor("_TipTint", new Color(1, 0.96f, 0.78f));
         var rp = new RenderParams(material) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
-        Shader.SetGlobalVector("_BardsWind", Vector4.Zero);
+        Shader.SetGlobalVector("_Wind", Vector4.Zero);
 
         byte[] Draw(Material mat)
         {
@@ -110,13 +110,13 @@ static class GrassChecks
         Expect.That(dry.r > dry.g && dry.r > gr + 20, $"a brown ground browns it: ({dry.r:F0}, {dry.g:F0}, {dry.b:F0})");
         material.SetTexture("_GroundTex", green);
 
-        // the wind (Bards' _BardsWind, from its Atmosphere) sways it; still air with no sway keeps it still
+        // the wind (Bards' _Wind, from its Atmosphere) sways it; still air with no sway keeps it still
         material.SetVector("_Sway", Vector4.Zero);
         var still1 = Draw(material); var still2 = Draw(material);
         Expect.That(still1.AsSpan().SequenceEqual(still2), "still air: the same picture frame to frame");
-        Shader.SetGlobalVector("_BardsWind", new Vector4(0.25f, 0.1f, 0, 0.3f));
+        Shader.SetGlobalVector("_Wind", new Vector4(0.25f, 0.1f, 0, 0.3f));
         var gust1 = Draw(material);
-        Shader.SetGlobalVector("_BardsWind", new Vector4(0.25f, 0.1f, 2.5f, 0.3f));
+        Shader.SetGlobalVector("_Wind", new Vector4(0.25f, 0.1f, 2.5f, 0.3f));
         var gust2 = Draw(material);
         int moved = 0;
         for (int i = 0; i < gust1.Length; i += 4) if (Math.Abs(gust1[i + 1] - gust2[i + 1]) > 8) moved++;
@@ -124,7 +124,7 @@ static class GrassChecks
         GpuDevice.WritePng(Path.Combine(Paths.Scratch("grass"), "gust.png"), gust2, W, H);
 
         // a body pushes the grass apart (GrassBender's globals)
-        Shader.SetGlobalVector("_BardsWind", Vector4.Zero);
+        Shader.SetGlobalVector("_Wind", Vector4.Zero);
         var benders = new Vector4[16]; benders[0] = new Vector4(0, 0, 2, 1.2f);
         Shader.SetGlobalVectorArray("_GrassBenders", benders);
         Shader.SetGlobalFloat("_GrassBenderCount", 1);

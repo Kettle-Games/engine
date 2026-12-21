@@ -778,7 +778,9 @@ static class UnityChecks
         string core = Path.GetFullPath(Path.Combine(bards, "..", "core"));
         bool coreBeside = Directory.Exists(Path.Combine(core, "com.kettle.inputicons"));
         var project = new UnityProject(bards, coreBeside ? [core] : null);
-        var conv = new UnityConverter(project, building);
+        var plan = PortPlan.Load(Paths.Of("ports/bards"));
+        Kettle.Render.ShaderMap.Load(plan.Dir);   // Bards' shader names, as its project's map gives them once installed
+        var conv = new UnityConverter(project, building) { Port = plan };
         var written = new List<string>();
         foreach (var s in project.BuildScenes()) { conv.ConvertScene(s, out var w); written.Add(w); }
         conv.WriteProject("Bards", written, scripts: true);
@@ -805,11 +807,12 @@ static class UnityChecks
         Expect.Equal("36,38,45,47,50,42,46,49", string.Join(",", drums.EnumerateArray().Select(e => e.GetInt32())), "Drums' wheel notes unpacked from Unity's hex");
         var mask = JsonDocument.Parse(File.ReadAllText(Path.Combine(outDir, "Assets/Tuning/Player/Player Camera.asset"))).RootElement.GetProperty("fields").GetProperty("collisionMask");
         Expect.Equal(-5, mask.GetInt32(), "the camera's collision mask as a number (every layer but 2)");
-        // a .mat a script's field names, as a Kettle material document at its own path (Bards' foliage shader, its leaf colours)
+        // a .mat a script's field names, as a Kettle material document at its own path (Bards' foliage shader, drawn as
+        // Kettle/Foliage through the port's shader map; its leaf colours)
         var willow = Path.Combine(outDir, "Assets/World/Generated/Materials/Willow Leaves.mat");
         Expect.That(File.Exists(willow) && Kettle.Render.MaterialFile.Is(File.ReadAllBytes(willow)), "Willow Leaves.mat written as a Kettle material");
         var leaves = Kettle.Render.MaterialFile.Read(File.ReadAllBytes(willow), "Willow Leaves");
-        Expect.That(leaves.shader?.name == "Bards/Foliage" && leaves.IsKeywordEnabled("_LEAVES") && leaves.GetColor("_LeafColor0").g > 0.6f && leaves.enableInstancing,
+        Expect.That(leaves.shader?.name == "Kettle/Foliage" && leaves.IsKeywordEnabled("_LEAVES") && leaves.GetColor("_LeafColor0").g > 0.6f && leaves.enableInstancing,
             $"its shader, keyword, leaf colour and GPU instancing kept ({leaves.shader?.name}; ScatterField skips a material without it)");
         var deadTree = Path.Combine(outDir, "Assets/World/Generated/Props/deadTree LOD0.asset");
         Expect.That(File.Exists(deadTree) && ModelFormat.Read(File.ReadAllBytes(deadTree)).Meshes[0].HasExtras,
@@ -828,21 +831,22 @@ static class UnityChecks
             $"the Instrument Overlay camera draws layer 8 only and clears nothing ({overlayCam.GetValueOrDefault("cullingMask")}, {overlayCam.GetValueOrDefault("clearFlags")})");
         var flower = Path.Combine(outDir, "prefabs/Prefabs/Flower.prefab.json");
         Expect.That(File.Exists(flower) && SceneFormat.Load(flower).Count > 3, "the flower prefab a script field names, written as a Kettle prefab");
-        // models drawn with Bards' own shaders name their materials (the ruins' masonry), others keep baked colours
+        // models drawn with Kettle's own shaders (Bards' through its map) name their materials (the ruins' masonry), others
+        // keep baked colours
         var overworld = SceneFormat.Load(Path.Combine(outDir, "scenes/Overworld.scene.json"));
         var named = overworld.Objects.SelectMany(x => x.Components).Where(c => c.Type == "Model")
             .Select(c => c.Get("m_Materials")).Where(v => v != null).ToList();
         var ruinWall = named.SelectMany(v => v.Items).FirstOrDefault(v => v.Kind == ValueKind.String && v.AsString.EndsWith("/Landmark Ruin Wall.mat"));
-        Expect.That(ruinWall != null && Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, ruinWall.AsString)), "Ruin Wall").shader?.name == "Bards/Flat Lit",
+        Expect.That(ruinWall != null && Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, ruinWall.AsString)), "Ruin Wall").shader?.name == "Kettle/Flat Lit",
             $"the ruins' models name their Flat Lit masonry material ({named.Count} models name materials)");
-        // only materials on Bards' shaders the renderer draws itself are named (URP materials stay baked into the model)
+        // only materials on shaders the renderer draws itself are named (URP materials stay baked into the model)
         var namedShaders = named.SelectMany(v => v.Items).Where(v => v.Kind == ValueKind.String).Select(v => v.AsString).Distinct()
             .Select(p => Kettle.Render.MaterialFile.Read(File.ReadAllBytes(Path.Combine(outDir, p)), p).shader?.name).Distinct().ToList();
-        Expect.That(namedShaders.All(s => s is "Bards/Flat Lit" or "Bards/Foliage" or "Bards/Water"), "only Bards' own shaders are named: " + string.Join(", ", namedShaders));
+        Expect.That(namedShaders.All(s => s is "Kettle/Flat Lit" or "Kettle/Foliage" or "Kettle/Water"), "only Kettle's own shaders are named: " + string.Join(", ", namedShaders));
         // Bards' water names its material: the rivers (models) and the lakes and ponds (built-in meshes)
         var lake = overworld.Objects.FirstOrDefault(x => x.Name == "Rest")?.Components.FirstOrDefault(c => c.Type == "Shape")?.Get("m_Materials");
-        Expect.That(namedShaders.Contains("Bards/Water") && lake?.Items.FirstOrDefault()?.AsString?.EndsWith("/Water Rest.mat") == true,
-            "the rivers' and lakes' water name their Bards/Water material");
+        Expect.That(namedShaders.Contains("Kettle/Water") && lake?.Items.FirstOrDefault()?.AsString?.EndsWith("/Water Rest.mat") == true,
+            "the rivers' and lakes' water name their water material (Kettle/Water)");
 
         var r = Load(outDir, "scenes/Overworld.scene.json", out var scene);
         // Bards puts its player and camera in at run time: look over the world from above its middle
@@ -943,7 +947,6 @@ static class UnityChecks
         // the scripts rewritten for Kettle (into the scratch folder, never into Bards), then compiled against Kettle
         var rewriter = new ScriptRewriter();
         var rsw = Stopwatch.StartNew();
-        var plan = PortPlan.Load(Paths.Of("ports/bards"));
         string rewriteReport = rewriter.RewriteProject(bards, outDir, out var left, out int scriptFiles, plan);
         Expect.That(plan.Dropped > 0, $"the port plan applies: {plan}");
         Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged after the rewrite");

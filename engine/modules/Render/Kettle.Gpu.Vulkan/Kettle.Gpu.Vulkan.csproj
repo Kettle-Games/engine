@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../platform/Kettle.Platform/Kettle.Platform.csproj" />
+    <PackageReference Include="Vortice.Vulkan" />
   </ItemGroup>
 </Project>

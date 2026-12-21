@@ -1,4 +1,4 @@
-// Bards' radial wheels as frosted glass ("Bards/Glass Line", reimplemented from its behaviour): each wedge is an arc
+// Bards' radial wheels as frosted glass ("Kettle/Frosted Line", reimplemented from its behaviour): each wedge is an arc
 // with round ends, a distance field in the segment's own space (centre angle, half aperture, radius, half thickness),
 // showing the blurred picture behind it (the renderer's backdrop) with the frost's saturation, brightness, edge bend
 // and grain, tinted by the line's colour (its alpha: how much the tint covers). Drawn over the finished picture,
