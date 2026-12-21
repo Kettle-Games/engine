@@ -1,7 +1,9 @@
 # Kettle — the engine plan
 
 **Summary**
-- Kettle, built native-first in `engine/` on branch `next` (it becomes `main` at milestone 13). No Unity compat.
+- Kettle, built native-first in `engine/` on branch `next`; it replaces `main` when the user decides
+  (`docs/ReplacingMain.md`). A general engine: Unity's names in the API and the Unity converter (`modules/Unity`) are a
+  bridge for bringing projects in, and what only one game needs lives in its port (`ports/<game>`).
 - Layers, arrows only pointing down: **shells** → **kernel** → **runtime** → **platform layer** → SDL3, .NET 10, Jolt.
 - Two programs: `kettle-player` (runtime + platform, compiled ahead of time, ships) and `kettle` (the editor: all layers).
 - Commands write **saved (authored)** data; the **live** game derives from it; scripts change live state only.
@@ -178,12 +180,15 @@ One renderer, never separate pipelines. Quality tiers (low, medium, high, ultra)
 overridable per platform. A render graph describes the frame: each feature is a pass declaring reads and writes;
 tiers add or swap passes. Forward+ (clustered lights) by default; one PBR metallic-roughness material matching glTF;
 post-processing in URP's order set by blended volumes; TAA and AMD FSR built in (DLSS, XeSS only as optional
-modules). SDL3 GPU is the portable baseline; the GPU layer leaves room for direct D3D12/Vulkan (Vortice) and Metal
-(SharpMetal) back ends with ray tracing, bindless and mesh shaders, built no earlier than milestone 15. No shader
+modules). SDL3 GPU is the portable baseline; the GPU layer leaves room for direct back ends with ray tracing, bindless and
+mesh shaders (milestone 15, designed 21 Dec in `notes/render.md`: Vulkan through Vortice.Vulkan first, then D3D12,
+then Metal; paused until the user's PC test). No shader
 stutter: background compile with a fallback, pipelines gathered and warmed at build and load. HDR output. Lighting
 by tier: baked lightmaps and probes → runtime probes → ray-traced GI, from the same scenes. Shaders are written in
-Slang and compiled to SPIR-V, DXIL, MSL and WGSL. Textures cook to KTX2 + Basis Universal, BC/ASTC where quality
-needs it.
+HLSL and compiled by DXC to SPIR-V and DXIL; SPIRV-Cross turns the SPIR-V into MSL for Metal (Slang's only NuGet
+package was too young; revisit later). A game can add its own surface details to Kettle's shaders, and its shader
+names map onto Kettle's (`docs/Shaders.md`). Textures cook to KTX2: BC7/BC5 on desktop, ASTC on mobile (Basis
+Universal has no NuGet package).
 
 ## 9. Build targets (no active target)
 
@@ -204,14 +209,16 @@ Player binary size (and each module's own size budget in `module.json`), startup
 
 ## 11. Capture (milestone 8b)
 
-Live capture (async GPU readback → the hardware encoder; its own thread; no per-frame allocation). Offline render
+Live capture (async GPU readback → a writer thread; no per-frame allocation). Offline render
 by replaying a recording frame by frame with a fixed step: any resolution and tier, supersampling, accumulated motion
 blur, audio rendered in lockstep (optional stems per bus), optional layers (no UI, UI only, depth). A cinematic camera
 (paths, focus, dolly, photo mode) with camera paths and shot lists as versioned text files; a Mark key during play.
 Kernel commands: capture start/stop, render replay, render shotlist; each output has a manifest (commit, scene,
 recording, seed, settings). Every render is checked for dropped or black frames, EBU R128 loudness and A/V sync.
-Outputs: SVT-AV1, hardware H.264/HEVC/AV1, minimp4 and libwebm containers, FLAC and Opus, 16-bit PNG/EXR + WAV
-masters. No FFmpeg in the engine (a user-installed one may run as an outside tool).
+Outputs today: Y4M video, float WAV and PNG masters; MP4 through a user-installed ffmpeg, run as an outside tool.
+Planned: share-ready MP4 and WebM with no install (the encoder is the user's decision: our own NuGet build or each
+platform's encoder), 16-bit PNG/EXR masters, stems per bus, social presets and a replay buffer (`docs/Goals.md`, goal
+4). No FFmpeg inside the engine.
 
 ## 12. Milestones, each with its headless check
 
@@ -235,12 +242,17 @@ Each ends in a commit, a push to `next` and a `STATUS.md` entry.
 | 11 | **Studio shell** (Unity-familiar, full project window), with the Changes panel, before-and-after pictures of scene changes, history and locks in both shells, and a CI check that posts those pictures on pull requests | both shells edit the same game |
 | 12 | **Android and Quest** | Meadow on a phone and a headset |
 | 12b | **Networking** (rooms, synced objects, RPCs, Steam relay), **full UI, animation, terrain, XR** as modules carried over from main | each module's checks pass; two players join Meadow |
-| 13 | **Bards moves over** (converter for scenes and scripts) | Bards plays on this engine; `next` becomes `main` |
-| 14 | **Web** (if the research says ready) | Meadow in a browser tab |
-| 15 | **Ultra tier:** direct back ends, ray tracing | ultra-tier screenshots on capable hardware |
+| 13 | **Bards moves over** (converter for scenes and scripts) | Bards plays on this engine; then `next` replaces `main` when the user decides |
+| 13b | **A general engine** (21 Dec): Bards-only code moves to `ports/bards` (shader names, roads and masonry, scatter, the try tool) | the `engine-names-no-game` check passes; Bards looks the same |
+| — | **The user's PC test** | Bards played on the user's Windows PC; gates milestone 15 |
+| 14 | **Web** (`docs/Web.md`: needs SDL and Jolt built for the browser ourselves) | Meadow in a browser tab |
+| 15 | **Ultra tier:** direct back ends, ray tracing (designed; paused until the PC test) | ultra-tier screenshots on capable hardware |
+| 16 | **The flagship goals' gaps**, in the order at the end of `docs/Goals.md` (agent tools first, already started) | each goal's checks |
 | — | **Alongside:** consoles and web research | a written answer before milestone 5 |
 
 ## 13. Libraries (from the engine study; each licence re-checked when added to `THIRD_PARTY.md`)
+
+The engine study's list, kept as options. What is actually used, with licences, is `THIRD_PARTY.md`.
 
 System.Text.Json (source-generated) and MemoryPack; zstd; XxHash128; SDL3, later Vortice and SharpMetal; Slang;
 SharpGLTF; ufbx; meshoptimizer; KTX-Software and Basis Universal; Jolt; Box2D v3; DotRecast; Steam Audio; HarfBuzz
