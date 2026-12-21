@@ -206,13 +206,21 @@ public sealed partial class LiveScene
 
     // ---- live changes (scripts and the live bridge) ----
 
+    /// <summary>Marks a script's object: when (play time) and by whose script, for the editor's "at 01:52 by Bard".</summary>
+    void Spawned(Entity e)
+    {
+        e.spawned = true;
+        e.spawnedAt = runtime.Seconds;
+        e.spawnedBy = runtime.running;
+    }
+
     /// <summary>A script's new object: live only, never saved.</summary>
     public Entity Spawn(string name, Entity parent = null) => Join(new Entity(ObjectId.New(), name), parent);
 
     /// <summary>Takes in an object made by a script (a new one has no scene yet).</summary>
     internal Entity Join(Entity e, Entity parent = null)
     {
-        e.scene = this; e.spawned = true;
+        e.scene = this; Spawned(e);
         entities[e.id] = e;
         Attach(e, parent, -1);
         AddBehaviour(e, new Transform(), ObjectId.New(), null, null);
@@ -237,7 +245,8 @@ public sealed partial class LiveScene
     /// <summary>A script's object made with no components yet (not even a Transform) and no lifecycle run.</summary>
     internal Entity Adopt(string name, Entity parent, bool active, int layer)
     {
-        var e = new Entity(ObjectId.New(), name) { scene = this, spawned = true, selfActive = active, layerValue = layer };
+        var e = new Entity(ObjectId.New(), name) { scene = this, selfActive = active, layerValue = layer };
+        Spawned(e);
         entities[e.id] = e;
         Attach(e, parent, -1);
         return e;
@@ -298,7 +307,7 @@ public sealed partial class LiveScene
                 o.Components.Add(copy);
             }
             var e = Make(o);
-            e.spawned = true;
+            Spawned(e);
             made.Add((e, o));
         }
         if (made.Count == 0) return null;
@@ -694,6 +703,8 @@ public sealed partial class LiveScene
         int slot = !Kettle.Platform.Profiler.Stats || b.type == null ? -1 : phase switch { Phase.Awake => 3, Phase.OnEnable => 4, Phase.Start => 5, _ => -1 };
         long t = 0, bytes = 0;
         if (slot >= 0) t = Kettle.Platform.Profiler.StatStart(out bytes);
+        var was = runtime.running;
+        runtime.running = b;
         try
         {
             switch (phase)
@@ -714,6 +725,7 @@ public sealed partial class LiveScene
             b.faulted = true;
             runtime.Fault(b, phase.ToString(), ex);
         }
+        finally { runtime.running = was; }
         if (slot >= 0) Kettle.Platform.Profiler.StatEnd(b.type.StatSlot(slot), t, bytes);
     }
 

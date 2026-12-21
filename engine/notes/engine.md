@@ -67,7 +67,10 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   frame: the record is kept and reused (0 B a call), and read again only when the id, the scene or `NowEdits` change,
   or the game moved on and `LiveObjectEvery` (0.25 s) passed; `LiveObjectVersion` says when. Underneath,
   `LiveScene.ReadObject(id, into)` refills a caller's record (lists over 256 items keep their first read). Edits to it
-  are `now #id.Type.field value` (`EditVerb` says so); `set` is refused. Check: spawned-inspect.
+  are `now #id.Type.field value` (`EditVerb` says so); `set` is refused. For the subtitle ("at 01:52 by Bard"):
+  `LiveObjectSpawnedAt` (play seconds, -1 if not spawned) and `LiveObjectSpawnedBy` (the script whose code made it,
+  null if unknown), from `Entity.spawnedAt`/`spawnedBy`: the runtime notes the script running each phase and coroutine
+  step. Check: spawned-inspect.
 - **Open scenes and moving between them (21 Dec, kernel side, for the hierarchy's one list of all open scenes):**
   the kernel keeps the set: `Workspace.OpenScenes` (in opening order), `OpenVersion` (moves on every change) and
   `Kernel.ActiveScene` (where plain commands edit). `open "path"` opens and makes active; `open "path" additive` opens
