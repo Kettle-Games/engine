@@ -151,8 +151,9 @@ appears under it while the game runs; who has the camera and your keys is in the
 3. **Step** — 30 × 30, radius 9, `step` 14 (stroke 2.2): one frame. Stopped, it starts the run
    paused and steps once; running, it pauses and steps. F3.
 
-**Row 2, only while running** (margin-top 4; the pill grows down, 120 ms ease-out; at Stop it
-folds away): **Edit | Test**, a *choice* (below) filling the row's whole width, the two halves
+**Row 2, only while running in Editor** (margin-top 4; the pill grows down, 120 ms ease-out; at
+Stop, or on switching to Game, it folds away: in Game nothing is being edited, so it has nothing
+to say; the setting is kept and shows again in Editor): **Edit | Test**, a *choice* (below) filling the row's whole width, the two halves
 equal (flex 1).
 - **Test** (`flask`) — what you change lasts until Stop, like Unity's play mode. **Every run
   starts in Test** (the user, 2026-12-20), whatever the last run used.
@@ -267,7 +268,7 @@ Padding 5, gap 2, radius 16. Tool buttons 30 × 30, radius 9, icon 17 (stroke 1.
 1. **Editor | Game** — a choice (4.2): `editor-view` + "Editor", `game-view` + "Game". F4.
    - **Game:** you see and control the game. The game's own camera, your keyboard and mouse go
      to the game (the cursor is the game's), and **the rest of the editor hides**: both corners
-     (hierarchy, inspector, people), the tools. Only the run pill (with Edit | Test) and this
+     (hierarchy, inspector, people), the tools. Only the run pill (one row: Pause · Stop · Step) and this
      pill, folded to just Editor | Game, stay. Like Unity's Game window.
    - **Editor:** you control the camera and edit: the free camera, your keyboard and mouse go to
      the editor, and the corners, panels and tools come back exactly as you left them (open or
@@ -492,7 +493,7 @@ per frame. Re-bake when the UI scale changes. This replaces the line-drawn shape
 | Board | Shows |
 |---|---|
 | R10Stopped | Stopped: Pause, Play, Step; Editor \| Game first in the tool pill; Full screen by History |
-| R10RunGame | Play switches to Game: only the game, the run pill (Edit \| Test, Test on) and Editor \| Game; corners and panels hidden |
+| R10RunGame | Play switches to Game: only the game, Pause · Stop · Step and Editor \| Game; corners, panels and Edit \| Test hidden |
 | R10RunEditor | Running in Editor: the free camera, the corners and tools back, the scene panel open |
 | R10RunEdit | Running in Scene, Edit: tuning the running bard, inspector open |
 | R10EditTip | Hovering Edit, its tooltip |

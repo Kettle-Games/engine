@@ -181,13 +181,14 @@ user settled on three separate places:
 - **The run pill holds only the run: Pause · Play · Step.** It never changes width, so Stop lands
   where Play was. **Pause** works before Play too (the run starts paused on its first frame);
   **Step** (F3) advances one frame. Play is blue; running, it becomes the blue Stop with the run time.
-- **While the game runs, the run pill grows a second row: Edit | Test.** Both named, the current
-  one filled, the pair filling the pill's width; it folds away at Stop. **Every run starts in
+- **While the game runs in Editor, the run pill grows a second row: Edit | Test.** Both named, the
+  current one filled, the pair filling the pill's width; it folds away at Stop and in Game, where
+  nothing is being edited. **Every run starts in
   Test** (changes last until Stop, like Unity's play mode); **Edit** keeps what you change in the
   scene. Ctrl L.
 - **Editor | Game starts the tool pill** (F4), like Unity's Scene and Game windows. **Game:** you
   see and control the game: its camera, your keyboard and mouse, and the rest of the editor (the
-  corners, hierarchy, inspector, tools) hides; only the run pill and Editor | Game stay.
+  corners, hierarchy, inspector, tools) hides; only Pause · Stop · Step and Editor | Game stay.
   **Editor:** you control the camera and edit with the hierarchy and inspector; everything comes
   back as you left it. Play switches to Game, Stop to Editor, and you can switch any time without
   stopping. A gamepad always drives the running game.

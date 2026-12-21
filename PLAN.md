@@ -251,7 +251,7 @@ https://claude.ai/artifact/5x2nh4gxnwGRsosq3wfjrS. The editor has its own neutra
 the boards and an edit-script check.
 - **E1 Running or stopped; Scene or Game** (revised 2026-12-20, round 10). The run pill at the top centre is
   Pause · Play · Step (Ctrl P; Pause F2, also before Play; Step F3; no Restart). Stopped, edits change the scene's
-  base. While running it grows a second row **Edit | Test** (Ctrl L; every run starts in Test: changes last until
+  base. While running in Editor it grows a second row **Edit | Test** (Ctrl L; every run starts in Test: changes last until
   Stop, whose toast offers *Keep them*; Edit keeps them in the scene); edits never toast. **Editor | Game** (F4) starts
   the tool pill: Editor is a free fly camera with Unity's scene-view controls, picking, gizmos and panels, and the
   game gets no keyboard or mouse; Game is the game's camera and all input, and the rest of the editor hides (only
