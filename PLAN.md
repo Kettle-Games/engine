@@ -76,7 +76,7 @@ Written 2026-12-17, before a long unattended run. The user is out for ~8 hours a
 
 Question: starting from nothing, with no plan and nothing built, what is the best long-term shape? We compared
 stock Godot, a Godot fork, Stride, staying on Unity and adding tools, and our own engine against the goals in
-`docs/Vision.md`. **Our own engine still wins.** The things that make Kettle worth having are how the editor and
+`docs/Vision.md` (the five starting goals: `docs/Goals.md`). **Our own engine still wins.** The things that make Kettle worth having are how the editor and
 runtime work: no play mode, edits that stick, one command layer, agents driving the running game. No existing engine
 offers them, and each one's design works against them. The commodity parts (GPU, window, input, audio device,
 physics) are already libraries. Agents are cheap, and a small C# codebase is one they can hold in mind and check
