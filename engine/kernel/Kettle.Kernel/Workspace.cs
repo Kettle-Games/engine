@@ -36,7 +36,9 @@ public sealed class Workspace
         var report = new SceneFormat.ReadReport();
         var data = SceneFormat.Load(Abs(path), report);
         foreach (var r in report.Repairs) Log.Warn(r);
-        d = new SceneDoc { Path = path, Data = data, Dirty = report.Repairs.Count > 0 };
+        // a file it uses was moved outside the editor: the stored path is refreshed on the next save
+        bool stale = Root != null && StaleAssetPath(data);
+        d = new SceneDoc { Path = path, Data = data, Dirty = report.Repairs.Count > 0 || stale };
         Scenes[path] = d;
         order.Add(path); OpenVersion++;
         return d;
@@ -55,6 +57,21 @@ public sealed class Workspace
     {
         if (!Scenes.Remove(path)) throw new CommandError($"scene {path} isn't open");
         order.Remove(path); OpenVersion++;
+    }
+
+    /// <summary>Whether a file reference in <paramref name="data"/> names a path the file index no longer has for its ID.</summary>
+    bool StaleAssetPath(SceneData data)
+    {
+        bool Stale(Value v)
+        {
+            if (v == null) return false;
+            if (v.IsAsset) return Files.PathOf(v.AssetId) is { } p && p != v.AssetPath;
+            if (v.Kind is not (ValueKind.Array or ValueKind.Object)) return false;
+            for (int i = 0; i < v.Count; i++) if (Stale(v[i])) return true;
+            return false;
+        }
+        foreach (var o in data.Objects) foreach (var c in o.Components) foreach (var f in c.Fields) if (Stale(f.Value)) return true;
+        return false;
     }
 
     public string Abs(string relative) => Root == null ? throw new CommandError("this workspace has no folder") : System.IO.Path.Combine(Root, relative);

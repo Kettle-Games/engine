@@ -30,4 +30,8 @@
     <ProjectReference Include="../../shells/Studio/Kettle.Shell.Studio/Kettle.Shell.Studio.csproj" />
     <PackageReference Include="StbImageSharp" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- a port's own checks live beside it (ports/bards/checks: its try script) -->
+    <Compile Include="../../ports/*/checks/**/*.cs" LinkBase="ports" />
+  </ItemGroup>
 </Project>

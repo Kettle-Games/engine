@@ -1,7 +1,9 @@
 # Kettle — the engine plan
 
 **Summary**
-- Kettle, built native-first in `engine/` on branch `next` (it becomes `main` at milestone 13). No Unity compat.
+- Kettle, built native-first in `engine/` on branch `next`; it replaces `main` when the user decides
+  (`docs/ReplacingMain.md`). A general engine: Unity's names in the API and the Unity converter (`modules/Unity`) are a
+  bridge for bringing projects in, and what only one game needs lives in its port (`ports/<game>`).
 - Layers, arrows only pointing down: **shells** → **kernel** → **runtime** → **platform layer** → SDL3, .NET 10, Jolt.
 - Two programs: `kettle-player` (runtime + platform, compiled ahead of time, ships) and `kettle` (the editor: all layers).
 - Commands write **saved (authored)** data; the **live** game derives from it; scripts change live state only.
@@ -178,12 +180,15 @@ One renderer, never separate pipelines. Quality tiers (low, medium, high, ultra)
 overridable per platform. A render graph describes the frame: each feature is a pass declaring reads and writes;
 tiers add or swap passes. Forward+ (clustered lights) by default; one PBR metallic-roughness material matching glTF;
 post-processing in URP's order set by blended volumes; TAA and AMD FSR built in (DLSS, XeSS only as optional
-modules). SDL3 GPU is the portable baseline; the GPU layer leaves room for direct D3D12/Vulkan (Vortice) and Metal
-(SharpMetal) back ends with ray tracing, bindless and mesh shaders, built no earlier than milestone 15. No shader
+modules). SDL3 GPU is the portable baseline; the GPU layer leaves room for direct back ends with ray tracing, bindless and
+mesh shaders (milestone 15, designed 21 Dec in `notes/render.md`: Vulkan through Vortice.Vulkan first, then D3D12,
+then Metal; paused until the user's PC test). No shader
 stutter: background compile with a fallback, pipelines gathered and warmed at build and load. HDR output. Lighting
 by tier: baked lightmaps and probes → runtime probes → ray-traced GI, from the same scenes. Shaders are written in
-Slang and compiled to SPIR-V, DXIL, MSL and WGSL. Textures cook to KTX2 + Basis Universal, BC/ASTC where quality
-needs it.
+HLSL and compiled by DXC to SPIR-V and DXIL; SPIRV-Cross turns the SPIR-V into MSL for Metal (Slang's only NuGet
+package was too young; revisit later). A game can add its own surface details to Kettle's shaders, and its shader
+names map onto Kettle's (`docs/Shaders.md`). Textures cook to KTX2: BC7/BC5 on desktop, ASTC on mobile (Basis
+Universal has no NuGet package).
 
 ## 9. Build targets (no active target)
 
@@ -204,14 +209,16 @@ Player binary size (and each module's own size budget in `module.json`), startup
 
 ## 11. Capture (milestone 8b)
 
-Live capture (async GPU readback → the hardware encoder; its own thread; no per-frame allocation). Offline render
+Live capture (async GPU readback → a writer thread; no per-frame allocation). Offline render
 by replaying a recording frame by frame with a fixed step: any resolution and tier, supersampling, accumulated motion
 blur, audio rendered in lockstep (optional stems per bus), optional layers (no UI, UI only, depth). A cinematic camera
 (paths, focus, dolly, photo mode) with camera paths and shot lists as versioned text files; a Mark key during play.
 Kernel commands: capture start/stop, render replay, render shotlist; each output has a manifest (commit, scene,
 recording, seed, settings). Every render is checked for dropped or black frames, EBU R128 loudness and A/V sync.
-Outputs: SVT-AV1, hardware H.264/HEVC/AV1, minimp4 and libwebm containers, FLAC and Opus, 16-bit PNG/EXR + WAV
-masters. No FFmpeg in the engine (a user-installed one may run as an outside tool).
+Outputs today: Y4M video, float WAV and PNG masters; MP4 through a user-installed ffmpeg, run as an outside tool.
+Planned: share-ready MP4 and WebM with no install (the encoder is the user's decision: our own NuGet build or each
+platform's encoder), 16-bit PNG/EXR masters, stems per bus, social presets and a replay buffer (`docs/Goals.md`, goal
+4). No FFmpeg inside the engine.
 
 ## 12. Milestones, each with its headless check
 
@@ -235,12 +242,17 @@ Each ends in a commit, a push to `next` and a `STATUS.md` entry.
 | 11 | **Studio shell** (Unity-familiar, full project window), with the Changes panel, before-and-after pictures of scene changes, history and locks in both shells, and a CI check that posts those pictures on pull requests | both shells edit the same game |
 | 12 | **Android and Quest** | Meadow on a phone and a headset |
 | 12b | **Networking** (rooms, synced objects, RPCs, Steam relay), **full UI, animation, terrain, XR** as modules carried over from main | each module's checks pass; two players join Meadow |
-| 13 | **Bards moves over** (converter for scenes and scripts) | Bards plays on this engine; `next` becomes `main` |
-| 14 | **Web** (if the research says ready) | Meadow in a browser tab |
-| 15 | **Ultra tier:** direct back ends, ray tracing | ultra-tier screenshots on capable hardware |
+| 13 | **Bards moves over** (converter for scenes and scripts) | Bards plays on this engine; then `next` replaces `main` when the user decides |
+| 13b | **A general engine** (21 Dec): Bards-only code moves to `ports/bards` (shader names, roads and masonry, scatter, the try tool) | the `engine-names-no-game` check passes; Bards looks the same |
+| — | **The user's PC test** | Bards played on the user's Windows PC; gates milestone 15 |
+| 14 | **Web** (`docs/Web.md`: needs SDL and Jolt built for the browser ourselves) | Meadow in a browser tab |
+| 15 | **Ultra tier:** direct back ends, ray tracing (designed; paused until the PC test) | ultra-tier screenshots on capable hardware |
+| 16 | **The flagship goals' gaps**, in the order at the end of `docs/Goals.md` (agent tools first, already started) | each goal's checks |
 | — | **Alongside:** consoles and web research | a written answer before milestone 5 |
 
 ## 13. Libraries (from the engine study; each licence re-checked when added to `THIRD_PARTY.md`)
+
+The engine study's list, kept as options. What is actually used, with licences, is `THIRD_PARTY.md`.
 
 System.Text.Json (source-generated) and MemoryPack; zstd; XxHash128; SDL3, later Vortice and SharpMetal; Slang;
 SharpGLTF; ufbx; meshoptimizer; KTX-Software and Basis Universal; Jolt; Box2D v3; DotRecast; Steam Audio; HarfBuzz
@@ -286,3 +298,58 @@ Vulkan is present and are skipped with a note when it isn't.
 - Presence (selection, camera, follow), a change feed, soft locks while dragging or typing, hard locks through LFS,
   undo per person, roles (owner, editor, viewer, an agent limited to given folders), catching up from the command log
   after being offline. Only saved data is shared; each person runs their own game.
+
+## 18. Backlog (from the Godot source study, `docs/research/godot/README.md`, 21 Dec)
+
+Numbers are the study's: L = "What to learn", B = "Where Kettle can do better". Each item has an owner lane.
+
+**Part A: robustness, now (engine lane).**
+- A1. Checks fail on any Error log line, crash or leak unless the check allow-lists it (L21, B21).
+- A2. Warnings as errors in engine/.
+- A3. An exception guard on every component callback: logged once with its stack, that component disabled, the game
+  keeps running (L20). The editor host writes a crash file (version, GPU, recent log) and offers it next launch (B22).
+- A4. A component whose script doesn't compile keeps its saved fields through every write, shown as missing, and
+  comes back when the type compiles (L3; goal 6's one silent data-loss path).
+- A5. Zero pipelines compiled at draw time: render counts them, a headless check fails when the count isn't zero (B14).
+
+**Engine lane** (kernel, runtime, physics, input, audio, animation, player, pipeline):
+- Physics: Jolt collision layers with a per-object mask, after Godot's `jolt_layers.cpp` (L7, credited in
+  THIRD_PARTY.md); bodies added in batches, a shape rebuilt at most once a step, trigger exits then enters delivered on
+  the main thread after the step (L8); a character controller on Jolt's CharacterVirtual that climbs stairs, with
+  IsOnFloor/FloorNormal/PlatformVelocity, interpolation on by default and teleports detected (B17).
+- Input: "just pressed" kept per frame and per physics step, circular rescaled stick deadzones, merged mouse motion
+  (L13); runtime rebinding saved with conflict checks and glyphs, per-player devices, hold/double-tap/chord,
+  switchable action maps, typed action handles (B18).
+- Audio: a short fade when a sound stops, volume ramps within a block, bus settings swapped by pointer and freed on the
+  main thread (L12); play at an exact audio-clock time, a global voice budget with priorities, music transitions on
+  the next beat or bar (B20).
+- Animation: one mixing core under player and graph, method and audio tracks, IK and look-at as weighted modifiers, a
+  Tween builder (L14); typed parameters and C# transition predicates, a live state view, inertialization (B19).
+- Kernel and runtime: handles with a generation for commands, undo, queries and GPU resources (L1); source-generated
+  reflection with typed hints (L2); format habits: random IDs, a version in every file, ordered upgrades, the lowest
+  version that holds the file (L4); pause by inheritance (L5); owner-scoped unique names, autoloads, per-platform
+  setting overrides, errors that name the fix (L6); hierarchy changes queued and applied at one point in the frame
+  (B24); editor state in side tables keyed by persistent ID (B23); history that survives restarts, records who, and
+  covers file moves and imports (B3); atomic writes and a journal written before each command applies (B4).
+- Hot reload in the running game, two tiers: method-body edits through .NET Hot Reload, structural edits by a swap
+  with state carried by Kettle's serializer, and an "unload blocked by X" diagnostic (B2).
+- Stability: a leak report at exit that fails CI (L21), debug-only thread guards (L22), CI contracts (fast static
+  checks first, the public API diffed against the last release, the editor opened headless) and `[Obsolete]` shims
+  (L23, L24), a native crash net in shipped players (B22).
+- Pipeline: automatic mesh LODs at import with meshoptimizer (L10; render picks them by screen-space error).
+
+**Render lane:** background pipeline compiles when a material is set, a fallback shader instead of a wait, the
+late-compile counter for A5 (L9, B14); LOD selection by screen-space error (L10); surface-only materials with a
+`light()` hook (L11); one pipeline whose tiers never change a material's look (B13); device-loss breadcrumbs,
+recreation and a D3D12/Vulkan fallback (B15); a depth-pyramid occlusion test and shadow sizes by budget (B16); golden
+image comparisons (B21).
+
+**Editor lane:** the viewport's instant G/R/S with axis locks, vertex snap, live material preview, drag to place,
+camera piloting (L15); inspector revert arrows, favourites, section copy/paste, scrubbable numbers, automatic undo
+names (L16); undo merging by command, target and field, closed on pointer release (L17); familiar keys and "save
+branch as prefab" (L18); a theme from two colours and contrast, applied live, and floating docks (L19, B11); overrides
+shown per field with revert and push-to-prefab (B5); authored versus spawned shown, with keep (B6); shared assets
+shown with "make a copy" (B8); one Ctrl K search over commands, objects, assets, properties and settings (B9); undo
+toasts instead of modal dialogs (B10); new objects where the camera looks (B12).
+
+**Net lane:** agents as first-class users through `kettle mcp` (B25).

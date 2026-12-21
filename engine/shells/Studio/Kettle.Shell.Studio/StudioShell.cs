@@ -1715,9 +1715,10 @@ public sealed partial class StudioShell : IShell
         public Icon Icon;
     }
 
-    /// <summary>A row's icon in the scene panel: what the object is (a light, a camera, a sound, a shape), a folder for
-    /// a group with nothing on it but its place, else a cube.</summary>
-    static Icon IconOf(ObjectData o)
+    /// <summary>A row's icon in the scene panel: what the object is (a light, a camera, a sound, a shape; Kettle's and
+    /// Unity's own types, then the game's as its project names them in "icons"), a folder for a group with nothing on it
+    /// but its place, else a cube.</summary>
+    Icon IconOf(ObjectData o)
     {
         foreach (var comp in o.Components)
             switch (comp.Type)
@@ -1725,17 +1726,29 @@ public sealed partial class StudioShell : IShell
                 case "Light":
                     return comp.Get("kind")?.AsString is { } kind && kind.Equals("directional", StringComparison.OrdinalIgnoreCase) ? Icon.Sun : Icon.Light;
                 case "Camera": return Icon.Camera;
-                case "AudioSource" or "MusicZone": return Icon.Music;
+                case "AudioSource": return Icon.Music;
                 case "Terrain": return Icon.Terrain;
-                case "Atmosphere" or "Fog" or "GroundFog" or "Volume" or "Sky" or "Skybox" or "DayNightCycle": return Icon.Sky;
-                case "ParticleSystem" or "Particles" or "VisualEffect" or "TrailRenderer": return Icon.Effect;
-                case "WaterBody" or "Water": return Icon.Water;
+                case "Fog" or "Volume" or "Skybox": return Icon.Sky;
+                case "ParticleSystem" or "VisualEffect" or "TrailRenderer": return Icon.Effect;
             }
+        if (k.Project?.Icons is { Count: > 0 } icons)
+            foreach (var comp in o.Components)
+                if (icons.TryGetValue(comp.Type, out var named) && ProjectIcon(named) is var icon && icon != Icon.None) return icon;
         if (o.GetComponent("Shape")?.Get("mesh")?.AsString is { } mesh)
             return mesh switch { "sphere" => Icon.Sphere, "plane" => Icon.Plane, _ => Icon.Object };
         bool bare = true;
         foreach (var comp in o.Components) if (comp.Type != "Transform") bare = false;
         return bare && o.Children.Count > 0 ? Icon.Folder : Icon.Object;
+    }
+
+    readonly Dictionary<string, Icon> projectIcons = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>An icon the project names ("sky", "music", "water", "scatter"): the editor's own by that name, or none.</summary>
+    Icon ProjectIcon(string name)
+    {
+        if (projectIcons.TryGetValue(name, out var icon)) return icon;
+        if (!Enum.TryParse(name, true, out icon) || icon == Icon.None) { icon = Icon.None; Log.Warn($"the project's icons: no icon \"{name}\" (the editor's are {string.Join(", ", Enum.GetNames<Icon>().Skip(1)).ToLowerInvariant()})"); }
+        return projectIcons[name] = icon;
     }
 
     /// <summary>A hierarchy row's height: 28 in the scene panel, 22 docked.</summary>
