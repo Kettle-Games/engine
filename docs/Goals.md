@@ -1,8 +1,11 @@
-# Kettle — the five starting goals
+# Kettle — the flagship goals
 
-Written 2026-12-21 from the user's own words. These are what make Kettle worth building. `docs/Vision.md` is the
-longer "why"; `PLAN.md` and `engine/PLAN.md` the order of work. When two designs are otherwise equal, pick the one
-that serves these better. Each goal has a measurable proof, so "done" is a check, not an opinion.
+Written 2026-12-21 from the user's own words; more may come. These are Kettle's flagship features: what makes it
+unique and a clear improvement over other engines. This file is the one source for them (it replaces
+`docs/Vision.md`); the plan page shows a copy. `engine/PLAN.md` is the order of work, `engine/STATUS.md` what works.
+When two designs are otherwise equal, pick the one that serves these better. Before a feature is called done,
+compare it with how Godot and Unity do it (`engine/docs/research/godot/`), so "better than others" is checked. Each goal has a measurable proof, so
+"done" is a check, not an opinion.
 
 1. **Fast iteration.** Compile and start times get out of the way.
 2. **Live collaboration** with real people and with agents, in the same session.
@@ -10,13 +13,21 @@ that serves these better. Each goal has a measurable proof, so "done" is a check
    interface when one is needed.
 4. **Easy video and audio capture**, made for content to share on social media.
 5. **Easy for agents to run and manipulate.**
+6. **One shared history, no saves.** How Kettle handles changes and saving: every edit by anyone is kept in one
+   history that lasts, there is no Save step, and no work is ever lost, not even in a crash.
+7. **Outside AI tools drive the game live, voice included.** Kettle builds no voice feature: tools that already
+   listen and act all the time plug in as agents and edit the running game.
+8. **One project, every platform.** No "active target"; one project builds for all of them.
+9. **Merging without conflicts.** Plain-text data merged per property, so people rarely clash.
+10. **Lean, fast, and yours.** Small, quick, no hidden overhead, no fees and no vendor risk.
+11. **Better terrain and UI** than the clunky systems in other engines.
 
 Status words: **have** (on `next`, with a check), **gap** (planned work), **blocked** (needs a decision).
 
 ## 1. Fast iteration
 
-How: no play mode (the game is always running, Play/Stop is instant), edits apply live and stick, data reloads
-live, code hot-reloads under the running game, and the shipped player is compiled ahead of time so it starts at once.
+How: Play and Stop are instant and run in the editor's own window, edits made while running can be kept, data
+reloads live, code hot-reloads under the running game, and the shipped player is compiled ahead of time so it starts at once.
 
 - **Have:**
   - Hot reload: scripts compile in memory (Roslyn) and swap under running objects, keeping their fields. A compile
@@ -95,6 +106,109 @@ screen, read the world through queries, see it through screenshots, and drive in
   - One short page for agents (`docs/Agents.md`): how to run, look, change, check and undo.
   - Agent-readable errors: every refused command says why and what would work.
 
+## 6. One shared history, no saves
+
+This is one feature: how Kettle handles changes and saving.
+
+How: like Figma, there is no Save step. Every edit is a command, so the history is simply the list of commands: who or
+what made it (a person, an agent, a script, a peer), when, and what it changed. Each command goes to the log before
+it applies and to its file soon after, so a crash or a killed process loses nothing. Undo, the change feed, named
+versions and source control are views of that one history, not separate systems. Edits made while the game runs are
+kept per object ("Save play mode edits"); a script moving something is never mistaken for an edit.
+
+- **Have:**
+  - No Save button or unsaved marker in the editor.
+  - Every command logged before it applies; a killed session's edits come back from the log and stay undoable
+    (`crash-recovery`, `open-scenes-recover`). Moving or renaming an open scene writes it first.
+  - Undo and redo for every edit, whoever made it, with groups, named checkpoints, "back to a checkpoint" and
+    reverting one old edit while keeping later ones (`commands`, `groups-and-timeline`); undo per person in a
+    shared session.
+  - History of any object, property or file across checkpoints, and restoring one as an undoable edit
+    (`changes-git`); checkpoints are git commits underneath, made by the engine.
+  - The History panel: the timeline, who did what, checkpoints, the selection's history.
+- **Gap:**
+  - One history with no seam: today undo reaches back through the current session (and a crash), and checkpoints
+    reach further. Undo and "show me this object a week ago" should work the same after closing the editor, a
+    restart, a pull from a teammate or on another machine.
+  - Checkpoints made automatically (on idle, on close, before risky commands), so nobody thinks about commits;
+    named checkpoints stay for moments people want to mark.
+  - Rewind the world to a time ("ten minutes ago") while keeping later, unrelated edits.
+  - Checks: close and reopen a project several times and still undo the first edit; kill the editor at random points
+    in a long scripted session (sculpting, moving, renaming, joining a session) and lose nothing, on Windows too;
+    the log flushed safely to disk for power loss.
+  - An editor that drops out of a shared session and reconnects loses nothing (partly done: catch-up after going
+    offline).
+  - Assets edited outside Kettle (a texture saved in another program) picked up, with the old version in the history.
+  - Files moved or renamed outside the editor (git, the file manager, an agent) keep their IDs, so no reference
+    breaks (done on a branch, in review).
+  - Components whose script doesn't compile keep their saved fields through the next write: with no Save step, this
+    is the one silent data-loss path (engine lane, after the Bards cleanup).
+
+## 7. Outside AI tools drive the game live, voice included
+
+How: Kettle doesn't listen, parse speech or ship a voice assistant (the user's call; a built-in one was tried and
+removed on 2026-12-18). Voice and AI tools that already run all the time are better at that. Kettle gives them a way
+in and lets them act as an agent: the same commands, queries, screenshots and undo as everyone else (goal 5), fast
+enough to follow speech.
+
+- **Have:** agents join a live session with a role limited to folders; every edit shows the next frame, in the feed,
+  and is undoable; selection, hover and pointing are in the feed.
+- **Gap:**
+  - The entry: `kettle mcp` (goal 5, in progress), attachable to the running editor the user is in, not only to a
+    headless copy.
+  - Context for "this", "that one" and "over there": the user's selection, what they point at and the camera, as
+    queries the tool can read at any moment.
+  - Speed: a command from an attached tool applied and visible within one frame; a budget in CI.
+  - Grouping: a tool's burst of edits ("rounder… a bit more… no, back") is one undo and one feed entry when it asks.
+  - A check where a scripted "voice tool" process drives the editor through the entry while a person edits.
+
+## 8. One project, every platform
+
+How: no "active target". `kettle build --target X` or `all`, from one project state, with each platform's settings
+beside the others.
+
+- **Have:** builds for Windows, Linux, Steam Deck, Mac, iPhone/iPad, Android and Quest (`build-two-targets`, the
+  per-platform checks); the table of what runs today is in `engine/STATUS.md` ("Platforms: what runs today").
+- **Gap:** the web (Jolt built ourselves for wasm, SDL built for the browser); Jolt for iPhone (same build); real
+  devices (an iPhone, a headset) and Apple signing; consoles (research done, partner access needed).
+
+## 9. Merging without conflicts
+
+How: scenes, prefabs and data are plain text with stable IDs. Kettle's merge driver matches objects by ID and merges
+each property on its own, so a conflict only happens when two people changed the same property of the same object,
+and then it comes back as data with both values to pick from.
+
+- **Have:** the merge driver, registered by `kettle new`; conflicts as data, resolved as undoable edits
+  (`scene-merge`, `changes-git`); terrain strokes merge like text.
+- **Gap:** sibling order moved on both sides; restore for files that aren't open; `share`/`get latest` checked
+  against a real remote; pictures of what changed in the Changes panel.
+
+## 10. Lean, fast, and yours
+
+How: our own small code for what makes Kettle Kettle, proven libraries for the commodity parts (SDL3, Jolt, .NET),
+permissive licences only, and budgets that fail a push.
+
+- **Have:** budgets on every push: player size (8 MB) and start (250 ms), each module's size, and zero allocations a
+  frame in the loop, renderer and audio; no fees; no dependency on a single company's release schedule (physics stays
+  on Jolt, built ourselves where its packages stop).
+- **Gap:** crash reports and a GPU report in every log; a playtest across NVIDIA, AMD, Intel and Steam Deck; frame
+  time budgets on real hardware (the PC test); open source when the user chooses.
+
+## 11. Better terrain and UI
+
+How: the systems that are clunky in other engines are rebuilt as data and commands (`docs/TerrainEditor.md`,
+`docs/UI.md`).
+
+- **Terrain have:** sculpt, paint, scatter and grass brushes on the running world, each stroke one undoable edit and
+  one line in the file (so strokes merge), shown dab by dab at 0 B a dab (`terrain-brush`, `bards-terrain-brush`).
+- **Terrain gap:** strokes as non-destructive layers you can reorder, hide and edit later; generators a game teaches
+  its own vocabulary (roads, rivers, woods); chunks, LODs and culling for big terrains; painting without re-uploading
+  the whole picture.
+- **UI have:** flexbox layout, styles as data, SDF shapes, glass with a real blurred backdrop, gamepad focus, world
+  and VR panels; the editor itself is built with it.
+- **UI gap:** one UI system for the editor and games (today two modules: the editor's `UI` and the games' `GameUI`),
+  live editing of a game's UI in the editor, typing in the player, text shaping for every language.
+
 ## Order
 
 These follow the current work (taking Bards-specific code out of the engine, then the user's PC test):
@@ -104,3 +218,41 @@ These follow the current work (taking Bards-specific code out of the engine, the
 3. The shell contract, template and agent-built shell (goal 3). Editor lane.
 4. Replay buffer and social presets (goal 4). Render lane, after the encoder decision for MP4.
 5. Two-machine session (goal 2), once the user has the machines.
+6. The seamless history and the kill test (goal 6). Engine lane, with editor for the History panel.
+7. Goal 7's entry, context and speed follow `kettle mcp` (net lane).
+8. Terrain layers and generators, and one UI system (goal 11), after the Bards port settles.
+
+## Also true of Kettle
+
+Not flagship goals, but rules every design keeps (from the 2026-12-18 vision, now folded in here):
+
+- **A general engine.** One of each part, for any of the user's games: 3D now, 2D later, any genre. Bards is the
+  first game and the proving ground, never the definition: what only one game needs lives in that game's port
+  folder (`engine/ports/<game>`) or an optional module, and a check fails if a game's name appears in engine code.
+- **Familiar to Unity developers.** Components, Start/Update, Transform and prefabs, so the first week is mostly
+  recognition. The Unity converter is a bridge for bringing projects in, not the foundation.
+- **Saved and live are separate.** Commands change the saved data; the running game is derived from it and can be
+  thrown away. This is what makes edits stick, undo and safe live edits simple.
+- **VR as a way to work.** Sculpt and place in the running world with a headset on, writing straight into the data.
+- **An editor that feels good.** Modern, clean, quiet and obvious, with a little personality; the user's design is in
+  `docs/EditorSpec.md` and `docs/EditorLook.md`.
+- **Open source when the user chooses**, under Kettle's own names.
+
+## Why our own engine
+
+Checked from first principles on 2026-12-18 against staying on Unity and adding tools, stock Godot, a Godot fork and
+Stride. The goals above are about how the editor and runtime work, which no existing engine offers and each one's
+design works against (Unity's play mode and domain reloads, Godot's separate game process). The commodity parts
+(windows, GPU, input, audio, physics) are already libraries: SDL3, Jolt, .NET. Agents are cheap, and a small C#
+codebase is one they can hold in mind and check headlessly. So we own the core and use libraries for the rest.
+
+**The costs, so the picture stays honest:**
+- **We own every bug, and we see fewer machines.** Everyday bugs in our small code are cheap: agents trace them and a
+  fix ships that day. The expensive kind is the long tail on hardware we don't own. Defences: libraries that have
+  seen that tail, crash reports and a GPU report in every log, a playtest across vendors before release (goal 10).
+- **Onboarding.** No tutorials, forum threads or hires who know Kettle, and AI models haven't learnt it from the web.
+  Defences: the Unity-familiar API, small readable code, docs in the repository, and an editor that carries most of
+  the learning for artists and designers.
+- **Consoles.** They need SDK access, a path for .NET NativeAOT and porting partners who don't know Kettle yet. This
+  is the one cost that could reverse the choice, so it was researched first (`engine/docs/ConsolesAndWeb.md`).
+- **The editor has to earn its place** against Unity's mature tools.

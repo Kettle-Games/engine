@@ -1,3 +1,6 @@
+> **Archive (21 Dec 2026).** This is the old engine's file (the code under `src/` on `main`). It is kept for its
+> history and is not kept up to date. Everything current starts at the repository's `README.md`.
+
 # Common brief for compat-area agents
 
 You are building one area of the Kettle engine's Unity compat layer (C:\Projects\kettle-engine; a .NET 10

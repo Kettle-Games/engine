@@ -1,0 +1,56 @@
+# Kettle
+
+A lightweight, open-source C# game engine (.NET 10, SDL3, Jolt) for any kind of game, with an editor built around
+live changes, one shared history and agents. Bards is the first game being brought over.
+
+This page is the index: every document, once, with what it is for. Each topic has one source; if two files disagree,
+the one listed here wins and the other is a bug to fix. The user's plan page (claude.ai) shows a copy of the goals,
+the plan, who works on what and what's waiting on the user, kept in step with these files.
+
+## Start here
+
+| What | File |
+|---|---|
+| **The goals**: Kettle's flagship features, why our own engine, the costs | [docs/Goals.md](docs/Goals.md) |
+| **Waiting on you**: decisions, things only you can do, defaults to overturn | [engine/QUESTIONS.md](engine/QUESTIONS.md) (top) |
+| **The plan**: layers, formats, milestones and their checks | [engine/PLAN.md](engine/PLAN.md) |
+| **What works today**: per milestone, with pictures; what runs on each platform | [engine/STATUS.md](engine/STATUS.md) |
+| **Try it**: Bards on your PC; a shared session | [engine/docs/TryBards.md](engine/docs/TryBards.md), [engine/docs/TrySession.md](engine/docs/TrySession.md) |
+| **Rules for agents** working in this repository | [CLAUDE.md](CLAUDE.md) |
+
+## Design
+
+| What | File |
+|---|---|
+| The editor: the final spec, then its look (boards and icons in `docs/editor-look/`) | [docs/EditorSpec.md](docs/EditorSpec.md), [docs/EditorLook.md](docs/EditorLook.md) |
+| The parts list: what is engine, what is a module, what belongs to a game | [docs/Core.md](docs/Core.md) |
+| Terrain editing (goal 11) | [docs/TerrainEditor.md](docs/TerrainEditor.md) |
+| UI (goal 11) | [docs/UI.md](docs/UI.md) |
+| File formats (version 1; version 2 is in the plan, §6) | [docs/Formats.md](docs/Formats.md) |
+| Shaders a game can use and extend | `docs/Shaders.md` (arriving with the render lane's next merge) |
+| Replacing `main` with Kettle: what changes, the options, the checklist | [engine/docs/ReplacingMain.md](engine/docs/ReplacingMain.md) |
+
+## Research and guides
+
+| What | File |
+|---|---|
+| Consoles and the web: what each needs | [engine/docs/ConsolesAndWeb.md](engine/docs/ConsolesAndWeb.md), [engine/docs/Web.md](engine/docs/Web.md) |
+| Steam: packaging and upload | [engine/docs/Steam.md](engine/docs/Steam.md) |
+| A study of Godot's source: what to copy, where Kettle can do better, what to match | [engine/docs/research/godot/](engine/docs/research/godot/README.md) |
+| The Unity API Bards uses (for the converter) | [engine/docs/bards-unity-api.md](engine/docs/bards-unity-api.md) |
+| Bards' port: what is Bards-only and lives outside the engine | [engine/ports/bards/README.md](engine/ports/bards/README.md) |
+| Libraries and their licences | [engine/THIRD_PARTY.md](engine/THIRD_PARTY.md) (Kettle), [THIRD_PARTY.md](THIRD_PARTY.md) (the old engine) |
+
+## Working logs
+
+Each lane's own running notes: what it tried, measured and decided along the way. Useful for detail; the files above
+are the summary. Anything for the user goes to "Waiting on you".
+
+[engine](engine/notes/engine.md) · [editor](engine/notes/editor.md) · [render](engine/notes/render.md) ·
+[net](engine/notes/net.md)
+
+## Folders
+
+- `engine/`: Kettle (branch `next`, becoming `main` when the user says so).
+- `src/`, `hosts/`, `projects/`, `tests/`, `tools/` at the root: the old engine that runs Bards on `main` today.
+  Its plan, status and questions are in [docs/archive/old-engine/](docs/archive/old-engine/), kept for history.
