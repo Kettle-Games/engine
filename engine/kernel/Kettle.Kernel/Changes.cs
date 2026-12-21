@@ -73,8 +73,52 @@ public sealed class Changes
         return g.Commit(message);
     }
 
+    // ---- automatic checkpoints (goal 6: nobody thinks about commits) ----
+
+    /// <summary>How long after the last edit an idle editor checkpoints by itself.</summary>
+    public static TimeSpan IdleAfter = TimeSpan.FromSeconds(60);
+    /// <summary>Whether this project checkpoints by itself (<c>changes auto on|off</c>; on by default once
+    /// <c>changes setup</c> has registered the merge driver, so a plain git checkout is never committed to unasked).</summary>
+    public bool AutoOn = true;
+    bool? autoRepo;
+    long autoSeq = -1;
+    DateTime autoTried;
+
+    /// <summary>Whether automatic checkpoints apply here: a git repository Kettle was set up in.</summary>
+    public bool AutoApplies => AutoOn && (autoRepo ??= k.Workspace.Root != null && SourceControl.Find(k.Workspace.Root) is { } g
+        && g.Git("config", "--get", "merge.kettle.driver").Code == 0);
+
+    /// <summary>Saves and checkpoints what changed since the last checkpoint, as "auto (why): …"; null when there was
+    /// nothing to keep, a merge is open, or automatic checkpoints don't apply. Named checkpoints are untouched.</summary>
+    public string Auto(string why)
+    {
+        if (!AutoApplies) return null;
+        var g = Git;
+        if (g.Merging || g.Conflicts().Count > 0) return null;
+        k.Save();
+        if (g.Status().Count == 0) return null;
+        string made = g.Commit($"auto ({why}): {Suggest()}");
+        if (k.History.Timeline.Count > 0) autoSeq = k.History.Timeline[^1].Seq;
+        return made;
+    }
+
+    /// <summary>Called by the editor's loop (any rate): once the last edit is <see cref="IdleAfter"/> old and not yet in
+    /// a checkpoint, makes one. Cheap until then (no allocation, no git).</summary>
+    public string Idle(DateTime utcNow)
+    {
+        var t = k.History.Timeline;
+        if (!AutoOn || t.Count == 0) return null;
+        var last = t[^1];
+        if (last.Seq == autoSeq || utcNow - last.Time < IdleAfter || utcNow - autoTried < TimeSpan.FromSeconds(10)) return null;
+        autoTried = utcNow;
+        try { return Auto("idle"); }
+        catch (CommandError e) { Kettle.Log.Warn("automatic checkpoint: " + e.Message); return null; }
+        finally { autoSeq = last.Seq; }
+    }
+
     void NeedClean(string what)
     {
+        Auto("before " + what);   // a step git can't undo starts from a checkpoint: nobody has to make one first
         k.Save();
         var st = Git.Status();
         if (st.Count > 0) throw new CommandError($"save a checkpoint before {what} ({st.Count} changed file{(st.Count == 1 ? "" : "s")}: {string.Join(", ", st.Take(3).Select(x => x.Path))})");

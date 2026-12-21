@@ -1218,3 +1218,12 @@ History without applying anything; later lines are dropped, since the session.lo
 the command log paused, so it isn't replayed. The file is opened per line, not held, so a killed kernel leaks
 nothing. Kernel hooks are a few lines in History.cs, Kernel.cs and CommandLog.cs (engine's; told engine).
 
+### Goal 6: automatic checkpoints (Dec 21)
+
+`Changes.Auto(why)` saves and commits "auto (why): <Suggest()>" when the tree changed. It skips an open merge, and a
+repository without the Kettle merge driver registered, so plain checkouts aren't committed to unasked. `Idle(utcNow)`
+fires once per newest timeline entry after `IdleAfter` (60 s), at most every 10 s. `NeedClean` (get latest, switch,
+merge) and `changes restore` checkpoint first instead of refusing. The editor's interactive loop calls Idle and, on
+quit, Auto("closing"). Headless and session copies don't, since a session copy isn't the user's repository. Program.cs
+is editor's; told editor.
+
