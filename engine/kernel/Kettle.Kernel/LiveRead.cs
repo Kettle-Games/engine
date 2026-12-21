@@ -13,6 +13,14 @@ public sealed partial class LiveBridge
     Behaviour LiveOf(ObjectId obj, ObjectId comp) =>
         LiveOf(obj)?.GetComponent(comp) is { isDestroyed: false } b ? b : null;
 
+    /// <summary>The active scene's running copy as a key, null when there's none: the same object for as long as one run
+    /// (and the scene held after it) lasts, a new one for the next. Compare by reference to tell a new run.</summary>
+    public object RunKey => Active;
+
+    /// <summary>The name of the object whose script made the one <see cref="LiveObject"/> last read (the inspector's
+    /// "by Bard"); null when that isn't known.</summary>
+    public string LiveObjectSpawnedByName => LiveObjectSpawnedBy?.entity?.name;
+
     /// <summary>Whether the running game has this object (and it isn't destroyed).</summary>
     public bool Exists(ObjectId id) => LiveOf(id) != null;
 
