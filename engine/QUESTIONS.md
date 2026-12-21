@@ -1,4 +1,43 @@
-# Kettle — questions and judgement calls (engine/)
+# Kettle — questions and judgement calls
+
+**Waiting on you** is the one list of what needs the user: decisions, things only they can do, and defaults they can
+overturn. The Coordinator keeps it current and the plan page shows a copy. Lanes add anything for the user here, not
+only in their notes. Below it, the judgement calls taken while working unattended, newest sections at the bottom.
+
+## Waiting on you (kept current; last updated 21 Dec 2026)
+
+**Decisions**
+1. **Replacing `main`:** option A, B or C, and where Bards is authored after the switch
+   ([docs/ReplacingMain.md](docs/ReplacingMain.md), §4 checklist).
+2. **Share-ready MP4 without ffmpeg** (goal 4): build an encoder ourselves as our own NuGet package, or use each
+   platform's own encoder (Media Foundation, VideoToolbox, Android's MediaCodec).
+3. **The web build:** build SDL for the browser ourselves, the same narrow exception as Jolt ([docs/Web.md](docs/Web.md)).
+4. **Quest:** take the OpenXR loader from Google's Maven (not NuGet).
+5. **Bards' look:** are the missing god rays and SSAO, and the fog density, acceptable for now?
+6. **Bards fixes to OK** (on a Bards branch, never its `main`): the upside-down map (one line); the boar's guarded box
+   at Bellow Woods 1; a nameplate in the hat (optional).
+
+**Only you can do**
+7. **Try Bards on your PC** (`.\engine\try-bards.ps1`, [docs/TryBards.md](docs/TryBards.md)). Ultra (milestone 15)
+   waits for this.
+8. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
+   places, a sunset at a known hour.
+9. **Second machine, Steam and devices:** a two-machine session ([docs/TrySession.md](docs/TrySession.md)), a Steam
+   test with two accounts, an Apple developer account and signing key, a real headset and iPhone.
+10. **Two branches waiting for you:** `claude/dreamy-ride-9ngtos` (`docs/Authorship.md`) and
+    `claude/jolly-wright-j7buel` (16 Unity screenshots).
+
+**Defaults taken that you can overturn**
+11. HDR output off by default. The editor follows your spec over the boards in four places (Play an equal third of
+    the run pill; the camera list centred on its button; Terrain in the tool pill; Move the default tool). Go Mono
+    (BSD) for monospace text. Bards' look numbers kept as Kettle's own documented defaults. The Bards port folder
+    inside `engine/` (`engine/ports/bards`).
+
+**Decided 21 Dec** (for the record): physics stays on Jolt, built ourselves for iPhone and the web as our own NuGet
+package, with no Evergine. Kettle is a general engine; Bards-only code moves to its port folder. The net lane builds
+the agent tools (`kettle mcp`) before the PC test.
+
+## Judgement calls
 
 Small decisions taken while working unattended: the safer, simpler option, written down so the user can overturn it.
 
