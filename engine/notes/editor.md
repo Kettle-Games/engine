@@ -5,6 +5,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 44 (automatic checkpoints in History):** net's automatic checkpoints (git commits "auto (why): …", goal 6)
+show in the History panel's "<object> in checkpoints" list dimmed, while named ones stay in full text
+(`HistoryPanel.IsAuto`). The new check history-auto-rows makes a named and an automatic checkpoint in a git copy of
+Meadow and tells them apart (4 s; skips without git). The timeline's rows are History entries, not commits, so
+nothing there changes; older rows restored from history.jsonl draw like any other.
+
 **Round 43 (past the kernel, Studio 8 → 5):** LiveRead grows `SpawnedTop` (what the game spawned outside the scene,
 top ones only, 0 B), `SpawnedChildren`, `Parent`, `Path`, `ActiveSelf`, `FieldsOf` (a type's card fields: switch,
 tooltip, range; no FieldBinding) and `CopyWith` (the scene's object with given values: the inspector's running copy).

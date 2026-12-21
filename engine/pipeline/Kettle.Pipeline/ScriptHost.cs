@@ -144,12 +144,35 @@ public sealed class ScriptHost : IDisposable
             }
         }
         build.Accept(p);
+        if (p.Delta != null) AfterUpdate();
         Errors = Array.Empty<string>();
         if (p.Delta != null) Patches++;
         if (p.AddedTypes > 0) runtime.Types.RegisterNew(Assembly);   // a new behaviour can be added at once
-        var report = new SwapReport { Patched = p.Methods, AddedMethods = p.AddedMethods, AddedTypes = p.AddedTypes, InPlace = true };
+        if (p.AddedFields.Count > 0) runtime.FieldsAdded(Assembly, p.AddedFields.Select(f => (f.Type, f.Name, f.Initialized)));
+        var report = new SwapReport { Patched = p.Methods, AddedMethods = p.AddedMethods, AddedTypes = p.AddedTypes, AddedFields = p.AddedFields.Count, InPlace = true };
         Log.Info(FormattableString.Invariant($"{name}: generation {Generation} patched in {clock.Elapsed.TotalMilliseconds:0} ms — {report}"));
         return (p.Methods, report);
+    }
+
+    /// <summary>What a hot reload agent does after an update: each loaded assembly's [MetadataUpdateHandler] clears its
+    /// caches, then updates. The runtime's own handler empties reflection's caches, so a field or method a patch added
+    /// is seen by reflection (the inspector's field lists) at once.</summary>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "editor only")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "editor only")]
+    static void AfterUpdate()
+    {
+        var handlers = new List<Type>();
+        foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (a.IsDynamic) continue;
+            try { foreach (var h in a.GetCustomAttributes<System.Reflection.Metadata.MetadataUpdateHandlerAttribute>()) handlers.Add(h.HandlerType); }
+            catch (Exception e) when (e is TypeLoadException or FileNotFoundException or CustomAttributeFormatException) { }
+        }
+        foreach (var step in new[] { "ClearCache", "UpdateApplication" })
+            foreach (var h in handlers)
+                if (h.GetMethod(step, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, [typeof(Type[])]) is { } m)
+                    try { m.Invoke(null, [null]); }
+                    catch (TargetInvocationException e) { Log.Warn($"hot reload: {h.Name}.{step} threw {e.InnerException?.Message}"); }
     }
 
     /// <summary>Unity's domain reload on entering Play: the same compiled code loaded afresh and swapped in, so every

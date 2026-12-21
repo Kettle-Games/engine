@@ -13,6 +13,14 @@ public sealed partial class LiveBridge
     Behaviour LiveOf(ObjectId obj, ObjectId comp) =>
         LiveOf(obj)?.GetComponent(comp) is { isDestroyed: false } b ? b : null;
 
+    /// <summary>The active scene's running copy as a key, null when there's none: the same object for as long as one run
+    /// (and the scene held after it) lasts, a new one for the next. Compare by reference to tell a new run.</summary>
+    public object RunKey => Active;
+
+    /// <summary>The name of the object whose script made the one <see cref="LiveObject"/> last read (the inspector's
+    /// "by Bard"); null when that isn't known.</summary>
+    public string LiveObjectSpawnedByName => LiveObjectSpawnedBy?.entity?.name;
+
     /// <summary>Whether the running game has this object (and it isn't destroyed).</summary>
     public bool Exists(ObjectId id) => LiveOf(id) != null;
 
@@ -128,6 +136,24 @@ public sealed partial class LiveBridge
             if (!b.Hidden && b.Name != LiveScene.EnabledKey)
                 into.Add(new TypeField(b.Name, b.FieldType == typeof(bool), b.Tooltip, b.Min, b.Max));
         return true;
+    }
+
+    /// <summary>The box around what the running object draws (its first component that knows one: a renderer, through
+    /// <see cref="ILocalBounds"/>), in its own space; false when nothing on it draws yet, or with
+    /// <paramref name="enabledOnly"/> when that component is off. Allocates nothing.</summary>
+    public bool TryLocalBounds(ObjectId id, bool enabledOnly, out Vector3 center, out Vector3 size)
+    {
+        center = size = Vector3.Zero;
+        if (LiveOf(id) is not { } e) return false;
+        foreach (var b in e.components)
+        {
+            if (b.isDestroyed || b is not ILocalBounds lb) continue;
+            if (enabledOnly && !b.enabled) return false;
+            if (!lb.TryLocalBounds(out var local)) return false;
+            center = local.center; size = local.size;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>The running object's children that the game spawned (not the scene's own, not destroyed), into
