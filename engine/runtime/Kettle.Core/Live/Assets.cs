@@ -89,9 +89,14 @@ public sealed partial class Runtime
     {
         if (!type.IsAssignableFrom(typeof(Texture2D)) || !IsPicture(path)) return null;
         // read ahead on a worker as the scene was being built: taken once (a failed one is read again here, with its warning)
-        if (r.picturesAhead.TryRemove(path, out var ahead) && ahead.GetAwaiter().GetResult() is { } early) return early;
+        if (r.picturesAhead.TryRemove(path, out var ahead))
+            using (pictureWaitZone.Begin()) if (ahead.GetAwaiter().GetResult() is { } early) return early;
+        using var zone = pictureZone.Begin();
         return r.Read(path) is { } bytes ? Texture2D.Decode(bytes, Path.GetFileNameWithoutExtension(path)) : null;
     }
+
+    static readonly Kettle.Platform.Zone pictureZone = Kettle.Platform.Profiler.Zone("picture decoded"),
+        pictureWaitZone = Kettle.Platform.Profiler.Zone("picture waited for");
 
     // "Assets/UI/icons.png" (the picture's one sprite) or "Assets/UI/icons.png#leaf" (one of a sheet's)
     static object LoadSprite(Runtime r, string path, Type type)
