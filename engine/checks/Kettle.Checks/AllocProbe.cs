@@ -63,3 +63,48 @@ static class AllocProbe
         return s;
     }
 }
+
+/// <summary>"Nothing allocates per frame", measured so that a one-off can't fail it: the frames run once counted; if
+/// any allocated, they run again, and only a second pass that allocates too fails. A real per-frame allocation repeats;
+/// a one-off doesn't (in full runs a window has seen about 8 KB once, with no JIT, exception or collection, in UI
+/// checks that pass alone: the size of the runtime's allocation context, so most likely its accounting, not our code).
+/// The one-off is kept in <see cref="SteadyAlloc.Note"/> with the frames it hit.</summary>
+static class SteadyAlloc
+{
+    /// <summary>What a pass that allocated looked like, when the second didn't (null: none did).</summary>
+    public static string Note { get; private set; }
+
+    /// <summary>Bytes the frames allocated on this thread: 0 when either pass allocated nothing. A failure message for
+    /// <see cref="Describe"/> lists the frames that allocated in both passes.</summary>
+    public static long Frames(int n, Action frame)
+    {
+        Note = null;
+        var first = Pass(n, frame, out string where1);
+        if (first == 0) return 0;
+        var second = Pass(n, frame, out string where2);
+        if (second == 0)
+        {
+            Note = $"a one-off {first} B (frames {where1}; {AllocProbe.Describe()}), none the second time";
+            Console.WriteLine("      " + Note);
+            return 0;
+        }
+        last = $"first pass {first} B at {where1}; second {second} B at {where2}";
+        return second;
+    }
+
+    static string last;
+    /// <summary>The frames that allocated in both passes, and what else happened, for a failure message.</summary>
+    public static string Describe() => last + "; " + AllocProbe.Describe();
+
+    static long Pass(int n, Action frame, out string where)
+    {
+        AllocProbe.Reset();
+        long total = 0;
+        var sb = new System.Text.StringBuilder();
+        long[] bytes = new long[n];
+        for (int i = 0; i < n; i++) { AllocProbe.Start(); frame(); total += bytes[i] = AllocProbe.Stop(); }
+        for (int i = 0; i < n; i++) if (bytes[i] > 0) sb.Append(sb.Length > 0 ? " " : "").Append(i).Append(':').Append(bytes[i]);
+        where = sb.ToString();
+        return total;
+    }
+}

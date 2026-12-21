@@ -5,6 +5,14 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 42 (the ~8 KB allocation flake):** engine saw ~8 KB once each in shell-director, ui-canvas and shell-template
+over 3 full runs (0 JIT, 0 GC, passes alone). Not reproduced here in 8 full runs. ui-canvas only draws into a canvas
+(no kernel, theme watch or feed), so it's below our code; a runtime pause from another thread
+(GetTotalAllocatedBytes(precise)) doesn't move the count (tried in a small program), so that isn't it either.
+`SteadyAlloc.Frames(n, frame)` (AllocProbe.cs): if a pass allocates, the frames run again and only a second pass
+that allocates fails; the one-off is printed with its frames. The three checks use it; any other "nothing
+allocates" check can.
+
 **Round 41 (LiveRead):** `kernel/Kettle.Kernel/LiveRead.cs` (partial LiveBridge, engine OK'd): the running game by
 id — Exists, Name, Spawned, TryWorld / TryParentWorld / TryLocal, Has (type or base, or a data component's name),
 HasComponent, ObjectsWith, TryRaw (plain fields as a Vector4, 0 B), Read, StartFields (fields + code defaults),

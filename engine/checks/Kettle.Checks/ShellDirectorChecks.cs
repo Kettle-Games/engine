@@ -89,14 +89,8 @@ static partial class EditorChecks
         // at rest it allocates nothing (after 120 frames' warm-up: a first-use growth seen once in a full run, not
         // reproduced; the failure says which frames allocated and whether the feed changed)
         Run(120);
-        AllocProbe.Reset();
-        long bytes = 0;
-        var which = new long[120];
-        string newestBefore = shell.Newest;
-        for (int i = 0; i < 120; i++) { AllocProbe.Start(); d.Frame(rest); bytes += which[i] = AllocProbe.Stop(); }
-        Expect.Equal(0L, bytes, "a frame at rest allocates nothing; " + AllocProbe.Describe()
-            + "; frames that did (frame:bytes) " + string.Join(" ", which.Select((b, i) => (b, i)).Where(x => x.b > 0).Select(x => $"{x.i}:{x.b}"))
-            + $"; feed {(shell.Newest == newestBefore ? "unchanged" : $"changed: \"{newestBefore}\" → \"{shell.Newest}\"")}; theme {Theme.Current.Name}");
+        long bytes = SteadyAlloc.Frames(120, () => d.Frame(rest));
+        Expect.Equal(0L, bytes, "a frame at rest allocates nothing; " + SteadyAlloc.Describe());
         shell.Dispose();
         Note.Add($"{shell.Commands.Sent.Count} commands sent: {string.Join(" | ", shell.Commands.Sent)}");
     }
