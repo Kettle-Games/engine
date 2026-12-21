@@ -82,6 +82,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     /// <summary>The level of detail each chunk was last drawn at (0: every sample).</summary>
     public int ChunkLevel(int index) => index < drawnLevel.Length ? drawnLevel[index] : 0;
     int[] drawnLevel = [];
+    readonly TerrainShading shading = new();
     int meshed = -1, collided = -1, patched;
     float meshedAngle;
     Collider collider;
@@ -194,10 +195,14 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         if (all.Length == 0) return;
         ChooseLevels(renderer, world);
         var levels = drawnLevel;
-        if (renderer.DrawFlatTerrain(all[0].Flat[levels[0]], world, materialTemplate, color, ground, tiling))
+        // a coarser chunk lights its pixels from the full-resolution ground (only its outline is coarser)
+        shading.Heights = _data.Heights; shading.Resolution = _data.Resolution; shading.Version = _data.Version;
+        shading.StepX = _data.StepX; shading.StepZ = _data.StepZ;
+        TerrainShading Fine(int i) => levels[i] > 0 ? shading : null;
+        if (renderer.DrawFlatTerrain(all[0].Flat[levels[0]], world, materialTemplate, color, ground, tiling, Fine(0)))
         {
-            for (int i = 1; i < all.Length; i++) renderer.DrawFlatTerrain(all[i].Flat[levels[i]], world, materialTemplate, color, ground, tiling);
-            for (int i = 0; i < all.Length; i++) renderer.DrawFlatTerrain(all[i].Steep[levels[i]], world, materialTemplate, steepColor, ground, tiling);
+            for (int i = 1; i < all.Length; i++) renderer.DrawFlatTerrain(all[i].Flat[levels[i]], world, materialTemplate, color, ground, tiling, Fine(i));
+            for (int i = 0; i < all.Length; i++) renderer.DrawFlatTerrain(all[i].Steep[levels[i]], world, materialTemplate, steepColor, ground, tiling, Fine(i));
             return;
         }
         for (int i = 0; i < all.Length; i++) renderer.DrawMesh(all[i].Flat[levels[i]], world, color, 0, roughness);

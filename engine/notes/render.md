@@ -899,9 +899,35 @@ edge is a vertex of both chunks, so they meet without seams).
   chunks it moves, and their neighbours, at level 0 until it settles. `SceneRenderer.LodEye`/`LodPixelsPerMetre`
   give the view. Overworld at rest: 76 ms at every sample, 29 ms with levels (5/9/12/38 chunks at levels 0-3), and
   5.9 % of the picture differs, at cliff and terrace edges and along the far ridge's silhouette.
+- Coarser chunks are lit as the full-resolution ground (21 Dec, Coordinator saw a sawtooth from the coarse faces):
+  the renderer keeps a terrain's ground texture (`TerrainShading`, Rgba16F a sample: the smooth normal's x and z, its
+  world height in two halves), bound in the flat material's emission slot (the flat look reads no emission). A coarse
+  chunk's pixel finds the finest triangle under its uv and takes its normal (smooth: the three samples' blended;
+  faceted: the face, always up) and its height, so shadows and lights are looked up on the fine ground (a coarse chord
+  sits under a ridge and shadowed itself: dark dots along far ridges). Params2.x is the x step, Params.z minus the z
+  step (the alpha cut-off's slot; negative never cuts). Only silhouettes and a pixel or two of parallax differ now.
+  terrain-scale matches the near half within 2 px and fails over 0.25 % (1 % on Bards' Overworld, slow); the coarse
+  faces' shading gave 1.81 % (1.38 % on Bards). Now 0.00 % and 0.60 %.
 - A stroke's end: the terrain keeps the heights its chunks were built from and rebuilds only the chunks whose
   samples (or a neighbour's, for normals) moved, and those the stroke patched; each chunk's levels build side by
   side, each triangle judged flat once a level. Overworld: 327 ms (everything again) to 62 ms, a frame of it drawing.
 - Not yet: a sculpt dab still re-sends whole
   rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
   Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.
+
+## Viewport overlay for shells (21 Dec, asked by editor)
+
+So that shells stop reaching into Kettle.Render's types (engine/shells/past-the-kernel.txt), SceneRenderer.Overlay.cs
+gives them:
+- `SceneRenderer.LookOf(object data)` → a `ViewLook`: the first mesh among a game data object's fields (a Mesh, a
+  Mesh[] or a List<Mesh>) and its materials (a Material[] or a Material), with `Bounds` and `Vertices()` (a copy, for
+  a hull). Read it once and keep it.
+- `DrawInView(in ViewLook, in Matrix4x4[, Color tint])`: each part drawn with its material in the editor's view only,
+  for one frame; a tint replaces the base colour (a block a colour, kept). With no editor's view, it draws nothing
+  (not in the game's cameras).
+- By id in the scene the renderer last drew (no LiveScene for shells, at editor's request):
+  `TryBounds(ObjectId, bool withChildren, out Bounds world)`, the renderers' world box (enabled renderers with a
+  size; with children, theirs too), and `TryCameraView(ObjectId, aspect, out view, out projection, out eye)`, looking
+  through a scene camera with its own projection (FOV or orthographic, near, far).
+Checked by `render-view-overlay` (drawn only in the view and only that frame; tinted; boxes with children and views
+by id; 0 B a frame).

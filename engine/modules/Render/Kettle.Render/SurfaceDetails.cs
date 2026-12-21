@@ -148,6 +148,9 @@ sealed class SurfaceDetail
                 texs.Add(new TextureInput { Id = Shader.PropertyToID(tn), Global = global, Data = data });
             }
         if (texs.Count > MaxTextures) throw new FormatException($"{texs.Count} textures ({MaxTextures} at most)");
+        // Flat Terrain's fourth map is the ground's own (coarser chunks' normals: SceneRenderer.TerrainShading)
+        if (d.Extends == SceneRenderer.FlatTerrainShader && texs.Count > MaxTextures - 1)
+            throw new FormatException($"{texs.Count} textures ({MaxTextures - 1} at most on {SceneRenderer.FlatTerrainShader})");
         d.textures = texs.ToArray();
         return d;
     }
