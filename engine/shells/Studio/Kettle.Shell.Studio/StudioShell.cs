@@ -446,7 +446,7 @@ public sealed partial class StudioShell : IShell
     void Pause()
     {
         if (k.Live == null) return;
-        bool paused = k.Live.Runtime.Paused;
+        bool paused = k.Live.Paused;
         if (k.Session is { Connected: true } s) { if (paused) s.Resume(); else s.Pause(); }
         else Commands.Send(paused ? "resume" : "pause");
     }
@@ -459,7 +459,7 @@ public sealed partial class StudioShell : IShell
         var shared = k.Session is { Connected: true } s ? s : null;
         if (!Running)
         {
-            if (!k.Live.Runtime.Paused) { if (shared != null) shared.Pause(); else Commands.Send("pause"); }
+            if (!k.Live.Paused) { if (shared != null) shared.Pause(); else Commands.Send("pause"); }
             PlayStop();
             return;
         }
@@ -814,7 +814,7 @@ public sealed partial class StudioShell : IShell
     {
         switch (line)
         {
-            case "!pause": Commands.Send(k.Live?.Runtime.Paused ?? true ? "resume" : "pause"); break;
+            case "!pause": Commands.Send(k.Live?.Paused ?? true ? "resume" : "pause"); break;
             case "!from start": PlayFromStart(); break;
             case "!hierarchy": PinLeft = true; break;
             case "!inspector": PinRight = true; inspectorAway = false; break;
@@ -1686,7 +1686,7 @@ public sealed partial class StudioShell : IShell
         float tx = r.X + 12 + Theme.Current.Radius / 2;
         tx += c.Text(tx, ui.TextY(r, TextSize.Large), Lines.Short(k.Project?.Name ?? "Kettle", 12), Theme.Text, TextSize.Large) + 10;
         c.Text(tx, ui.TextY(r), "studio", Theme.Dim);
-        bool paused = k.Live?.Runtime.Paused ?? true;
+        bool paused = k.Live?.Paused ?? true;
         var labels = !Running ? TopButtonsStopped : paused ? TopButtonsPaused : TopButtonsPlay;
         int pick = ui.Buttons(new Rect(r.X + 190, r.Y + 7, 610, 26), labels);
         if (!Running && pick >= 1) pick += 2;   // stopped: no Pause or Step
@@ -1701,7 +1701,7 @@ public sealed partial class StudioShell : IShell
             case 6: Commands.Send("save"); break;
         }
         float x = r.X + 932, ty = ui.TextY(r);
-        long frame = k.Live?.Runtime.Frame ?? k.Frame;
+        long frame = k.Live?.Frame ?? k.Frame;
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
         if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
         if (Commands.LastAnswer.Length > 0)
@@ -1864,7 +1864,7 @@ public sealed partial class StudioShell : IShell
         var scenes = k.Project?.Scenes;
         if (scenes is { Count: > 1 } && !focus)
         {
-            if (!ReferenceEquals(sceneTabsOf, scenes)) { sceneTabsOf = scenes; sceneTabs = scenes.Select(Kettle.Runtime.SceneName).ToArray(); }
+            if (!ReferenceEquals(sceneTabsOf, scenes)) { sceneTabsOf = scenes; sceneTabs = scenes.Select(FocusChrome.SceneTitle).ToArray(); }
             int open = -1;
             for (int i = 0; i < scenes.Count; i++) if (scenes[i] == k.ActiveScene) open = i;
             var (tabs, below) = area.TakeTop(Theme.Row);
@@ -2216,14 +2216,11 @@ public sealed partial class StudioShell : IShell
     /// <summary>The game's kept objects (Unity's DontDestroyOnLoad), read from the running game when its count changes.</summary>
     void RefreshKept()
     {
-        var rt = k.Live?.Runtime;
-        Kettle.LiveScene kept = null;
-        if (rt != null) foreach (var sc in rt.Scenes) if (rt.IsPersistent(sc)) kept = sc;
-        int n = kept?.roots.Count ?? 0;
+        int n = k.Live?.KeptCount ?? 0;
         if (n == keptSeen) return;
         keptSeen = n;
         keptRows.Clear();
-        for (int i = 0; i < n; i++) keptRows.Add((kept.roots[i].name, Icon.Object));
+        for (int i = 0; i < n; i++) keptRows.Add((k.Live.KeptName(i), Icon.Object));
         keptCount = n.ToString(CultureInfo.InvariantCulture);
     }
 
@@ -3014,7 +3011,7 @@ public sealed partial class StudioShell : IShell
                 list.Add(new CardField(name, v, d, false, null, false, 0, 0));   // where it sits is never "changed" (R3Both)
             }
         }
-        else if (k.Live?.Runtime.Types.Get(comp.Type) is { } type)
+        else if (k.Live?.Types.Get(comp.Type) is { } type)
         {
             foreach (var b in type.Fields)
             {

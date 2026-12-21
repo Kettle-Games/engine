@@ -10,7 +10,8 @@ namespace Kettle.Shells.Template;
 using Rect = Kettle.UI.Rect;
 
 /// <summary>The template shell: the smallest whole shell, to copy (docs/Shells.md). The world in a view with the
-/// usual camera; a pill with Play, Undo, Redo and Save; a click picks an object, Escape lets it go; the selection's
+/// usual camera; a pill with Play, Undo, Redo and Checkpoint (edits are kept
+/// as they're made: there is no Save, only a named point to come back to); a click picks an object, Escape lets it go; the selection's
 /// name; the last few changes from the feed, whoever made them. Everything it changes goes to the kernel as a command
 /// line, so it's undoable, shared and recorded like any other edit; what it keeps is only how it looks.
 /// It allocates nothing per frame: text is made when something changes (the feed, the selection), not while drawing.</summary>
@@ -33,8 +34,8 @@ public sealed class TemplateShell : IShell
     int recentCount;
     ObjectId named = ObjectId.None;
     string selectedText = "Nothing selected";
-    static readonly string[] Pill = { "Play", "Undo", "Redo", "Save" };
-    static readonly string[] PillRunning = { "Stop", "Undo", "Redo", "Save" };
+    static readonly string[] Pill = { "Play", "Undo", "Redo", "Checkpoint" };
+    static readonly string[] PillRunning = { "Stop", "Undo", "Redo", "Checkpoint" };
 
     public TemplateShell(K kernel)
     {
@@ -75,14 +76,14 @@ public sealed class TemplateShell : IShell
 
         // the pill: each button is one command line
         bool running = k.Live?.Running == true;
-        var pill = new Rect(m, m, 4 * 72 + 2 * Theme.Pad, Theme.Row + 2 * Theme.Pad);
+        var pill = new Rect(m, m, 4 * 84 + 2 * Theme.Pad, Theme.Row + 2 * Theme.Pad);
         ui.Panel(pill);
         switch (ui.Buttons(pill.Inset(Theme.Pad), running ? PillRunning : Pill))
         {
             case 0: Commands.Send(running ? "stop" : "play"); break;
             case 1: Commands.Send("undo"); break;
             case 2: Commands.Send("redo"); break;
-            case 3: Commands.Send("save"); break;
+            case 3: Commands.Send($"checkpoint \"Checkpoint {k.History.Checkpoints.Count + 1}\""); break;   // made on a click only
         }
 
         // the selection, read from the kernel; its name made only when it changes
