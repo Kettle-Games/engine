@@ -126,7 +126,10 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     public Vector3 GetPosition() => transform.position;
 
     /// <summary>Kept for scripts, and on "Kettle/Flat Terrain" drawn with that shader's look (else Kettle's two colours).</summary>
-    public Material materialTemplate { get; set; }
+    public Material materialTemplate { get => material; set => material = value; }
+    /// <summary>The material a Kettle scene gives the terrain (a material file, e.g. on "Kettle/Flat Terrain"): Unity's
+    /// materialTemplate, kept as a field so a scene can name it.</summary>
+    public Material material;
     public bool drawInstanced { get; set; }
     public float basemapDistance { get; set; } = 1000;
     public float heightmapPixelError { get; set; } = 5;

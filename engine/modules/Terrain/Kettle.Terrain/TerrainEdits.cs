@@ -66,6 +66,8 @@ public sealed partial class TerrainSystem : ITerrainEditing
             if (s.Tool is TerrainTool.Scatter or TerrainTool.Erase) Scatter();   // its props go again
             return;
         }
+        // drawn dab by dab over everything (a preview); in a faded or an earlier layer it belongs under what comes after
+        if (HeightRaster.Shapes(s.Tool) && drawingLayer.Visible && (drawingLayer.Opacity < 1 || drawingLayer != d.Layers[^1])) d.Rebuild();
         Settled(d, s.Tool);
         drawn = s; drawnData = d;
     }
