@@ -89,12 +89,31 @@ public static class MaterialFile
         return ms.ToArray();
     }
 
+    /// <summary>A material document read ahead on a worker (Runtime.AssetPreparers), its pictures started too.</summary>
+    internal sealed class Prepared(byte[] bytes) { public readonly byte[] Bytes = bytes; }
+
+    /// <summary>The worker's part: a .mat document's bytes kept for its load, and the pictures it names read ahead
+    /// (decoded on workers while the scene is still being read); null for anything else.</summary>
+    internal static object Prepare(string path, byte[] bytes)
+    {
+        if (!path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase) || !Is(bytes)) return null;
+        if (Runtime.Preparing is { } r)
+        {
+            using var doc = JsonDocument.Parse(bytes);
+            if (doc.RootElement.TryGetProperty("textures", out var ts) && ts.ValueKind == JsonValueKind.Object)
+                foreach (var p in ts.EnumerateObject())
+                    if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is { Length: > 0 } picture) r.ReadAheadPath(picture);
+        }
+        return new Prepared(bytes);
+    }
+
     /// <summary>The runtime's loader for <see cref="Material"/> fields: a material document at the path.</summary>
     internal static object Load(Runtime r, string path, Type type)
     {
         if (!type.IsAssignableFrom(typeof(Material)) || type == typeof(object)) return null;
         if (!path.EndsWith(".mat", StringComparison.OrdinalIgnoreCase) && !path.EndsWith(".material.json", StringComparison.OrdinalIgnoreCase)) return null;
-        var bytes = r.ReadFile?.Invoke(path);
+        // read on a worker while the scene was read (Runtime.ReadAhead), its pictures with it; or here
+        var bytes = r.TakePrepared(path) is Prepared ahead ? ahead.Bytes : r.ReadFile?.Invoke(path);
         if (bytes == null) return null;
         if (!Is(bytes))
             throw new FormatException(bytes.AsSpan().StartsWith("%YAML"u8) ? "a Unity .mat file (the converter writes Kettle material documents)" : "not a Kettle material document");

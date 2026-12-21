@@ -93,7 +93,7 @@ public sealed partial class Runtime
         try
         {
             if (read(path) is not { } bytes) return null;
-            if (IsDataAsset(bytes))
+            if (path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) && IsDataAsset(bytes))   // a module's JSON (a .mat) goes to its preparer
             {
                 var doc = Value.ParseUtf8(bytes);
                 if (doc.Get("fields") is { } fields) Ahead(fields, generation, depth + 1);   // what it names comes too

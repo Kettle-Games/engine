@@ -72,6 +72,36 @@ static class MeshAssetChecks
         var early = (Mesh)ahead.Asset("Assets/Props/leafy LOD1.asset", typeof(Mesh));
         Expect.That(early != null && early.vertexCount == N && early.Data.Vertices[5].UV == uv[5], "the mesh made from the model parsed ahead");
         Expect.Equal(0, mainReads, "read and parsed on a worker, not on the thread that loads it");
-        Note.Add($"{N} vertices with colours and two UV channels: {made >> 10} KB to load ({perVertex} B a vertex)");
+
+        // a material read ahead too, and the picture it names: both read on workers, the load takes them
+        string tmp = Path.Combine(Path.GetTempPath(), $"kettle-mat-ahead-{Environment.ProcessId}.png");
+        Kettle.Platform.GpuDevice.WritePng(tmp, [255, 0, 0, 255, 0, 0, 255, 255], 2, 1);
+        byte[] png = File.ReadAllBytes(tmp), mat = MaterialFile.Write("Bark", "Universal Render Pipeline/Lit", 2000, [], [], [], [],
+            [new("_BaseMap", "Assets/Props/bark.png")]);
+        File.Delete(tmp);
+        int matMainReads = 0, pictureReads = 0;
+        var withMat = new Runtime
+        {
+            Deterministic = true,
+            ReadFile = p =>
+            {
+                if (Environment.CurrentManagedThreadId == thread) Interlocked.Increment(ref matMainReads);
+                if (p.EndsWith(".png")) Interlocked.Increment(ref pictureReads);
+                return p.EndsWith(".mat") ? mat : p.EndsWith(".png") ? png : null;
+            },
+        };
+        RenderModule.Register(withMat.Types);
+        var matScene = new SceneData { Name = "mat" };
+        var matHolder = new ObjectData { Id = ObjectId.New(), Name = "tree" };
+        var matField = new ComponentData { Id = ObjectId.New(), Type = "Transform" };
+        matField.Fields.Add(new("bark", Value.Of("Assets/Props/Bark.mat")));
+        matHolder.Components.Add(matField);
+        matScene.Insert(matHolder, 0);
+        withMat.ReadAhead(matScene);
+        var bark = withMat.Asset("Assets/Props/Bark.mat", typeof(Material)) as Material;
+        Expect.That(bark?.GetTexture("_BaseMap") is Texture2D { width: 2, height: 1 }, "the material, with the picture it names");
+        Expect.Equal(0, matMainReads, "the material and its picture read on workers, not on the thread that loads them");
+        Expect.Equal(1, pictureReads, "the picture read once");
+        Note.Add($"{N} vertices with colours and two UV channels: {made >> 10} KB to load ({perVertex} B a vertex); a material and its picture read ahead");
     }
 }

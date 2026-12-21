@@ -452,7 +452,9 @@ public static class RenderModule
         lock (Runtime.AssetPreparers)
         {
             if (!Runtime.AssetPreparers.Contains(MeshAsset.Prepare)) Runtime.AssetPreparers.Add(MeshAsset.Prepare);
+            if (!Runtime.AssetPreparers.Contains(MaterialFile.Prepare)) Runtime.AssetPreparers.Add(MaterialFile.Prepare);
             Runtime.PreparedExtensions.Add(".kmodel");
+            Runtime.PreparedExtensions.Add(".mat");
         }
         lock (Runtime.AssetTypes)
         {
