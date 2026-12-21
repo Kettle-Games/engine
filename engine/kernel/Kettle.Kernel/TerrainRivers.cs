@@ -61,6 +61,12 @@ public sealed partial class CommandText
         var path = Curve(local, step);
         var ground = path.Select(p => t.Height(on.Path, p.x, p.z)).ToArray();
         if (ground.Any(float.IsNaN)) throw new CommandError("the river leaves the terrain");
+        // the bed at its full depth a cell and a half past the water's edge, then rising to the bank: every triangle of
+        // the ground under the water's ribbon (as wide as the river) is then under its surface, so the ribbon's own
+        // smooth, soft edge is the river's edge, not where the water plane cuts the ground's cells (a staircase on a
+        // coarse terrain: Bards' are 2.3 m)
+        float cell = Math.Max(f.Size.X, f.Size.Z) / Math.Max(1, f.Resolution - 1);
+        float bedFlat = width / 2 + cell * 1.5f, bedRadius = bedFlat + Math.Max(Math.Max(cell, 1), depth);
         // the surface: the lowest of the ground under it and either side (half-way up the bank and at its top: a river
         // across a slope sits as low as its low side), a little evened out, a lip under that, and never rising downstream
         float lip = Math.Max(0.3f, depth * 0.25f);
@@ -71,7 +77,7 @@ public sealed partial class CommandText
             float dx = b.x - a.x, dz = b.z - a.z, len = Math.Max(1e-4f, MathF.Sqrt(dx * dx + dz * dz));
             float sx = dz / len, sz = -dx / len;
             low[i] = ground[i];
-            foreach (float off in new[] { width / 2 + bank / 2, width / 2 + bank, -(width / 2 + bank / 2), -(width / 2 + bank) })
+            foreach (float off in new[] { bedRadius + bank / 2, bedRadius + bank, -(bedRadius + bank / 2), -(bedRadius + bank) })
             {
                 float g = t.Height(on.Path, path[i].x + sx * off, path[i].z + sz * off);
                 if (!float.IsNaN(g)) low[i] = Math.Min(low[i], g);
@@ -115,19 +121,21 @@ public sealed partial class CommandText
                 for (int i = a; i <= b; i++) st.Dabs.Add(new TerrainDab { X = path[i].x, Z = path[i].z, P = 1 });
                 return st;
             }
-            // the bank a little over the water (half the lip): where two stretches' planes overlap at a change of slope,
-            // the later one's runs a little under the earlier one's water
-            strokes.Add(Set(width / 2 + bank, width / 2 / (width / 2 + bank), start + lip / 2));
-            beds.Add(Set(width / 2, 0.6f, start - depth));
+            // the bank a lip over the water: where two stretches' planes overlap at a bend or a change of slope, the later
+            // one's bank still stands over the earlier one's water (inside the bed's radius every bed is carved after)
+            strokes.Add(Set(bedRadius + bank, bedRadius / (bedRadius + bank), start + lip));
+            beds.Add(Set(bedRadius, bedFlat / bedRadius, start - depth));
             start = level[b];
         }
         strokes.AddRange(beds);
-        var wet = new TerrainStroke { Tool = TerrainTool.Paint, Radius = width / 2 + bank * 0.4f, Strength = 0.8f, Hardness = 0.5f, Color = color ?? "#5E5A44" };
+        // the wet ground: the margin under the water's edge and a little up the bank, fading out (the rest of the channel's
+        // walls keep the ground's own look)
+        var wet = new TerrainStroke { Tool = TerrainTool.Paint, Radius = bedFlat + 1, Strength = 0.8f, Hardness = 0.4f, Color = color ?? "#5E5A44" };
         foreach (var p in path) wet.Dabs.Add(new TerrainDab { X = p.x, Z = p.z, P = 1 });
         strokes.Add(wet);
         foreach (var m in f.Detail)
         {
-            var mow = new TerrainStroke { Tool = TerrainTool.Detail, Radius = width / 2 + bank * 0.3f, Strength = 1, Hardness = 0.7f, Target = 0, Kind = m.Name };
+            var mow = new TerrainStroke { Tool = TerrainTool.Detail, Radius = bedFlat + 1, Strength = 1, Hardness = 0.7f, Target = 0, Kind = m.Name };
             foreach (var p in path) mow.Dabs.Add(new TerrainDab { X = p.x, Z = p.z, P = 1 });
             strokes.Add(mow);
         }
@@ -135,8 +143,8 @@ public sealed partial class CommandText
         var commands = new List<Command> { new TerrainLayerEdit(on.Path, into, "layer", Value.ParseJson("{\"name\": \"\", \"opacity\": 1, \"strokes\": []}")) };
         foreach (var st in strokes) commands.Add(new TerrainStrokeEdit(on.Path, into, -1, TerrainFile.StrokeToJson(st)));
 
-        // the water: a ribbon at the surface, wider than the channel's core so its edges go under the banks (world space,
-        // the object at the world's origin), a point every few metres
+        // the water: a ribbon at the surface as wide as the river, over the bed's flat (its edge fades into the shallows:
+        // River), in world space (the object at the world's origin), a point every few metres
         var sb = new StringBuilder("[");
         var ws = new StringBuilder("[");
         int stride = Math.Max(1, (int)MathF.Round(2 / step));
@@ -147,7 +155,7 @@ public sealed partial class CommandText
         {
             if (i > 0) { sb.Append(", "); ws.Append(", "); }
             sb.Append(FormattableString.Invariant($"[{path[i].x + on.Corner.X:0.###}, {level[i] + on.Corner.Y:0.###}, {path[i].z + on.Corner.Z:0.###}]"));
-            ws.Append(FormattableString.Invariant($"{width + bank * 0.5f:0.###}"));
+            ws.Append(FormattableString.Invariant($"{width:0.###}"));
         }
         sb.Append(']'); ws.Append(']');
         var scene = k.Scene;

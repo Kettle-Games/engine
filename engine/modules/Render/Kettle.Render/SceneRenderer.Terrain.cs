@@ -119,11 +119,17 @@ public sealed partial class SceneRenderer
         {
             had.Tex.Dispose();
             groundUploads.Remove(had);
-            // materials made with the old texture go with it
-            foreach (var key in terrainMaterials.Keys.Where(k => k.normals == had.Tex).ToList()) terrainMaterials.Remove(key);
+            ForgetTerrainMaterials(had.Tex);
         }
         groundTextures[g] = ground;
         return ground.Tex;
+    }
+
+    // materials made with a ground texture that's gone go with it (a method of its own: a lambda in GroundTexture would
+    // capture its locals, and allocate their closure on every call, a frame's early return too)
+    void ForgetTerrainMaterials(GpuTexture normals)
+    {
+        foreach (var key in terrainMaterials.Keys.Where(k => k.normals == normals).ToList()) terrainMaterials.Remove(key);
     }
 
     // the texels of samples [x0, x1] x [z0, z1] (inclusive) into the ground's pixels

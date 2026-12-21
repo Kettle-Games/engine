@@ -24,8 +24,8 @@ public abstract class Texture : Object
 /// </summary>
 public sealed class Texture2D : Texture
 {
-    readonly int w, h;
-    internal readonly byte[] pixels;
+    int w, h;
+    internal byte[] pixels;   // (replaced whole only by Take: a picture read again)
 
     /// <summary>Bumped by <see cref="Apply"/>; a renderer uploads again when it differs from what it has.</summary>
     public int version { get; private set; }
@@ -67,6 +67,14 @@ public sealed class Texture2D : Texture
         pixels.CopyTo(t.pixels, 0);
         return t;
     }
+    /// <summary>Takes another texture's size and pixels as its own (a picture read again from its changed file), handed
+    /// on whole (<see cref="Apply"/>).</summary>
+    internal void Take(Texture2D from)
+    {
+        w = from.w; h = from.h; pixels = from.pixels;
+        Apply();
+    }
+
     public override int width => w;
     public override int height => h;
 

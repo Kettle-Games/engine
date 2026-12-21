@@ -24,6 +24,19 @@ static class TerrainScaleChecks
     {
         string dir = Paths.Scratch("terrain-scale");
         KernelChecks.CopyMeadow(dir);
+        BigTerrain(dir);
+        var n = Measure(dir, "terrains/big.terrain.json", "terrain-scale");
+        Expect.That(n.RaiseBytes < 256 * 1024, $"a sculpt dab sends {n.RaiseBytes / 1024} KB");
+        Expect.That(n.PaintBytes < 64 * 1024, $"a paint dab sends {n.PaintBytes / 1024} KB");
+        Expect.That(n.LodOff < 0.08, $"far chunks at a coarser level (5 px off at most) change {n.LodOff:P2} of the picture");
+        Expect.That(n.NearLodOff < 0.0025, $"lit as the full-resolution ground: the near half differs in {n.NearLodOff:P2} of its pixels");
+        Expect.That(n.LodMs < n.FrameMs, $"and draw faster ({n.LodMs:F1} ms against {n.FrameMs:F1})");
+    }
+
+    /// <summary>terrains/big.terrain.json in <paramref name="dir"/> (a copy of Meadow): rolling hills and a ridge,
+    /// 1025² samples over 2400 m, with a 2048² painted ground picture.</summary>
+    static void BigTerrain(string dir)
+    {
         // rolling hills and a ridge, 1025² samples over 2400 m, 500 m high at full value
         const int res = 1025;
         var raw = new byte[res * res * 2];
@@ -59,12 +72,53 @@ static class TerrainScaleChecks
               "layers": []
             }
             """);
-        var n = Measure(dir, "terrains/big.terrain.json", "terrain-scale");
-        Expect.That(n.RaiseBytes < 256 * 1024, $"a sculpt dab sends {n.RaiseBytes / 1024} KB");
-        Expect.That(n.PaintBytes < 64 * 1024, $"a paint dab sends {n.PaintBytes / 1024} KB");
-        Expect.That(n.LodOff < 0.08, $"far chunks at a coarser level (5 px off at most) change {n.LodOff:P2} of the picture");
-        Expect.That(n.NearLodOff < 0.0025, $"lit as the full-resolution ground: the near half differs in {n.NearLodOff:P2} of its pixels");
-        Expect.That(n.LodMs < n.FrameMs, $"and draw faster ({n.LodMs:F1} ms against {n.FrameMs:F1})");
+    }
+
+    /// <summary>A terrain builds its meshes on a worker from Awake; strokes drawn while it builds (an editor script
+    /// shaping a terrain just made) show in every chunk once drawn, none left at the heights from before them.</summary>
+    [Check("terrain-build-race", Order = 82)]
+    static void BuildRace()
+    {
+        string dir = Paths.Scratch("terrain-build-race");
+        KernelChecks.CopyMeadow(dir);
+        BigTerrain(dir);
+        using var k = Kernel.Kernel.Open(dir);
+        var r = new Runtime { Deterministic = true, Editing = true };
+        r.ReadFile = path => File.Exists(Path.Combine(dir, path)) ? File.ReadAllBytes(Path.Combine(dir, path)) : null;
+        RenderModule.Register(r.Types);
+        TerrainModule.Register(r, dir);
+        var bridge = new LiveBridge(k, r);
+        var live = bridge.Start();
+        var a = k.Run("create Ground with Transform localPosition=(-1200, 0, -1200) Terrain data=\"terrains/big.terrain.json\" collide=false", Who.Check);
+        Expect.That(a.Ok, "the terrain: " + a.Text);
+        r.Step();   // its Awake: the meshes start building on a worker
+        // at once, while they build, as a script's strokes go in: hills all over it, straight into its heights
+        var terrain = live.Find("Ground").GetComponent<Kettle.Terrain.Terrain>();
+        var d = terrain.terrainData;   // (the data, not the meshes: it doesn't wait for the build)
+        for (int i = 0; i < 6; i++)
+        {
+            var hill = new TerrainStroke { Tool = TerrainTool.Raise, Radius = 260, Strength = 40, Hardness = 0 };
+            hill.Dabs.Add(new TerrainDab { X = 300 + i * 360, Z = i % 2 == 0 ? 700 : 1700, P = 1 });
+            d.AddStroke(hill, "Land");
+            Thread.Sleep(25);   // spread over the build (some 150-350 ms here): chunks built before a hill and after it
+        }
+        using var rr = RenderChecks.NewRenderer(64, 36);
+        for (int i = 0; i < 3; i++) { r.Step(); rr.Render(bridge.Active); }
+        float worst = 0; int worstChunk = -1, off = 0;
+        for (int c = 0; c < terrain.ChunkCount; c++)
+        {
+            bool bad = false;
+            foreach (bool steep in new[] { false, true })
+                foreach (var v in terrain.ChunkMesh(c, steep).Vertices)
+                {
+                    float e = MathF.Abs(v.Position.Y - d.Height(v.Position.X, v.Position.Z));
+                    if (e > 0.01f) bad = true;
+                    if (e > worst) { worst = e; worstChunk = c; }
+                }
+            if (bad) off++;
+        }
+        Expect.That(off == 0, $"{off} of {terrain.ChunkCount} chunks drawn off the heights (by {worst:F2} m at most, chunk {worstChunk})");
+        Note.Add($"strokes drawn as a terrain builds: every chunk on the heights ({worst:F3} m at most)");
     }
 
     [Check("bards-terrain-scale", Order = 67, Slow = true)]

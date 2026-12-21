@@ -287,6 +287,18 @@ public sealed class Material : ShaderProperties
         foreach (var kv in source.tags) tags[kv.Key] = kv.Value;
     }
 
+    /// <summary>Takes another material's shader and every value as its own, in place (its file read again): what
+    /// holds this material draws the new one.</summary>
+    internal void Take(Material from)
+    {
+        shader = from.shader; renderQueue = from.renderQueue; enableInstancing = from.enableInstancing;
+        ClearAll();
+        CopyAll(from);
+        colourSet = from.colourSet;
+        keywords.Clear(); keywords.UnionWith(from.keywords);
+        tags.Clear(); foreach (var kv in from.tags) tags[kv.Key] = kv.Value;
+    }
+
     /// <summary>The main colour (<c>_BaseColor</c>, or <c>_Color</c> where only that is set).</summary>
     public Color color
     {

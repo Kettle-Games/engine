@@ -51,6 +51,7 @@ struct WaterOut
     float4 position : SV_Position;
     float3 world : TEXCOORD0;
     float2 flowDir : TEXCOORD1;
+    float4 ribbon : TEXCOORD2;   // Kettle's river ribbon (River): across 0..1, its width (m), 1, 1; else 0
 };
 
 WaterOut VSMain(VSIn i, uint vertex : SV_VertexID)
@@ -60,6 +61,7 @@ WaterOut VSMain(VSIn i, uint vertex : SV_VertexID)
     o.world = world.xyz;
     o.position = mul(world, ViewProjection);
     o.flowDir = VertexParams.x != 0 ? Extras[vertex].uv1.xy : float2(0, 0);
+    o.ribbon = VertexParams.x != 0 ? Extras[vertex].uv2 : float4(0, 0, 0, 0);
     return o;
 }
 
@@ -327,6 +329,13 @@ float4 PSMain(WaterOut i) : SV_Target0
 
     // the soft edge: right at the waterline the water thins to nothing over the ground
     color = lerp(under, color, saturate(edgeDepth / max(Edge.x, 0.001)));
+    // a river ribbon's own edges (River's uv2; a mesh's 2-number UVs never carry its mark): fading into the shallows
+    // over a metre or so, a smooth line along its curve rather than where the plane cuts the ground's cells
+    if (i.ribbon.z > 0.5 && i.ribbon.w > 0.5)
+    {
+        float fromEdge = min(i.ribbon.x, 1.0 - i.ribbon.x) * i.ribbon.y;   // metres in from the nearer edge
+        color = lerp(under, color, smoothstep(0.0, max(0.6, i.ribbon.y * 0.15), fromEdge));
+    }
     if (hidden) discard;
     return float4(Fogged(color, positionWS, 0), 1);
 }
