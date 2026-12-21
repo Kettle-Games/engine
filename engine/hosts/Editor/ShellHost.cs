@@ -272,9 +272,11 @@ sealed class ShellHost : IDisposable
     }
 
     /// <summary>The wheel turned <paramref name="notches"/> over the view's middle (with the right button: fly speed).</summary>
-    public void Wheel(float notches, bool rightHeld = false)
+    public void Wheel(float notches, bool rightHeld = false) => Wheel(notches, ViewCentre(), rightHeld);
+
+    /// <summary>The wheel turned with the pointer at <paramref name="at"/> (a panel scrolls under it).</summary>
+    public void Wheel(float notches, System.Numerics.Vector2 at, bool rightHeld = false)
     {
-        var at = ViewCentre();
         Frame(new ShellInput { Pointer = at, RightHeld = rightHeld });
         Frame(new ShellInput { Pointer = at, RightHeld = rightHeld, Wheel = notches });
         Frame(new ShellInput { Pointer = at });
