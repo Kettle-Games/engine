@@ -41,7 +41,7 @@ public sealed class ConsoleEntry
     internal int CountOf, PaneChars;
     internal List<string> Wrapped;
     internal string[] Frames;
-    internal string Where, OpenText, SelectText, ToastText;
+    internal string Where, OpenText, SelectText, ToastText, RowWhere;
 
     public bool IsError => Kind == Kinds.Error;
 }
@@ -343,7 +343,7 @@ public sealed partial class StudioShell
         const float pad = 14, headH = 34;
         var head = new Rect(r.X + pad, r.Y + 12, r.W - 2 * pad, headH);
         Icons.Draw(c, Icon.Console, new Vector2(head.X + 12, head.Center.Y), 16, Theme.Text);
-        c.Text(head.X + 26, ui.TextY(head, TextSize.Large), "Console", Theme.Text, TextSize.Large);
+        c.Text(head.X + 26, ui.TextY(head, TextSize.LargeBold), "Console", Theme.Text, TextSize.LargeBold);
         var close = new Rect(head.Right - 64, head.Y + 3, 64, headH - 6);
         ui.Place("console close", close);
         if (close.Contains(input.Pointer)) c.RoundFill(close, 9, FocusChrome.HoverFill);
@@ -351,17 +351,17 @@ public sealed partial class StudioShell
         FocusChrome.KeyChip(c, close.X + 28, close.Center.Y, "Esc", Theme.Text, new Color(1, 1, 1, 0.14f));
         if (ui.Clicked(close)) ToggleConsole(false);
         float right = close.X - 10;
-        float clearW = FocusChrome.WordWidth(c, Icon.Close, "Clear") + 24;
-        var clear = new Rect(right - clearW, head.Y, clearW, headH);
-        c.RoundFill(clear, 10, new Color(1, 1, 1, 0.08f));
-        if (FocusChrome.WordButton(ui, clear, Icon.Close, "Clear", "console clear")) ClearConsole();
+        float clearW = FocusChrome.WordWidth(c, Icon.None, "Clear") + 24;
+        var clear = new Rect(right - clearW, head.Y + 2, clearW, headH - 4);
+        c.RoundFill(clear, 10, new Color(1, 1, 1, 0.12f));
+        if (FocusChrome.WordButton(ui, clear, Icon.None, "Clear", "console clear")) ClearConsole();
         right = clear.X - 8;
         right = Toggle(right, head, "Group repeats", "console group", "console group switch", ref GroupRepeats);
         right = Toggle(right, head, "Pause on errors", "console pause", "console pause switch", ref PauseOnErrors);
         var searchR = new Rect(head.X + 118, head.Y, right - 2 - (head.X + 118), headH);
         c.RoundFill(searchR, 10, new Color(1, 1, 1, 0.08f));
         Icons.Draw(c, Icon.Search, new Vector2(searchR.X + 16, searchR.Center.Y), 14, Theme.Dim);
-        if (ui.TextField(new Rect(searchR.X + 28, searchR.Y, searchR.W - 30, searchR.H), "console search", consoleQuery, out var typed, "Search the console"))
+        if (ui.TextField(new Rect(searchR.X + 28, searchR.Y, searchR.W - 30, searchR.H), "console search", consoleQuery, out var typed, "Filter messages…"))
             consoleQuery = typed ?? "";
         else if (typed != null) consoleQuery = typed;
         string query = ui.Focused == "console search" ? ui.Draft : consoleQuery;
@@ -406,8 +406,8 @@ public sealed partial class StudioShell
         var r = new Rect(right - w, head.Y, w, head.H);
         ui.Place(id, r);
         if (r.Contains(ui.Input.Pointer)) c.RoundFill(r, 10, FocusChrome.HoverFill);
-        FocusChrome.Switch(ui, new Rect(r.X + 8, r.Center.Y - 9, 30, 18), switchId, on);
-        c.Text(r.X + 8 + 30 + 8, ui.TextY(r), label, Theme.Text);
+        c.Text(r.X + 8, ui.TextY(r), label, Theme.Text);   // the label, then its switch (R4Console)
+        FocusChrome.Switch(ui, new Rect(r.Right - 8 - 30, r.Center.Y - 9, 30, 18), switchId, on);
         if (ui.Clicked(r)) on = !on;
         return r.X - 6;
     }
@@ -461,23 +461,34 @@ public sealed partial class StudioShell
             if (chosen) c.RoundFill(row, 8, Theme.Accent);
             else if (hover) c.RoundFill(row, 8, FocusChrome.HoverFill);
             var ink = chosen ? Theme.OnAccent : Theme.Text;
-            var (icon, tint) = e.IsError ? (Icon.Warning, Theme.Error) : e.Kind == ConsoleEntry.Kinds.Warning ? (Icon.Warning, Theme.Warn)
-                             : e.Kind == ConsoleEntry.Kinds.Change ? (Icon.LiveEdit, Theme.Dim) : (Icon.Info, Theme.Dim);
-            Icons.Draw(c, icon, new Vector2(row.X + 14, row.Center.Y), 14, chosen ? ink : tint);
+            // EditorSpec 4.12: a 20 × 20 icon tile (danger for errors, white .22 warnings, .12 the rest; icon 12), the
+            // text, where (11, .85), a repeat count chip (10/700), the time (mono, 52 wide, right)
+            var (icon, tile) = e.IsError ? (Icon.Error, Theme.Error) : e.Kind == ConsoleEntry.Kinds.Warning ? (Icon.Warning, new Color(1, 1, 1, 0.22f))
+                             : e.Kind == ConsoleEntry.Kinds.Change ? (Icon.LiveEdit, new Color(1, 1, 1, 0.12f)) : (Icon.Info, new Color(1, 1, 1, 0.12f));
+            var tileR = new Rect(row.X + 6, row.Center.Y - 10, 20, 20);
+            c.RoundFill(tileR, 6, tile);
+            Icons.Draw(c, icon, tileR.Center, 12, Color.white);
             int n = e.First.Count;
             if (e.CountOf != n) { e.CountOf = n; e.CountText = n > 1 ? n.ToString(CultureInfo.InvariantCulture) + "×" : null; }
-            string repeat = GroupRepeats ? e.CountText : null, time = e.TimeText;
-            float timeW = c.Measure(time, TextSize.Small), repeatW = repeat != null ? MathF.Ceiling(c.Measure(repeat, TextSize.Small)) + 12 : 0;
-            float textW = row.W - 30 - 12 - timeW - repeatW;
-            if (e.FitW != textW || e.FitText == null) { e.FitW = textW; e.FitText = Fit(c, e.Summary, textW); }
-            c.Text(row.X + 30, ui.TextY(row), e.FitText, ink);
-            c.Text(row.Right - 8 - timeW, ui.TextY(row, TextSize.Small), time, chosen ? ink : Theme.Dim, TextSize.Small);
+            e.RowWhere ??= e.Script != null ? (e.Line > 0 ? $"{e.Script}.cs:{e.Line}" : e.Script) : e.Object ?? SourceNames[(int)e.Source];
+            string repeat = GroupRepeats ? e.CountText : null, time = e.TimeText, where = e.RowWhere;
+            const float timeW = 52;
+            float repeatW = repeat != null ? MathF.Ceiling(c.Measure(repeat, TextSize.Small)) + 10 : 0;
+            float whereW = MathF.Min(MathF.Ceiling(c.Measure(where, TextSize.Small)), row.W * 0.3f);
+            float right = row.Right - 8 - timeW - 8;
             if (repeat != null)
             {
-                var chip = new Rect(row.Right - 8 - timeW - 8 - repeatW, row.Center.Y - 9, repeatW, 18);
-                c.RoundFill(chip, 9, chosen ? new Color(1, 1, 1, 0.25f) : new Color(1, 1, 1, 0.12f));
-                c.Text(chip.X + 6, ui.TextY(chip, TextSize.Small), repeat, ink, TextSize.Small);
+                var chip = new Rect(right - repeatW, row.Center.Y - 8, repeatW, 16);
+                c.RoundFill(chip, 6, chosen ? new Color(1, 1, 1, 0.25f) : new Color(1, 1, 1, 0.14f));
+                c.Text(chip.X + 5, ui.TextY(chip, TextSize.Small), repeat, ink, TextSize.Small);
+                right = chip.X - 8;
             }
+            c.TextFit(right - whereW, ui.TextY(row, TextSize.Small), whereW, where, chosen ? ink : Theme.Dim, TextSize.Small);
+            right -= whereW + 12;
+            float textX = row.X + 36, textW = right - textX;
+            if (e.FitW != textW || e.FitText == null) { e.FitW = textW; e.FitText = Fit(c, e.Summary, textW); }
+            c.Text(textX, ui.TextY(row), e.FitText, ink);
+            c.Text(row.Right - 8 - timeW + MathF.Max(0, timeW - c.Measure(time, TextSize.Mono)), ui.TextY(row, TextSize.Mono), time, chosen ? ink : Theme.Dim, TextSize.Mono);
             if (ui.Clicked(row)) { ConsoleChosen = chosen ? null : e; stackOpen = false; }
         }
         ui.EndScroll(area, "console lines", lines.Count * ConsoleRow);
@@ -489,7 +500,7 @@ public sealed partial class StudioShell
     {
         var c = ui.Canvas;
         float y = r.Y;
-        int chars = Math.Max(16, (int)(r.W / Math.Max(1, c.Measure("abcdefghij") / 10)));
+        int chars = Math.Max(16, (int)(r.W * 0.9f / Math.Max(1, c.Measure("abcdefghij") / 10)));   // a margin: real words run wider than the alphabet
         if (e.PaneText == null || e.PaneChars != chars || e.CountOf != e.First.Count)
         {
             string kind = e.IsError ? "ERROR" : e.Kind switch { ConsoleEntry.Kinds.Warning => "WARNING", ConsoleEntry.Kinds.Change => "CHANGE", _ => "MESSAGE" };

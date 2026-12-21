@@ -26,6 +26,8 @@ public enum ViewKeys
     H = 1 << 11, I = 1 << 12, P = 1 << 13, K = 1 << 14, N = 1 << 15, X = 1 << 16, T = 1 << 17, F2 = 1 << 19, C = 1 << 20, L = 1 << 21,
     // [ and ]: the brush's size
     BracketLeft = 1 << 22, BracketRight = 1 << 23, F3 = 1 << 24, F4 = 1 << 25,
+    // held: the brush wheel (EditorSpec 4.15, R7Wheel)
+    Tab = 1 << 26,
 }
 
 /// <summary>The pointer and keyboard this frame, from the window or from a script. Positions are in points.</summary>

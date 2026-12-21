@@ -6,5 +6,5 @@
   "assembly": "Kettle.Shell.Studio",
   "depends": ["Core", "Kernel", "Render", "UI", "Shell"],
   "checks": ["studio-shell", "both-shells", "editor-terrain-brush"],
-  "budget": {"assemblyKB": 256}
+  "budget": {"assemblyKB": 288}
 }
