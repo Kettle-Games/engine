@@ -10,15 +10,16 @@ namespace Kettle.Unity.Import;
 ///   "source": ["$KETTLE_BARDS", "../../bards", "C:/Projects/bards"],
 ///   "drop": ["Assets/Scripts/SoundGym/"],
 ///   "replacements": "replacements",
-///   "shaderMap": "shader-map.json"
+///   "shaderMap": "shader-map.json",
+///   "project": { "scatter": { "type": "ScatterField" } }
 /// }</code>
 /// <c>name</c>: the converted project's name. <c>source</c>: where the Unity project is usually found (an environment
 /// variable as <c>$NAME</c>; a relative path from the engine folder, Kettle.slnx's), first one there wins; for tools such
 /// as <c>kettle try</c>. <c>drop</c>: script paths (or folders, ending in /) left out of the port. <c>replacements</c>:
 /// a folder of hand-written Kettle scripts. One named like a game script (same file name) stands in for it; one that
 /// matches none is added (a package's API the game uses, written for Kettle). <c>shaderMap</c>: the game's shader and
-/// property names → Kettle's (render's ShaderMap), copied to the converted project's root. Each choice is noted in
-/// QUESTIONS.md.
+/// property names → Kettle's (render's ShaderMap), copied to the converted project's root. <c>project</c>: settings
+/// put into the converted kettle.project.json (its prop field, icons). Each choice is noted in QUESTIONS.md.
 /// </summary>
 public sealed class PortPlan
 {
@@ -47,6 +48,7 @@ public sealed class PortPlan
         if (doc.RootElement.TryGetProperty("name", out var name)) plan.Name = name.GetString();
         if (doc.RootElement.TryGetProperty("source", out var source))
             foreach (var d in source.EnumerateArray()) plan.Sources.Add(d.GetString());
+        if (doc.RootElement.TryGetProperty("project", out var settings) && settings.ValueKind == JsonValueKind.Object) plan.ProjectSettings = settings.GetRawText();
         if (doc.RootElement.TryGetProperty("shaderMap", out var map) && map.GetString() is { } mapFile)
             plan.ShaderMap = File.Exists(Path.Combine(dir, mapFile)) ? Path.Combine(plan.Dir, mapFile)
                 : throw new FileNotFoundException($"{file}: no shader map {mapFile}", Path.Combine(dir, mapFile));
@@ -85,10 +87,20 @@ public sealed class PortPlan
         return null;
     }
 
-    /// <summary>Puts the port's project files into a converted project: its shader map, at the root.</summary>
+    /// <summary>Project settings the port adds to the converted kettle.project.json (<c>"project"</c>: its prop field
+    /// as <c>"scatter"</c>, hierarchy <c>"icons"</c>, …), as JSON text; null for none.</summary>
+    public string ProjectSettings { get; private set; }
+
+    /// <summary>Puts the port's files into a converted project: its shader map at the root, and its project settings
+    /// into kettle.project.json (each one replacing the converter's own of that name).</summary>
     public void Install(string projectRoot)
     {
         if (ShaderMap != null) File.Copy(ShaderMap, Path.Combine(projectRoot, ShaderMapFile), overwrite: true);
+        string file = Path.Combine(projectRoot, Kettle.Project.FileName);
+        if (ProjectSettings == null || !File.Exists(file)) return;
+        var project = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        foreach (var (key, value) in System.Text.Json.Nodes.JsonNode.Parse(ProjectSettings)!.AsObject()) project[key] = value?.DeepClone();
+        File.WriteAllText(file, project.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
 
     public override string ToString() => $"{Dropped} dropped, {Replaced} replaced, {Added} added by the port plan";

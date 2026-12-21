@@ -325,6 +325,8 @@ public sealed partial class TerrainSystem : IRuntimeSystem
     {
         this.runtime = runtime;
         ProjectRoot = Path.GetFullPath(projectRoot ?? ".");
+        // the project's prop-field component, which scatter strokes fill (none: they place nothing)
+        if (File.Exists(Path.Combine(ProjectRoot, Project.FileName))) PropFieldType = Project.Load(ProjectRoot).Scatter;
         runtime.SceneLoaded += SceneLoadedHere;   // props the terrains' scatter strokes place
     }
 
