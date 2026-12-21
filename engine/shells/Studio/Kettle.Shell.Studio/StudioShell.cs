@@ -1106,6 +1106,19 @@ public sealed partial class StudioShell : IShell
         return any ? box : ScreenBoxOf(OwnBox(id));
     }
 
+    ObjectId spawnedTagOf;
+    string spawnedTag;
+
+    /// <summary>A spawned object's box on screen (from its renderer), and its tag made once per selection; null when it
+    /// isn't one or has nothing drawn.</summary>
+    Rect? SpawnedBox(ObjectId id)
+    {
+        if (!Running || k.Scene.Contains(id) || LiveNow?.Find(id) is not { spawned: true } e) return null;
+        if (RendererBox(id) is not { } box || ScreenBoxOf(box) is not { } sb) return null;
+        if (id != spawnedTagOf) { spawnedTagOf = id; spawnedTag = e.name + " · spawned"; }
+        return sb;
+    }
+
     /// <summary>An object's own box: what its renderer draws (the running game's Renderer.localBounds: a wall's mesh
     /// is metres long at scale 1), else its Transform's unit cube.</summary>
     Matrix4x4 OwnBox(ObjectId id) => RendererBox(id) ?? Placement.World(k.Scene, id);
@@ -1179,6 +1192,12 @@ public sealed partial class StudioShell : IShell
         if (view.Contains(input.Pointer) && !ui.PointerOverUi && dragAxis < 0 && Picking.Unit(OpenScene, PickAt(input.Pointer)) is { IsNone: false } hover && ScreenBox(hover) is { } hb)
             c.Outline(hb, Theme.Hover, 1);
         var id = Selected();
+        // a spawned object selected (EditorSpec 4.8, R10Spawned): its outline dashed, its tag "Arrow · spawned"
+        if (id.IsNone && k.Selection.Selected.Count == 1 && SpawnedBox(k.Selection.Selected[0]) is { } spawnedBox)
+        {
+            FocusChrome.Dashed(c, spawnedBox, Theme.Accent, 7, 5, 2);
+            FocusChrome.Tag(c, spawnedBox.X, spawnedBox.Bottom + 6, spawnedTag, Theme.Accent);
+        }
         if (!id.IsNone)
         {
             var world = HandleWorld(id);

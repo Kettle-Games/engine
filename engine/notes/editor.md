@@ -5,6 +5,10 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 2d: spawned objects selectable.** A spawned row selects the running object (`select #id`). In the
+world it gets a dashed accent outline with the tag "Name · spawned", from its renderer's box (EditorSpec 4.8). The
+inspector doesn't open for a spawned selection yet (R10Spawned: name and "spawned at … by …" only, no toggle).
+
 **Round 27, step 2c: the Scenes window and the hierarchy as one list (EditorSpec 4.1).** Picture:
 `docs/status/editor/r10-scenes.png` (R10ScenePick board, ours; R10Scenes board, ours with Menu added, ours with the hover switch).
 - **Scenes window** (`FocusChrome.SceneMenu`), 230 wide at left 52, top 56. A row per scene, the open ones first: soft
