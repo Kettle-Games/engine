@@ -47,7 +47,7 @@ jobs:
             engine/natives/jolt/out/*.txt
 
   ios:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -62,7 +62,7 @@ jobs:
       - name: Build, pack and prove (iOS simulator vs macOS)
         run: |
           # .NET for iOS wants the newest Xcode on the runner (as the engine-apple workflow's checks pick)
-          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; echo "Xcode: $XCODE"
+          ls -d /Applications/Xcode*.app; XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; echo "Xcode: $XCODE"
           export DEVELOPER_DIR="$XCODE/Contents/Developer" MD_APPLE_SDK_ROOT="$XCODE"
           brew list ninja >/dev/null 2>&1 || brew install ninja
           ./ci-ios.sh
