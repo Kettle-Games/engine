@@ -1318,3 +1318,13 @@ different instance now resets it.
 - For the editor lane: the panel can send `changes pictures since|incoming|conflicts` and show
   `build/changes/KIND/SCENE/compare.png` (or call `ChangePictures.*` and `IViews.ChangePictures` itself).
 
+
+### mcp-meadow on Windows: session messages lost between calls (Dec 22)
+
+- What the session says ("claude saved the shared project", someone joining) reached the agent only as log lines
+  captured during a tool call. The MCP loop's `Idle()` pumps the session every 15 ms between calls; a message taken in
+  there went to the log and was lost to the agent. On Linux the host's "saved" mostly came back inside the `run`
+  call, on Windows mostly between calls, hence the Windows-only failure. Longer waits couldn't help.
+- Now the host keeps what's heard while idle (`Session.Heard`, one subscription, a flag, no allocation while
+  nothing comes) and puts it at the top of the next call's answer. `mcp-meadow` waits 1.5 s after the save, so the
+  message always comes between calls; without the fix that fails on every OS.

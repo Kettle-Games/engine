@@ -101,6 +101,7 @@ static class McpVerb
             }
             var s = Session.Open(folder, deterministic: true);
             Session = s;
+            s.Heard += KeepBetween;
             output = Path.Combine(s.Project.Root, "build", "mcp");
             Directory.CreateDirectory(output);
             var (w, h) = Cli.Size(Cli.Arg(args, "--size") ?? "1280x720");
@@ -159,6 +160,11 @@ static class McpVerb
             finally
             {
                 ran.Text = Trim(capture.End());
+                if (heardBetween.Count > 0)
+                {
+                    ran.Text = string.Join("\n", heardBetween) + (ran.Text.Length > 0 ? "\n" + ran.Text : "");
+                    heardBetween.Clear();
+                }
                 Session.Kernel.Feed.Changed -= Changed;
             }
             return ran;
@@ -321,9 +327,18 @@ static class McpVerb
         public void Idle()
         {
             if (Session.Client == null) return;
-            Session.PumpSession();
+            between = true;
+            try { Session.PumpSession(); }
+            finally { between = false; }
             Session.FollowGame();
         }
+
+        // What the session said while no call was running ("claude saved the shared project", "bo joined"): kept for the
+        // next call's answer. Pumped during a call it's in that call's output already; pumped between calls it would
+        // otherwise reach only the log, never the agent.
+        readonly List<string> heardBetween = new();
+        bool between;
+        void KeepBetween(string m) { if (between) heardBetween.Add("session: " + m); }
 
         void Close()
         {
