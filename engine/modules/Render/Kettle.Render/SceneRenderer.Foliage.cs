@@ -69,7 +69,7 @@ public sealed partial class SceneRenderer
         using (var vs = Device.CreateShader(Shaders("foliage", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 3, storageBuffers: 2))
         using (var ps = Device.CreateShader(Shaders("foliage", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 3))
             for (int i = 0; i < 2; i++)
-                foliagePipelines[i] = Device.CreatePipeline(new PipelineDesc
+                foliagePipelines[i] = Pipeline(new PipelineDesc
                 {
                     Name = i == 0 ? "foliage" : "foliage-2s", Vertex = vs, Fragment = ps, Attributes = attributes, Stride = Vertex.Stride,
                     Color = GpuFormat.Rgba16F, HasDepth = true, DepthTest = DepthTest.Less, DepthWrite = true,
@@ -77,7 +77,7 @@ public sealed partial class SceneRenderer
                 });
         using (var vs = Device.CreateShader(Shaders("foliage-shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 3, storageBuffers: 2))
         using (var ps = Device.CreateShader(Shaders("foliage-shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1))
-            foliageShadow = Device.CreatePipeline(new PipelineDesc
+            foliageShadow = Pipeline(new PipelineDesc
             {
                 Name = "foliage-shadow", Vertex = vs, Fragment = ps, DepthOnly = true,
                 Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(2, VertexFormat.Float2, 24) },
@@ -275,8 +275,8 @@ public sealed partial class SceneRenderer
 
     void DisposeFoliage()
     {
-        foreach (var p in foliagePipelines) p?.Dispose();
-        foliageShadow?.Dispose();
+        foreach (var p in foliagePipelines) Release(p);
+        Release(foliageShadow);
         noExtras?.Dispose();
     }
 }

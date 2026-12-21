@@ -56,7 +56,7 @@ public sealed partial class SceneRenderer
     {
         using var vs = Device.CreateShader(Shaders("grass", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 3, storageBuffers: 1);
         using var ps = Device.CreateShader(Shaders("grass", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 2, storageBuffers: 3);
-        grassPipeline = Device.CreatePipeline(new PipelineDesc
+        grassPipeline = Pipeline(new PipelineDesc
         {
             Name = "grass", Vertex = vs, Fragment = ps, Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
             HasDepth = true, DepthTest = DepthTest.Less, DepthWrite = true, Cull = CullMode.None, Blend = Platform.BlendMode.Opaque,
@@ -149,5 +149,5 @@ public sealed partial class SceneRenderer
 
     void BeginGrass() { grassTufts = 0; grassCount = 0; grassLastMaterial = null; }
 
-    void DisposeGrass() => grassPipeline?.Dispose();
+    void DisposeGrass() => Release(grassPipeline);
 }

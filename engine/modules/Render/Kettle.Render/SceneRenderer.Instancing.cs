@@ -39,7 +39,7 @@ public sealed partial class SceneRenderer
             for (int i = 0; i < 2; i++)
             {
                 bool twoSided = i == 1;
-                litInstanced[i] = Device.CreatePipeline(new PipelineDesc
+                litInstanced[i] = Pipeline(new PipelineDesc
                 {
                     Name = "lit-instanced" + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
@@ -49,7 +49,7 @@ public sealed partial class SceneRenderer
             }
         using (var vs = Device.CreateShader(Shaders("shadow-instanced", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 2, storageBuffers: 1))
         using (var ps = Device.CreateShader(Shaders("shadow-instanced", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
-            shadowInstanced = Device.CreatePipeline(new PipelineDesc
+            shadowInstanced = Pipeline(new PipelineDesc
             {
                 Name = "shadow-instanced", Vertex = vs, Fragment = ps, DepthOnly = true,
                 Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0) },
@@ -138,8 +138,8 @@ public sealed partial class SceneRenderer
 
     void DisposeInstancing()
     {
-        foreach (var p in litInstanced) p?.Dispose();
-        shadowInstanced?.Dispose();
+        foreach (var p in litInstanced) Release(p);
+        Release(shadowInstanced);
         instanceBuffer?.Dispose();
     }
 }

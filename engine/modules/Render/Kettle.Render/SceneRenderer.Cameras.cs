@@ -4,7 +4,7 @@ using Kettle.Platform;
 namespace Kettle.Render;
 
 // Unity's camera features: which camera draws the screen, overlay cameras stacked on it, layers, and cameras that
-// draw into a RenderTexture (each through a renderer of its own, sized to the texture)
+// draw into a RenderTexture (through a renderer of the camera's own, then copied into the texture's own picture)
 public sealed partial class SceneRenderer
 {
     [ThreadStatic] static bool makingTextureRenderer;
@@ -17,8 +17,18 @@ public sealed partial class SceneRenderer
     // the renderers gathered for the camera and their draws, to tell which are in view (Renderer.isVisible)
     readonly List<(Renderer renderer, int first, int end)> gathered = new();
     readonly Plane[] viewPlanes = new Plane[6];
-    readonly Dictionary<RenderTexture, SceneRenderer> textureRenderers = new();
+    // a renderer per camera that draws into textures, not per texture: Bards' caravan screen draws ~40 cached slot
+    // pictures with one studio camera, and a renderer each was ~120 MB of pipelines and targets on lavapipe (4.8 GB).
+    // Each texture keeps its own picture, copied from the camera's renderer after it drew.
+    readonly Dictionary<Camera, (SceneRenderer renderer, RenderTexture last)> cameraRenderers = new();
+    readonly Dictionary<RenderTexture, GpuTexture> texturePictures = new();
     readonly List<RenderTexture> releasedTextures = new();
+    readonly List<Camera> goneCameras = new();
+    GpuPipeline copyOutPipeline;
+
+    /// <summary>How many renderers draw cameras into textures, and how many textures have pictures (checks).</summary>
+    public int TextureRenderers => cameraRenderers.Count;
+    public int TexturePictures => texturePictures.Count;
 
     /// <summary>How much of the depth range an overlay camera's draws are squeezed into, in front of the base
     /// camera's: Unity clears depth between them.</summary>
@@ -125,16 +135,20 @@ public sealed partial class SceneRenderer
     /// <summary>Each camera with a target texture draws into it, before the screen's frame.</summary>
     void DrawTextures(LiveScene scene)
     {
-        // textures let go since last frame
-        foreach (var (t, r) in textureRenderers) if (!t.created) releasedTextures.Add(t);
+        // textures let go since last frame, and cameras gone
+        foreach (var (t, _) in texturePictures) if (!t.created) releasedTextures.Add(t);
         for (int i = 0; i < releasedTextures.Count; i++)
         {
             var t = releasedTextures[i];
-            textureRenderers.Remove(t, out var r);
-            r.Dispose();
+            texturePictures.Remove(t, out var picture);
+            Device.WaitIdle();
+            picture.Dispose();
             t.gpu = null;
         }
         releasedTextures.Clear();
+        foreach (var (c, _) in cameraRenderers) if (c.isDestroyed) goneCameras.Add(c);
+        for (int i = 0; i < goneCameras.Count; i++) { cameraRenderers.Remove(goneCameras[i], out var had); had.renderer.Dispose(); }
+        goneCameras.Clear();
 
         cameras.Clear();
         FindCamerasIn(scene);
@@ -155,13 +169,15 @@ public sealed partial class SceneRenderer
             var t = c.targetTexture;
             if (t == null) continue;
             if (!t.created) t.Create();
-            var r = TextureRenderer(t);
+            var r = TextureRenderer(c, t);
+            var picture = PictureOf(t);
             r.forcedCamera = c;
-            r.DrawFrame(scene);
+            var frame = r.DrawFrame(scene);
+            r.CopyOut(frame, picture);
             Device.EndFrame(null);
             r.Drawn();
             r.forcedCamera = null;
-            t.gpu = r.Output;
+            t.gpu = picture;
             t.updateCount++;
         }
     }
@@ -180,32 +196,71 @@ public sealed partial class SceneRenderer
         if (t == null || scene == null || c.isDestroyed) return false;
         if (lastScene != null && scene.runtime != null && scene.runtime.IsPersistent(scene)) scene = lastScene;   // DontDestroyOnLoad's: drawn with the scene shown
         if (!t.created) t.Create();
-        bool fresh = !textureRenderers.ContainsKey(t);
-        var r = TextureRenderer(t);
+        bool fresh = !cameraRenderers.ContainsKey(c);
+        var r = TextureRenderer(c, t);
         if (fresh) r.TemporalAntialiasing = false;   // a picture drawn once has no history to blend
+        var picture = PictureOf(t);
         framesOpen++;
         try
         {
             r.forcedCamera = c;
-            r.DrawFrame(scene);
+            var frame = r.DrawFrame(scene);
+            r.CopyOut(frame, picture);
             Device.EndFrame(null);
             r.Drawn();
         }
         finally { r.forcedCamera = null; framesOpen--; }
-        t.gpu = r.Output;
+        t.gpu = picture;
         t.updateCount++;
         return true;
     }
 
-    SceneRenderer TextureRenderer(RenderTexture t)
+    /// <summary>The camera's renderer, at the texture's size; one drawing into another texture than last time has no
+    /// history for it (TAA off from then on: the slot pictures are each drawn once).</summary>
+    SceneRenderer TextureRenderer(Camera c, RenderTexture t)
     {
-        if (textureRenderers.TryGetValue(t, out var r)) return r;
+        if (cameraRenderers.TryGetValue(c, out var had))
+        {
+            var r = had.renderer;
+            if (!ReferenceEquals(had.last, t))
+            {
+                r.TemporalAntialiasing = false;
+                r.Resize(t.width, t.height);
+                cameraRenderers[c] = (r, t);
+            }
+            return r;
+        }
+        SceneRenderer made;
         makingTextureRenderer = true;
-        try { r = new SceneRenderer(Device, Shaders, t.width, t.height) { forTexture = true }; }
+        try { made = new SceneRenderer(Device, Shaders, t.width, t.height) { forTexture = true }; }
         finally { makingTextureRenderer = false; }
-        r.TemporalAntialiasing = TemporalAntialiasing;
-        textureRenderers[t] = r;
-        return r;
+        made.TemporalAntialiasing = TemporalAntialiasing;
+        cameraRenderers[c] = (made, t);
+        return made;
+    }
+
+    /// <summary>The texture's own picture (what its materials sample), at its size.</summary>
+    GpuTexture PictureOf(RenderTexture t)
+    {
+        if (texturePictures.TryGetValue(t, out var p) && p.Width == t.width && p.Height == t.height) return p;
+        if (p != null) { Device.WaitIdle(); p.Dispose(); }
+        p = Device.CreateTarget(t.width, t.height, GpuFormat.Rgba8Srgb, sampled: true, name: string.IsNullOrEmpty(t.name) ? "camera texture" : t.name);
+        texturePictures[t] = p;
+        return p;
+    }
+
+    /// <summary>Copies the picture just drawn into <paramref name="into"/> (the same size), in the same frame.</summary>
+    void CopyOut(GpuFrame frame, GpuTexture into)
+    {
+        if (copyOutPipeline == null)
+            using (var vs = Device.CreateShader(Shaders("copy", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
+            using (var ps = Device.CreateShader(Shaders("copy", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1))
+                copyOutPipeline = Pipeline(new PipelineDesc { Name = "copy-out", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb });
+        var pass = frame.BeginPass(new ColorTarget { Texture = into }, default);
+        pass.Bind(copyOutPipeline);
+        pass.BindFragmentTexture(0, Output, pointSampler);
+        pass.Draw(3);
+        frame.EndPass();
     }
 
     /// <summary>The GPU picture a camera last drew into <paramref name="texture"/> (null before its first frame).</summary>
@@ -222,7 +277,10 @@ public sealed partial class SceneRenderer
     void DisposeTextures()
     {
         if (drawNowHook != null && Camera.drawNow == drawNowHook) Camera.drawNow = null;
-        foreach (var (t, r) in textureRenderers) { r.Dispose(); t.gpu = null; }
-        textureRenderers.Clear();
+        foreach (var (_, had) in cameraRenderers) had.renderer.Dispose();
+        cameraRenderers.Clear();
+        foreach (var (t, p) in texturePictures) { p.Dispose(); t.gpu = null; }
+        texturePictures.Clear();
+        Release(copyOutPipeline);
     }
 }

@@ -145,7 +145,9 @@ This converts Bards on this machine (`-Reuse` skips that) and opens the Studio e
 - **The host stops and starts the session again** (closes `-Share` and runs it again with `-Reuse`, or restarts
   `kettle serve`): "The host stopped the session: reconnecting when it's back", then "The host restarted the session:
   …". Undo starts afresh from there: edits made before the restart can't be undone with Ctrl+Z.
-- **No edit is made twice,** even one sent at the moment the link went.
+- **The host's machine crashes or the process is killed:** the same as a stop, without the goodbye ("Lost the link
+  to the session: reconnecting"). The host's unsaved edits come back from its command log when it starts again.
+- **No edit is made twice,** even one sent at the moment the link went, or one the host took just before it crashed.
 - **Restarting without `-Reuse`** converts Bards afresh on the host, so the session starts from Bards as it is. A
   joiner whose copy has the old session's edits is sent the session as it is now.
 
@@ -185,7 +187,9 @@ dotnet run --project engine\hosts\Editor -c Release -- share --project "$env:LOC
   - five dropped links, each with an edit in flight;
   - a joiner that stops running while the others edit and the server lets it go;
   - the host stopping and starting again on the same port, with edits made while it was away and one it took just
-    before stopping.
+    before stopping;
+  - a real `kettle serve` killed outright (no save, no goodbye) just after taking a raise of the ground whose answer
+    never arrived, then started again on the same port (`live-sessions-host-killed`, slow suite).
 
   Each ends with every copy the same, every edit made once, and the message the Studio shows.
 - **Edit together:** `live-sessions-share` runs on Linux and on Windows CI on every push, with Meadow standing in for

@@ -112,12 +112,26 @@ public sealed class SessionInvites
         File.Move(tmp, file, overwrite: true);
     }
 
+    /// <summary>The file to itself while one change is made: `kettle invite` and a running server (which writes its owner's
+    /// invite and revokes used ones) are two processes, and a change read before the other's was saved would undo it.</summary>
+    FileStream Alone()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try { return new FileStream(file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (clock.ElapsedMilliseconds < 10000) { Thread.Sleep(5); }
+        }
+    }
+
     /// <summary>A new invite; returns its token (shown once: only its hash is kept).</summary>
     public string Make(Role role, string name = null, string[] folders = null)
     {
         if (name != null && (name.Length == 0 || name.Any(char.IsWhiteSpace))) throw new ArgumentException("a name is one word");
         byte[] secret = RandomNumberGenerator.GetBytes(16);
         string hash = Convert.ToHexStringLower(SHA256.HashData(secret));
+        using var alone = Alone();
         var list = Load();
         list.Add(new SessionInvite
         {
@@ -131,6 +145,7 @@ public sealed class SessionInvites
     /// <summary>Revokes an invite by its id (or a unique start of it). Someone already in stays until they leave.</summary>
     public bool Revoke(string id)
     {
+        using var alone = Alone();
         var list = Load();
         var hits = list.Where(i => i.Id.StartsWith(id, StringComparison.Ordinal) && !i.Revoked).ToList();
         if (hits.Count != 1) return false;

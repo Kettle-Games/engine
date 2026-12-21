@@ -32,7 +32,7 @@ public sealed partial class SceneRenderer
     {
         using var vs = Device.CreateShader(Shaders("backdrop", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain");
         using var ps = Device.CreateShader(Shaders("backdrop", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1);
-        backdropPipeline = Device.CreatePipeline(new PipelineDesc { Name = "backdrop", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
+        backdropPipeline = Pipeline(new PipelineDesc { Name = "backdrop", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
     }
 
     /// <summary>Adds the blur of <paramref name="source"/> (the picture before the overlay) to the graph, when an
@@ -61,5 +61,5 @@ public sealed partial class SceneRenderer
         pass.Draw(3);
     }
 
-    void DisposeBackdrop() => backdropPipeline?.Dispose();
+    void DisposeBackdrop() => Release(backdropPipeline);
 }

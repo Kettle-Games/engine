@@ -295,12 +295,12 @@ static partial class EditorChecks
         Expect.Equal("Frost", Theme.Current.Name, "Frost is in force unless something else is chosen");
         Expect.Equal(ThemeData.ParseColor("#2270E8", "accent"), frost.Accent, "Frost's accent is the one highlight, an accessible blue");
         Expect.Equal(ThemeData.ParseColor("#6BD39A", "good"), frost.Good, "live green");
-        Expect.That(frost.TextNormal == 13 && frost.Radius == 16 && frost.ControlRadius == 10, "13 pt type, 16 pt panels, 10 pt controls");
+        Expect.That(frost.TextNormal == 12 && frost.TextLarge == 14 && frost.TextSmall == 11 && frost.Radius == 16 && frost.ControlRadius == 10, "12 pt type (14 titles, 11 labels: EditorSpec §1), 16 pt panels, 10 pt controls");
         Expect.That(frost.Margin > 0 && frost.Glass < 1 && frost.Glass > 0 && frost.TextShadow.a > 0 && frost.Highlight.a > 0,
             "Frost's panels float (a margin), are see-through glass, light their top edge, and its text has a shadow");
         Expect.That(frost.Row % 2 == 0 && frost.Gap % 4 == 0 && frost.Margin % 4 == 0, "spacing on the 4 pt grid");
         var dark = ThemeData.Load("dark");
-        Expect.That(dark.Margin == 0 && dark.Radius == 0 && dark.Glass == 1 && dark.TextNormal == 15, "Dark is solid, square and docked, at 15 pt");
+        Expect.That(dark.Margin == 0 && dark.Radius == 0 && dark.Glass == 1 && dark.TextNormal == 13, "Dark is solid, square and docked, at 13 pt (em)");
 
         // a user's theme: three lines on top of Frost; bad values are refused with the reason
         string dir = Paths.Scratch("themes");

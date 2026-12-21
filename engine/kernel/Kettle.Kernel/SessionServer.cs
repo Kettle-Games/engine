@@ -113,36 +113,70 @@ public sealed class SessionServer : IDisposable
     /// edits since; another (the host restarted), and it starts again from where this run started, as a newcomer.</summary>
     public readonly string Epoch = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
 
-    /// <summary>Each person's last op id and client instance, kept when the session stops
-    /// (<c>.kettle/serve/people.json</c>): a client that sent an edit just before the host stopped, and never heard it
-    /// was taken, sends it again to the restarted session, which then knows it already has it.</summary>
+    /// <summary>Each person's last op id and client instance, kept across a restart: a client that sent an edit just
+    /// before the host stopped or crashed, and never heard it was taken, sends it again to the restarted session, which
+    /// then knows it already has it. A clean stop writes <c>.kettle/serve/people.json</c>; while the session runs, each
+    /// taken edit's id is appended to <c>people.log</c> beside it, flushed before anyone hears of the edit, so the record
+    /// survives the host being killed (the edit itself survives in the kernel's command log, written before it).</summary>
     readonly Dictionary<string, (string instance, long lastId)> resends = new();
+    StreamWriter takenLog;
 
     // beside the certificate and invites, which `kettle share` keeps when it refreshes the session's copy
-    string ResendsFile => Kernel.Workspace.Root == null ? null : Path.Combine(SessionCertificate.Folder(Kernel.Workspace.Root), "people.json");
+    string ServeFolder => Kernel.Workspace.Root == null ? null : SessionCertificate.Folder(Kernel.Workspace.Root);
+    string ResendsFile => ServeFolder is { } d ? Path.Combine(d, "people.json") : null;
+    string TakenFile => ServeFolder is { } d ? Path.Combine(d, "people.log") : null;
 
     void LoadResends()
     {
-        if (ResendsFile is not { } file || !File.Exists(file)) return;
         try
         {
-            foreach (var (name, v) in Value.ParseJson(File.ReadAllText(file)).Members)
-                if (v.Get("instance") is { Kind: ValueKind.String } i && v.Get("lastId") is { Kind: ValueKind.Number } id)
-                    resends[name] = (i.AsString, (long)id.AsNumber);
+            if (ResendsFile is { } file && File.Exists(file))
+                foreach (var (name, v) in Value.ParseJson(File.ReadAllText(file)).Members)
+                    if (v.Get("instance") is { Kind: ValueKind.String } i && v.Get("lastId") is { Kind: ValueKind.Number } id)
+                        resends[name] = (i.AsString, (long)id.AsNumber);
+            // what a run that didn't stop cleanly took after that (a torn last line, from a kill mid-write, is skipped)
+            if (TakenFile is { } log && File.Exists(log))
+                foreach (var line in File.ReadLines(log))
+                {
+                    var f = line.Split('\t');
+                    if (f.Length == 3 && long.TryParse(f[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long id))
+                        resends[f[0]] = (f[1], id);
+                }
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or FormatException or IOException or InvalidOperationException) { }
+    }
+
+    /// <summary>Notes that this person's edit <paramref name="id"/> is in (before it is sent to anyone).</summary>
+    void Taken(Person p, long id)
+    {
+        if (p.Instance == null || TakenFile is not { } file) return;
+        try
+        {
+            if (takenLog == null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                takenLog = new StreamWriter(new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
+            }
+            takenLog.Write(p.Name); takenLog.Write('\t'); takenLog.Write(p.Instance); takenLog.Write('\t'); takenLog.Write(id); takenLog.Write('\n');
+        }
+        catch (IOException) { }
     }
 
     void SaveResends()
     {
         if (ResendsFile is not { } file) return;
         foreach (var p in people) if (p.Instance != null) resends[p.Name] = (p.Instance, p.LastId);
-        if (resends.Count == 0) return;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, Value.Object(resends.Select(r => new KeyValuePair<string, Value>(r.Key,
-                Value.Object(("instance", Value.Of(r.Value.instance)), ("lastId", Value.Of(r.Value.lastId))))).ToList()).ToJson());
+            takenLog?.Dispose();
+            takenLog = null;
+            if (resends.Count > 0)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllText(file, Value.Object(resends.Select(r => new KeyValuePair<string, Value>(r.Key,
+                    Value.Object(("instance", Value.Of(r.Value.instance)), ("lastId", Value.Of(r.Value.lastId))))).ToList()).ToJson());
+            }
+            if (TakenFile is { } log && File.Exists(log)) File.Delete(log);   // all in people.json now
         }
         catch (IOException) { }
     }
@@ -515,6 +549,7 @@ public sealed class SessionServer : IDisposable
         ops.Add(op);
         p.Undo.Add(op); p.Redo.Clear();
         p.Edits++;
+        Taken(p, id);   // on disk before anyone hears of it: a host killed now still knows it has this edit
         Broadcast(OpMessage(op));
     }
 

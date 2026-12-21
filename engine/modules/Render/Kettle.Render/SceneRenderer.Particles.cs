@@ -61,7 +61,7 @@ public sealed partial class SceneRenderer
     {
         using var vs = Device.CreateShader(Shaders("particles", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1);
         using var ps = Device.CreateShader(Shaders("particles", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1);
-        particlePipeline = Device.CreatePipeline(new PipelineDesc
+        particlePipeline = Pipeline(new PipelineDesc
         {
             Name = "particles", Vertex = vs, Fragment = ps,
             Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0), new VertexAttribute(1, VertexFormat.Float2, 12), new VertexAttribute(2, VertexFormat.Float4, 20) },
@@ -215,7 +215,7 @@ public sealed partial class SceneRenderer
 
     void DisposeParticles()
     {
-        particlePipeline?.Dispose();
+        Release(particlePipeline);
         particleVertices?.Dispose(); particleIndices?.Dispose();
         whiteTexture?.Dispose();
         // let go of the script textures' handles to what is freed here, so nothing else draws with them

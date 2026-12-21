@@ -42,7 +42,7 @@ public sealed unsafe class UiFont
     /// <summary>A white block's atlas point for an atlas of <paramref name="size"/> (no font: the overlay's own).</summary>
     public static System.Numerics.Vector2 WhiteFor(int size) => new(1.5f / size, 1.5f / size);
 
-    public UiFont(string path, float normal = 15, float large = 22, float scale = 1, float small = 0, UiSpriteSet sprites = null)
+    public UiFont(string path, float normal = 13, float large = 19, float scale = 1, float small = 0, UiSpriteSet sprites = null)
     {
         if (small <= 0) small = MathF.Round(normal * 0.77f);
         Path = path;
@@ -71,8 +71,12 @@ public sealed unsafe class UiFont
             if (offset < 0) throw new InvalidDataException(Path + ": not a font");
             var info = new stbtt_fontinfo();
             if (stbtt_InitFont(info, d, offset) == 0) throw new InvalidDataException(Path + ": not a font stb_truetype can read");
+            // a size is the em, as CSS's font-size (the spec's 11 px labels): stb_truetype's bake takes the height
+            // from ascent to descent, which is 1.16 em in DejaVu and 1.21 in Inter, so it gets that much more
+            float emToHeight = stbtt_ScaleForMappingEmToPixels(info, 1) / stbtt_ScaleForPixelHeight(info, 1);
             for (int f = 0; f < pixels.Length; f++)
             {
+                float h = pixels[f] * emToHeight;
                 int bw = size, bh = size - top;
                 if (bh <= 0) return false;
                 var bitmap = new byte[bw * bh];
@@ -80,11 +84,11 @@ public sealed unsafe class UiFont
                 int rows;
                 fixed (byte* b = bitmap)
                 fixed (stbtt_bakedchar* c = baked)
-                    rows = stbtt_BakeFontBitmap(d, offset, pixels[f], b, bw, bh, First, Ascii, c);
+                    rows = stbtt_BakeFontBitmap(d, offset, h, b, bw, bh, First, Ascii, c);
                 if (rows <= 0 || top + rows > size) return false;   // a bigger atlas
                 Array.Copy(bitmap, 0, atlas, top * size, rows * size);
 
-                float s = stbtt_ScaleForPixelHeight(info, pixels[f]);
+                float s = stbtt_ScaleForPixelHeight(info, h);
                 int ascent, descent, gap;
                 stbtt_GetFontVMetrics(info, &ascent, &descent, &gap);
                 float k = 1 / Scale;   // pixels back to points
@@ -248,7 +252,7 @@ public sealed unsafe class UiFont
 
     /// <summary>The first font found among <paramref name="preferred"/> (file paths), then the system's usual UI
     /// fonts, baked at these sizes (points) and scale; or null.</summary>
-    public static UiFont LoadSystem(float normal = 15, float large = 22, float scale = 1, IEnumerable<string> preferred = null, float small = 0, UiSpriteSet sprites = null)
+    public static UiFont LoadSystem(float normal = 13, float large = 19, float scale = 1, IEnumerable<string> preferred = null, float small = 0, UiSpriteSet sprites = null)
     {
         foreach (var p in (preferred ?? Array.Empty<string>()).Concat(SystemCandidates()))
         {

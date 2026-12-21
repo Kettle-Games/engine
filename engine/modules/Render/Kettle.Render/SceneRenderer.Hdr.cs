@@ -57,10 +57,10 @@ public sealed partial class SceneRenderer
         var d = Device;
         using (var vs = d.CreateShader(Shaders("post", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("post", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 4, uniformBuffers: 1))
-            postHdrPipeline = d.CreatePipeline(new PipelineDesc { Name = "post-hdr", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
+            postHdrPipeline = Pipeline(new PipelineDesc { Name = "post-hdr", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
         using (var vs = d.CreateShader(Shaders("hdr-encode", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("hdr-encode", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 2, uniformBuffers: 1))
-            encodePipeline = d.CreatePipeline(new PipelineDesc { Name = "hdr-encode", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
+            encodePipeline = Pipeline(new PipelineDesc { Name = "hdr-encode", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
     }
 
     /// <summary>Looks at the window's screen again (call when the window moved to another screen or the system's HDR
@@ -130,7 +130,7 @@ public sealed partial class SceneRenderer
 
     void DisposeHdr()
     {
-        postHdrPipeline.Dispose(); encodePipeline.Dispose();
+        Release(postHdrPipeline); Release(encodePipeline);
         HdrOutput?.Dispose(); HdrOutput = null;
     }
 }

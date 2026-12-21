@@ -2249,7 +2249,7 @@ public sealed partial class StudioShell : IShell
         else if (f.One)
         {
             // Rotation and Scale as one number
-            if (ui.TextField(edit, f.Id, f.OneText, out var t) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
+            if (ui.TextField(edit, f.Id, f.OneText, out var t, size: TextSize.Small) && float.TryParse(t.Trim().TrimEnd('°'), NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
                 SetVector(f, f.F.name == "localScale" ? 3 : 1, n);
         }
         else if (f.PartIds != null)
@@ -2264,7 +2264,7 @@ public sealed partial class StudioShell : IShell
                 c.TextShadow = default;
                 c.Text(chip.X + 7 - MathF.Round(c.Measure(AxisLetters[i], TextSize.Small) / 2), chip.Y + MathF.Round((chip.H - c.LineHeight(TextSize.Small)) / 2), AxisLetters[i], AxisInk, TextSize.Small);
                 c.TextShadow = shadow;
-                if (ui.TextField(new Rect(chip.X + 17, chip.Y, chip.W - 17, chip.H), f.PartIds[i], f.PartText[i], out var t)
+                if (ui.TextField(new Rect(chip.X + 17, chip.Y, chip.W - 17, chip.H), f.PartIds[i], f.PartText[i], out var t, size: TextSize.Small)
                     && float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
                     SetVector(f, i, n);
             }
@@ -2673,7 +2673,7 @@ public sealed partial class StudioShell : IShell
             float w = (r.W - 2 * Theme.Gap) / 3;
             for (int i = 0; i < 3; i++)
             {
-                if (ui.TextField(new Rect(r.X + i * (w + Theme.Gap), r.Y, w, r.H), f.PartIds[i], f.PartText[i], out var t)
+                if (ui.TextField(new Rect(r.X + i * (w + Theme.Gap), r.Y, w, r.H), f.PartIds[i], f.PartText[i], out var t, size: TextSize.Small)
                     && float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
                     SetVector(f, i, n);
             }
@@ -2681,7 +2681,7 @@ public sealed partial class StudioShell : IShell
         }
         if (value.Kind == ValueKind.Number)
         {
-            if (ui.TextField(r, f.Id, f.Text, out var t))
+            if (ui.TextField(r, f.Id, f.Text, out var t, size: TextSize.Small))
             {
                 if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) SetValue(f, t.Trim());
                 else Commands.LastRefusal($"\"{t}\" isn't a number");
