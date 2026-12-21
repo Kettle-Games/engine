@@ -33,6 +33,7 @@ static class Cli
                 case "merge-driver": return MergeDriver(args);
                 case "new": return New(args);
                 case "render": return Render(args);
+                case "follow": return FollowVerb.Run(args);
                 case "pictures": return PicturesVerb.Run(args, Arg);
                 case "serve": return Serve(args);
                 case "share": return ShareVerb.Run(args, Arg);
@@ -219,7 +220,7 @@ static class Cli
 
     /// <summary>A clip's and a social preset's part of a render's settings (capture lane: Kettle.Capture): the run's
     /// own frame steps, where drawing starts, the reframing and the loudness.</summary>
-    static void ClipSettings(string[] args, Kettle.Capture.RenderSettings settings, Kettle.Capture.FrameSteps steps, Kettle.Capture.SocialPreset social, InputRecording recording)
+    internal static void ClipSettings(string[] args, Kettle.Capture.RenderSettings settings, Kettle.Capture.FrameSteps steps, Kettle.Capture.SocialPreset social, InputRecording recording)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         settings.Steps = steps;
@@ -257,7 +258,7 @@ static class Cli
     }
 
     /// <summary>The project's git commit, marked when there are changes since it; null outside git.</summary>
-    static string Commit(string root)
+    internal static string Commit(string root)
     {
         var head = Kettle.Kernel.SourceControl.Run(root, "rev-parse", "HEAD");
         if (head.Code != 0) return null;

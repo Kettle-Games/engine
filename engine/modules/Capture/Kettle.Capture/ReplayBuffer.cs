@@ -65,7 +65,7 @@ public sealed class ReplayBuffer : Input.IFeed, IRuntimeSystem
     /// <summary>Forgets the run: the next frame that runs starts a new one (Play and Stop do this).</summary>
     public void Reset()
     {
-        frames = 0; count = 0; first = -1; full = false; Seconds = 0;
+        frames = 0; count = 0; first = -1; full = false; Seconds = 0; Run++;
         Array.Clear(axes); Array.Clear(downs);
     }
 
@@ -144,6 +144,44 @@ public sealed class ReplayBuffer : Input.IFeed, IRuntimeSystem
             r.Append('\n');
         }
         return r.ToString();
+    }
+
+    /// <summary>Counts <see cref="Reset"/>s: a new number is a new run.</summary>
+    public int Run { get; private set; }
+
+    /// <summary>What the run gained since the marks, for a <see cref="ClipFollower"/> (the marks move on): the input's
+    /// names when new ones came, each frame's changes as <see cref="InputText"/> writes them (after "in"), and the
+    /// frames' steps. Nothing is allocated but <paramref name="to"/>'s growth.</summary>
+    public void WriteSince(ref int frameMark, ref int changeMark, ref int nameMark, System.Text.StringBuilder to)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        if (names.Count > nameMark)
+        {
+            to.Append("names");
+            foreach (var n in names) to.Append(' ').Append(n);
+            to.Append('\n');
+            nameMark = names.Count;
+        }
+        int end = count;
+        for (int i = changeMark; i < end;)
+        {
+            int f = changes[i].Frame;
+            to.Append("in ").Append(inv, $"{f}");
+            for (; i < end && changes[i].Frame == f; i++)
+            {
+                var c = changes[i];
+                to.Append(' ').Append(names[c.Slot]).Append('=').Append(inv, $"{c.Axis:R}").Append(c.Down ? ",down" : "");
+            }
+            to.Append('\n');
+        }
+        changeMark = end;
+        if (frames > frameMark)
+        {
+            to.Append("steps ").Append(inv, $"{frameMark}");
+            for (int f = frameMark; f < frames; f++) to.Append(inv, $" {steps[f]:R} {speeds[f]:R}");
+            to.Append('\n');
+            frameMark = frames;
+        }
     }
 
     /// <summary>The run's frame steps (see <see cref="FrameSteps"/>).</summary>

@@ -1328,3 +1328,28 @@ different instance now resets it.
 - Now the host keeps what's heard while idle (`Session.Heard`, one subscription, a flag, no allocation while
   nothing comes) and puts it at the top of the next call's answer. `mcp-meadow` waits 1.5 s after the save, so the
   message always comes between calls; without the fix that fails on every OS.
+
+### Goal 4: the clip standby (Dec 22)
+
+- Capture pieces (engine's folder, taken for this with engine's agreement):
+  - `ReplayBuffer.WriteSince(ref marks, StringBuilder)`, with lines `names …`, `in F name=axis[,down] …` and
+    `steps FROM s sp …`. `ReplayBuffer.Run` counts resets.
+  - `ClipFollower`: an `Input.IFeed` that takes those lines, `Advance(runtime, to, most)`, and `Matches(inputText, steps)`.
+  - `RenderSettings.RanFrames`: OfflineRender runs on from a frame already run.
+  - The sound's start is counted, not worked out from game time.
+- Editor:
+  - `ClipStandby` (a runtime system on the session's buffer) starts `kettle follow` and sends what the buffer gained
+    every 120 frames, plus `to T`, where T is 150 s of game time before the end. On `TryClip` it sends `clip\tARGS` and
+    lets go of the process.
+  - `FollowVerb` advances to each T before reading on. It writes the clip's render.log itself, and on a mismatch runs
+    `kettle render` from the start itself.
+- Why not real snapshots: `LiveNow` snapshots saved fields only, so a re-run from one would diverge (scripts' private
+  state, physics bodies, voices). A second process playing the same frames is exact by construction, and the checks
+  compare bytes.
+- Costs: one more process that runs the game undrawn at full speed, only after 4 minutes of play. It catches up
+  (216,000 Meadow frames in a few seconds, about 2 ms a frame for a heavy game) and then idles, running 2 s of frames
+  every 2 s. After a clip uses it, the next one starts from frame 0 and catches up in the background.
+- Lag of 150 s: the cost of a clip is about the lag plus the clip. A 60 s lag would make 30 s clips about twice as quick,
+  but the wide preset (140 s) would then render from the start. I picked the setting that covers every preset; it can be
+  changed with `KETTLE_CLIP_STANDBY`.
+

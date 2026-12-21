@@ -2134,6 +2134,26 @@ Fixed on the way:
 
   - Not yet: the Changes panel showing them. That's the editor lane's drawing; the data and the command are ready.
 
+## Quick clips after a long session (goal 4, net lane, 2026-12-22)
+
+- **The standby re-run** (`capture-clip-standby`, `capture-clip-standby-command`). A clip used to re-run the whole
+  session before drawing its last seconds: about 45 s after 10 minutes of Bards, 4.5 min after an hour. A game can't
+  be saved whole (private fields, physics, playing sounds), so the snapshot is a second kettle, `kettle follow`. Once a
+  run has played 4 minutes, the editor starts it, and every 2 s sends it what the replay buffer gained (a few KB of
+  text, nothing allocated between). It plays the same frames about 150 s behind, undrawn; the longest preset clip is
+  140 s. `capture clip` hands it the clip, it checks the clip's run is the one it played, and it only runs and draws
+  the last minutes.
+  - Measured with a game that costs 2 ms a frame, after 10 minutes: 37 s from the standby against 85 s from the start.
+    The standby's time stays about the same however long the session was; from the start it grows with it.
+  - The clip is the same file either way, byte for byte, pictures and sound. Both checks compare it with a render from
+    the start: one in pieces in-process, one through the editor and the separate process.
+  - A clip that starts before where the standby is, or a run it didn't follow, renders from the start as before. The
+    standby does this itself, so the clip comes even if the editor has closed. Play and Stop start a new run and end it.
+  - `KETTLE_CLIP_STANDBY`: `off`, or `START,LAG` in seconds (default `240,150`).
+- **A clip's sound starts where it was mixed.** After a long run, a clip's sound was placed by game time, which the
+  float frame steps drift from: after 570 s it was one sample short and failed its sync check. It now starts at the
+  samples counted before its first frame ran.
+
 ## Robustness from the Godot study, part A (engine lane, 2026-12-22)
 
 - **Leak report** (L21): `Leaks` (platform Diagnostics) counts native things alive: physics worlds, audio outputs,
