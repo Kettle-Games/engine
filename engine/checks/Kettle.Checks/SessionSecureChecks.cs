@@ -20,6 +20,8 @@ static class SessionSecureChecks
         // each direction of each link on its own, so a search never spans two unrelated chunks
         readonly List<MemoryStream> seen = new();
         public volatile bool Hold, Freeze, Stopped;
+        /// <summary>Holds only what the server sends back (what the client sends still goes through).</summary>
+        public volatile bool FreezeBack;
         public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
         public string Address => "127.0.0.1:" + Port;
 
@@ -35,14 +37,15 @@ static class SessionSecureChecks
                     try { a = listener.AcceptTcpClient(); } catch (SocketException) { return; } catch (ObjectDisposedException) { return; }
                     if (Hold) { a.Dispose(); continue; }
                     var b = new TcpClient();
-                    b.Connect(IPAddress.Loopback, target);
+                    try { b.Connect(IPAddress.Loopback, target); }
+                    catch (SocketException) { a.Dispose(); b.Dispose(); continue; }   // nothing there (a server down): the caller sees the link close
                     lock (links) { links.Add(a); links.Add(b); }
-                    Pipe(a, b); Pipe(b, a);
+                    Pipe(a, b, back: false); Pipe(b, a, back: true);
                 }
             }) { IsBackground = true }.Start();
         }
 
-        void Pipe(TcpClient from, TcpClient to) => new Thread(() =>
+        void Pipe(TcpClient from, TcpClient to, bool back) => new Thread(() =>
         {
             var buf = new byte[8192];
             var record = new MemoryStream();
@@ -53,7 +56,7 @@ static class SessionSecureChecks
                 int n;
                 while ((n = i.Read(buf)) > 0)
                 {
-                    while (Freeze && !Stopped) Thread.Sleep(5);
+                    while ((Freeze || back && FreezeBack) && !Stopped) Thread.Sleep(5);
                     lock (seen) record.Write(buf, 0, n);
                     o.Write(buf, 0, n);
                 }
@@ -161,6 +164,28 @@ static class SessionSecureChecks
             Server.Kernel.Dispose();
             Server.Dispose();
         }
+    }
+
+    /// <summary>Invites made at the same time by two writers (a running server and `kettle invite`) are all kept.</summary>
+    [Check("live-sessions-invites-together", Order = 18)]
+    static void InvitesTogether()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "kettle-checks", "invites-together");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        Directory.CreateDirectory(dir);
+        var tokens = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var writers = Enumerable.Range(0, 4).Select(w => new Thread(() =>
+        {
+            var mine = new SessionInvites(dir, "pin");   // each its own, as two processes would be
+            for (int i = 0; i < 25; i++) tokens.Add(mine.Make(Role.Editor, $"p{w}x{i}"));
+        })).ToList();
+        foreach (var t in writers) t.Start();
+        foreach (var t in writers) t.Join();
+        var check = new SessionInvites(dir, "pin");
+        int found = tokens.Count(t => check.Find(t) != null);
+        Expect.Equal(100, found, "every invite made by four writers at once is valid");
+        Expect.Equal(100, check.Load().Count, "and kept once");
+        Note.Add("4 writers × 25 invites at once: 100 kept, 100 valid");
     }
 
     /// <summary>What the editor's shell shows of the others: who is here (agents and their folders), each one's

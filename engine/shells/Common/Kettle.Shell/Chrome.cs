@@ -251,7 +251,7 @@ public sealed partial class FocusChrome
             c.Text(main.X + 9 + 10 + 6, ui.TextY(main), "Play", Theme.OnAccent);
         }
         c.TextShadow = shadow;
-        Icons.Draw(c, Live ? Icon.LiveEdit : Icon.LiveEditOff, live.Center, 15, Live ? Theme.OnAccent : Theme.OnAccent with { a = 0.85f });
+        Icons.Draw(c, Icon.LiveEdit, live.Center, 15, Live ? Theme.OnAccent : Theme.OnAccent with { a = 0.85f });
         if (running && ui.Clicked(pause)) act = SessionAction.Pause;
         if (ui.Clicked(main)) act = running ? SessionAction.Stop : SessionAction.Play;
         if (ui.Clicked(live)) act = SessionAction.Live;

@@ -28,6 +28,7 @@ public sealed partial class Runtime
     public static readonly List<Type> AssetTypes = [];
 
     readonly Dictionary<(string, Type), object> assets = new();
+    readonly object assetsLock = new();   // written on the main thread only; held there, and by ReadAhead on a worker
     /// <summary>The runtime whose data asset is having its fields set (they have no scene to say).</summary>
     [ThreadStatic] internal static Runtime loading;
     Dictionary<string, string> resourceNames;
@@ -50,7 +51,7 @@ public sealed partial class Runtime
         }
         if (found == null) Warn($"no {type.Name} at {path}" + (ReadFile == null ? " (this host reads no assets)" : ""));
         else if (found is Object o) o.assetPath ??= path;
-        assets[(path, type)] = found;
+        lock (assetsLock) assets[(path, type)] = found;
         return found;
     }
 
@@ -96,7 +97,8 @@ public sealed partial class Runtime
 
     /// <summary>Starts reading and decoding, on workers, every picture a scene's saved fields name that isn't loaded yet,
     /// so building the scene doesn't wait for them one after another (Unity's scene load brings its textures in with
-    /// it). Each is handed over the first time the picture is asked for. Returns how many were started.</summary>
+    /// it). Each is handed over the first time the picture is asked for. Returns how many were started. Any thread may
+    /// call it (a host reading a scene ahead on a worker starts its pictures there too).</summary>
     public int ReadAhead(SceneData scene)
     {
         if (ReadFile == null) return 0;
@@ -106,9 +108,11 @@ public sealed partial class Runtime
             foreach (var c in o.Components)
                 foreach (var f in c.Fields)
                     if (f.Value is { Kind: ValueKind.String } v && v.AsString is var path && IsPicture(path)
-                        && !assets.ContainsKey((path, typeof(Texture2D))) && !picturesAhead.ContainsKey(path)
+                        && !Known(path) && !picturesAhead.ContainsKey(path)
                         && picturesAhead.TryAdd(path, Task.Run(() => Decoded(read, path)))) started++;
         return started;
+
+        bool Known(string path) { lock (assetsLock) return assets.ContainsKey((path, typeof(Texture2D))); }
 
         static Texture2D Decoded(Func<string, byte[]> read, string path)
         {
@@ -178,7 +182,7 @@ public sealed partial class Runtime
         asset.name = data.Get("name")?.AsString ?? Path.GetFileNameWithoutExtension(path);
         asset.assetPath = path;
         // registered before its fields load, so an asset that names itself (or a loop of them) gets this one
-        r.assets[(path, type)] = asset;
+        lock (r.assetsLock) r.assets[(path, type)] = asset;
         var outer = loading;
         loading = r;   // the assets its fields name come from this runtime
         try

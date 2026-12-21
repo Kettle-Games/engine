@@ -243,4 +243,135 @@ static class SessionLinkChecks
         Expect.That(host.Told("ada", SessionClient.HostRestarted) != null, "ada was told too");
         Note.Add($"host stopped and started on the same port: both kept trying, came back into the new run; bo's edit taken before the stop once, the ones made meanwhile once each; \"{restarted}\"");
     }
+
+    /// <summary>The host is killed outright (as by a crash or kill -9: no save, no goodbye) just after taking an edit of
+    /// bo's that bo never heard back about, then started again on the same port. The restarted host gets its edits
+    /// back from the kernel's command log and knows from people.log which of bo's it took, so bo's well is there
+    /// once; edits made while it was down go in once each; every copy and the saved files end the same.</summary>
+    const string Terrain = "terrains/field.terrain.json";
+
+    [Check("live-sessions-host-killed", Slow = true, Order = 19)]
+    static void HostKilled()
+    {
+        string dll = MeadowChecks.EditorPath();
+        string dir = KernelChecks.Meadow("link-killed-server");
+        var cert = SessionCertificate.LoadOrMake(dir);
+        var invites = new SessionInvites(dir, SessionCertificate.Pin(cert));
+        cert.Dispose();
+        // every invite made before the server starts: one written while it writes its own owner's invite could be lost
+        invites.Make(Role.Owner, "host");
+        var tokens = new[] { "ada", "bo" }.ToDictionary(n => n, n => invites.Make(Role.Editor, n));
+        System.Diagnostics.Process serve = null;
+        int port = 0;
+        string Recovered = null;
+        var serveSaid = new System.Text.StringBuilder();
+        void Serve()
+        {
+            serve = SessionProcessChecks.Start(dll, "serve", "--project", dir, "--secure", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            System.Text.RegularExpressions.Match m;
+            var first = new List<string>();
+            do
+            {
+                var line = serve.StandardOutput.ReadLineAsync();
+                if (!line.Wait(TimeSpan.FromSeconds(60)) || line.Result == null) throw new CheckFailed("kettle serve didn't start: " + string.Join("\n", first) + serve.StandardError.ReadToEnd());
+                first.Add(line.Result);
+                m = System.Text.RegularExpressions.Regex.Match(line.Result, @"on port (\d+)");
+            } while (!m.Success);
+            Recovered = first.FirstOrDefault(l => l.StartsWith("recovered", StringComparison.Ordinal)) ?? Recovered;
+            port = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var told = serveSaid;
+            lock (told) told.AppendLine(string.Join("\n", first));
+            foreach (var pipe in new[] { serve.StandardOutput, serve.StandardError })   // keep its pipes empty, and what it said, for a failure
+                _ = Task.Run(async () => { string l; while ((l = await pipe.ReadLineAsync()) != null) lock (told) told.AppendLine(l); });
+        }
+        var people = new Dictionary<string, SessionClient>();
+        var said = new Dictionary<string, List<string>>();
+        var asleep = new HashSet<string>();
+        void Until(Func<bool> done, string what, int ms = 30000)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!done())
+            {
+                foreach (var (p, c) in people)
+                {
+                    if (asleep.Contains(p)) continue;
+                    c.Pump(); said[p].AddRange(c.Messages); c.Messages.Clear();
+                }
+                if (clock.ElapsedMilliseconds > ms) throw new CheckFailed($"waited {ms / 1000} s for {what}: " + string.Join("; ", people.Values.Select(c => c.Describe() + (c.DialError != null ? " (" + c.DialError + ")" : ""))) + "\nwhat they were told: " + string.Join("; ", said.Select(kv => kv.Key + ": " + string.Join(" | ", kv.Value))) + "\nkettle serve said:\n" + serveSaid);
+                Thread.Sleep(1);
+            }
+        }
+        SessionSecureChecks.Relay relay = null;   // bo's link: what the host says back can be held, and dies with the host
+        SessionClient Join(string name)
+        {
+            string token = tokens[name], address = name == "bo" ? (relay = new SessionSecureChecks.Relay(port)).Address : "127.0.0.1:" + port;
+            var c = new SessionClient(Kernel.Kernel.Open(KernelChecks.Meadow("link-killed-" + name)), SessionDial.Connect(address, token), name, Role.Editor, null, token)
+            {
+                Redial = () => SessionDial.Connect(address, token),
+            };
+            people[name] = c; said[name] = new List<string>();
+            Until(() => c.Welcomed, name + "'s welcome");
+            return c;
+        }
+        void Ok(string who, string line) { var a = people[who].Run(line, Who.Check); Expect.That(a.Ok, $"{who}: `{line}` refused: {a.Text}"); }
+        void Settle(string what) { foreach (var c in people.Values) c.Ping(); Until(() => people.Values.All(c => c.Settled) && people.Values.Select(c => c.Seq).Distinct().Count() == 1, what); }
+        string Scene(SessionClient c) => SceneFormat.Write(c.Kernel.Scene, c.Kernel.Workspace.Files.PathOf);
+        try
+        {
+            Serve();
+            var ada = Join("ada");
+            var bo = Join("bo");
+            Ok("ada", "set World/Oak.Shape.color #FF0000");
+            Ok("bo", "create Lamp in World with Shape mesh=cylinder");
+            Ok("ada", $"file create {Terrain} \"{{\\\"kettle\\\": \\\"terrain\\\", \\\"version\\\": 1, \\\"size\\\": [64, 16, 64], \\\"resolution\\\": 65}}\"");
+            Settle("before the crash");
+
+            // bo raises the ground and places a well; both reach the host, which takes them and tells everyone, but the
+            // answers to bo are still on their way when the host dies, so bo never hears back. A raise made twice would
+            // be twice as high: this one mustn't be
+            relay.FreezeBack = true;
+            asleep.Add("bo");
+            Ok("bo", $"terrain raise {Terrain} at (10, 10) radius 4");
+            Ok("bo", "create Well in World with Shape mesh=cylinder");
+            Until(() => ada.Seq == 5, "the host to take bo's raise and well (ada hears of them)");
+            serve.Kill(true);                       // no save, no goodbye
+            serve.WaitForExit();
+            relay.Cut(); relay.FreezeBack = false;  // the answers held for bo are lost with the link
+            asleep.Remove("bo");
+            Until(() => ada.Offline && bo.Offline, "both to see the host gone");
+            Expect.That(!said["ada"].Any(m => m.StartsWith(SessionClient.HostStopped, StringComparison.Ordinal)), "a killed host says no goodbye");
+            Ok("bo", "set Sun.Light.intensity 4");          // while it's down: waits
+            Ok("ada", "set World/Oak.Transform.localScale (2, 2, 2)");
+
+            Serve();                                 // the same port: the links in the clients' hands find it again
+            Until(() => ada.Restarts == 1 && bo.Restarts == 1 && ada.Welcomed && bo.Welcomed, "both back in the restarted session");
+            Settle("after the crash");
+            Expect.That(Recovered != null && Recovered.Contains("recovered 1 unsaved change"), "the restarted host got its unsaved edit (the well) back from the command log: " + Recovered);
+            Expect.Equal(2L, ada.Seq, "the restarted run has the two edits made while it was down");
+            Expect.Equal(0, bo.PendingCount, "nothing of bo's left waiting");
+            Expect.Equal(Scene(ada), Scene(bo), "ada and bo have the same scene");
+            Ok("ada", "save");                       // the shared project saved: the host's files
+            Settle("saving");
+            string saved = File.ReadAllText(Path.Combine(dir, "scenes", "meadow.scene.json"));
+            int Count(string text, string what) => System.Text.RegularExpressions.Regex.Matches(text, "\"name\": \"" + what + "\"").Count;
+            Expect.Equal(1, Count(saved, "Well"), "the host's saved scene has bo's well once (taken before the crash, not sent again)");
+            Expect.Equal(1, Count(saved, "Lamp"), "and the lamp once");
+            Expect.That(saved.Contains("#FF0000") && saved.Contains("\"intensity\": 4"), "and the edits from before the crash and while it was down");
+            Expect.Equal(1, Count(Scene(bo), "Well"), "bo has one well");
+            string Strokes(SessionClient c) => c.Run($"terrain strokes {Terrain}", Who.Check).Text;
+            Expect.That(Strokes(ada).Contains("1 raise") && Strokes(bo).Contains("1 raise"), $"bo's raise is in once, for both (ada: {Strokes(ada)}; bo: {Strokes(bo)})");
+            string hostTerrain = File.ReadAllText(Path.Combine(dir, Terrain));
+            Expect.Equal(hostTerrain, File.ReadAllText(Path.Combine(people["ada"].Kernel.Workspace.Root, Terrain)), "ada's terrain file is the host's");
+            Expect.Equal(hostTerrain, File.ReadAllText(Path.Combine(bo.Kernel.Workspace.Root, Terrain)), "bo's terrain file is the host's");
+            string restarted = said["bo"].LastOrDefault(m => m.StartsWith(SessionClient.HostRestarted, StringComparison.Ordinal));
+            Expect.That(restarted != null, "bo was told the host restarted the session");
+            Note.Add($"host killed (no save, no goodbye) just after taking an edit bo hadn't heard back about, then started on the same port: its edits back from the command log, bo's raise and well once each, the edits made while down once each; \"{restarted}\"");
+        }
+        finally
+        {
+            foreach (var c in people.Values) { c.Leave(); c.Kernel.Dispose(); c.Dispose(); }
+            if (serve != null && !serve.HasExited) { try { serve.Kill(true); } catch (InvalidOperationException) { } }
+            relay?.Dispose();
+        }
+    }
 }

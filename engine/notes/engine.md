@@ -24,6 +24,12 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   It was correct over 20k random checks and twice as fast for ten levels in a loop, but in the built game the load was
   only ≈5% faster (within noise) and play frames were unchanged, because ahead-of-time code makes the matrices cheaply.
   A JIT trace overstates it (175 ms of HorseRig.OnEnable).
+  Later (21 Dec): the player now reads the build's other scenes on workers once the first one is up
+  (`hosts/Player/ScenesAhead.cs`; up to 64 MB of scene file, each parsed once and kept, since a player never edits
+  them), with the prefabs they name and, within 32 MB of picture files, their pictures. "scene read" on the Play frame
+  went 83 ms → 1.5 ms. Saved fields stay ≈120 ms: data assets (HorseProfile, Atmosphere and the other profiles), 71
+  meshes and 89 materials made on first use, not pictures. A JIT trace with `DOTNET_TieredCompilation=0` matches the
+  built game far better than the default one. The rest of the frame (≈900 ms) is Bards' own load-time building.
 
 - **Terrain's meshes on the Play frame (20 Dec):** render saw the Terrain's first `Draw` take 216 ms and 151 MB, about
   120 ms and 130 MB of it the Terrain building its flat and steep meshes. The build now starts on a worker in
