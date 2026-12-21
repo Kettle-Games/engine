@@ -10,6 +10,8 @@
     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
     <PackageVersion Include="Vortice.Vulkan" Version="3.4.0" />
     <PackageVersion Include="JoltPhysicsSharp" Version="2.30.0" />
+    <!-- ours: joltc for iOS (natives/jolt), from the local feed natives/jolt/out/feed -->
+    <PackageVersion Include="Kettle.Jolt.Native.iOS" Version="1.4.0" />
     <PackageVersion Include="LiteNetLib" Version="2.1.5" />
     <PackageVersion Include="Steamworks.NET" Version="2024.8.0" />
     <PackageVersion Include="StbImageWriteSharp" Version="1.16.7" />
