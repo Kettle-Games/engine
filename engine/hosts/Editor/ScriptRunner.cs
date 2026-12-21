@@ -302,6 +302,14 @@ sealed class ScriptRunner
                 Console.WriteLine("      hotkey " + w[1]);
                 return 0;
             }
+            case "log" when w.Length >= 3 && w[1] is "info" or "warn" or "error":
+            {
+                // log info|warn|error TEXT: a line in the engine's log, as a game or the engine would write it (a script's
+                // fault: "Horse 2.HorseGait threw in Update: NullReferenceException: …"); \n starts a new line
+                string text = line[(line.IndexOf(w[1], StringComparison.Ordinal) + w[1].Length)..].Trim().Trim('"').Replace("\\n", "\n");
+                if (w[1] == "info") Log.Info(text); else if (w[1] == "warn") Log.Warn(text); else Log.Error(text);
+                return 0;
+            }
             case "hover":
             {
                 // hover LABEL · hover at X Y: the pointer rests there (then `shot` shows what hovering shows)

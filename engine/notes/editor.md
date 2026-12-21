@@ -5,6 +5,28 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 28, step 4 (board pass, continued):**
+- **Error toast (R4Error)** now follows spec 4.10:
+  - an error icon in a 22 × 22 danger tile (radius 7); clicking the tile closes the toast, since the old × is gone;
+  - the text reads "**NullReferenceException** in `HorseGait.Update` · line 88 · Horse 2", with the exception in
+    bold and where it happened in mono;
+  - Open and Pause on errors are 26 high, radius 8, 11 px, white .14;
+  - the toast is 38 high, radius 14.
+  - The script runner has a new verb, `log info|warn|error TEXT`, so a script can raise a game's fault. R4Error is
+    shot this way for the first time.
+- **The brush ring (R7Sculpt):**
+  - the ring is 2.5 px, over a softer, wider dark edge;
+  - the dashes are 2 px and have an edge of their own;
+  - the centre dot is 6 px.
+  - R7Sculpt is now shot with the pointer on the ground, so the ring is in it.
+- **Checked against the step 1 list:** these items were already right, so nothing changed for them:
+  - the camera list has a fill on its current row and 30-high rows;
+  - the "spawned" tag cuts names with an ellipsis;
+  - Alt badges and tip key caps are mono;
+  - the inspector and hierarchy show no scrollbars at rest.
+- Left as it is: the horse's selection box. The converted Horse's renderer covers only its body; the rest is on the
+  spawned "Horse Visual". The box is right for what the Horse object itself draws.
+
 **Round 28, step 3 (board pass, continued):**
 - **The brush wheel (R7Wheel)** is new. While a brush is on, hold Tab to get a 360 px glass disc at the pointer:
   - the twelve brushes go round it clockwise from the top in the board's order, with the current one in controlOn
