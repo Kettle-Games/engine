@@ -84,7 +84,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     /// <summary>A stroke's end is still being built, a few chunk levels a frame (its chunks drawn at every sample till then).</summary>
     public bool Settling => pendingAt < pendingCount;
     /// <summary>Builds what a stroke's end left to build, now.</summary>
-    public void Settle() { while (Settling) Continue(int.MaxValue); }
+    public void Settle() { while (Settling) Continue(long.MaxValue); }
     /// <summary>The level of detail each chunk was last drawn at (0: every sample).</summary>
     public int ChunkLevel(int index) => index < drawnLevel.Length ? drawnLevel[index] : 0;
     int[] drawnLevel = [];
@@ -195,7 +195,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         Built();
         if (meshed != _data.Version || meshedAngle != steepAngle) Mesh();
         else if (patched != _data.EditCount) Patch();
-        if (Settling) { if (renderer.Still) Settle(); else Continue(Environment.ProcessorCount); }   // a picture read: settled
+        if (Settling) { if (renderer.Still) Settle(); else Continue(SettleSamples); }   // a picture read: settled
         // the flat terrain look when its material template is "Kettle/Flat Terrain" (the renderer's), with its first layer's picture
         var layer = _data.terrainLayers is { Length: > 0 } layers ? layers[0] : null;
         float tiling = layer != null && layer.tileSize.X > 0 ? _data.Size.X / layer.tileSize.X : 1;
@@ -294,15 +294,29 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         builtAngle = steepAngle; builtFresh = false;
         // a first build (or a new shape) all at once; a stroke's end a core's worth of chunk levels a frame (Continue),
         // its chunks drawn at every sample, as during the stroke, till theirs are done: no hitch as a stroke ends
-        if (every) Continue(int.MaxValue);
+        if (every) Continue(long.MaxValue);
     }
 
-    /// <summary>Builds up to <paramref name="most"/> of the chunk levels left to build, side by side; a chunk whose
-    /// levels are all built (and no stroke has moved since) is drawn at its own level again.</summary>
-    void Continue(int most)
+    /// <summary>The samples a frame rebuilds as a stroke's end settles: about one chunk at every sample (129², its
+    /// meshes some 1.2 MB to send to the GPU). Not the cores: three chunks a frame built in 2 ms on Linux but sent
+    /// 3.6 MB, the likely cost of the 30-40 ms settle frames on the Mac runner (whose frame while stroking takes 3).</summary>
+    const long SettleSamples = (ChunkCells + 1) * (ChunkCells + 1);
+
+    /// <summary>Builds the chunk levels left to build, side by side, up to <paramref name="samples"/> samples' worth (at
+    /// least one level); a chunk whose levels are all built (and no stroke has moved since) is drawn at its own level
+    /// again.</summary>
+    void Continue(long samples)
     {
         var all = chunks; var d = _data; var todo = work;
-        int from = pendingAt, n = Math.Min(most, pendingCount - pendingAt);
+        int from = pendingAt, n = 0;
+        for (long taken = 0; from + n < pendingCount; n++)
+        {
+            int j = todo[from + n], step = 1 << (j % Levels);
+            var c = all[j / Levels];
+            long size = (long)(c.CellsX / step + 1) * (c.CellsZ / step + 1);
+            if (n > 0 && taken + size > samples) break;
+            taken += size;
+        }
         if (n <= 0) return;
         float minY = MathF.Cos(steepAngle * MathF.PI / 180);
         using (meshZone.Begin()) Parallel.For(from, from + n, j => Build(all[todo[j] / Levels], d, todo[j] % Levels, minY));

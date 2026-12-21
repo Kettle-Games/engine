@@ -229,6 +229,7 @@ static class TerrainScaleChecks
         // faster, a pool thread started; 44 ms seen once here, beside frames of 2-9 ms); a frame while stroking
         double worst = 0, slowest = 0, stroking = 0;
         int settleFrames = 0, worstAt = 0;
+        long slowestBytes = 0, mostBytes = 0;   // sent to the GPU in the slowest settle frame, and in any
         long Dabs(TerrainStroke s, Vector2 from, Vector2 step)
         {
             brush.Begin(target, s, Who.Check);
@@ -245,10 +246,13 @@ static class TerrainScaleChecks
             int n = 0;
             do
             {
+                long sent = GpuDevice.BytesUploaded;
                 var one = Stopwatch.StartNew();
                 r.Step(); rr.Render(bridge.Active); rr.Device.WaitIdle();
                 double ms1 = one.Elapsed.TotalMilliseconds;
-                if (ms1 > slowest) { worst = slowest; slowest = ms1; worstAt = n; }
+                sent = GpuDevice.BytesUploaded - sent;
+                mostBytes = Math.Max(mostBytes, sent);
+                if (ms1 > slowest) { worst = slowest; slowest = ms1; worstAt = n; slowestBytes = sent; }
                 else worst = Math.Max(worst, ms1);
                 n++;
             } while (terrain.Settling && n < 200);
@@ -259,7 +263,7 @@ static class TerrainScaleChecks
         }
         // once untimed first: the first stroke's end runs code for the first time (compiled then; 40 ms on a Mac runner)
         Dabs(new TerrainStroke { Tool = TerrainTool.Raise, Radius = 26, Strength = 0.01f, Hardness = 0.9f }, new Vector2(-100, 40), new Vector2(1.5f, 0.5f));
-        worst = 0; slowest = 0; stroking = 0; settleFrames = 0;
+        worst = 0; slowest = 0; stroking = 0; settleFrames = 0; slowestBytes = mostBytes = 0;
         long raise = Dabs(new TerrainStroke { Tool = TerrainTool.Raise, Radius = 26, Strength = 0.01f, Hardness = 0.9f }, new Vector2(100, 0), new Vector2(1.5f, 0.5f));
         a = k.Run("terrain paint-layer Ground \"Dirt\" color #8C6A48", Who.Check);
         Expect.That(a.Ok, "a paint layer: " + a.Text);
@@ -292,8 +296,11 @@ static class TerrainScaleChecks
         Expect.That(rowsOff < W * H / 2000, $"the ground's changed rows light as a whole ground would ({rowsOff} pixels differ)");
         // a stroke's end rebuilds only the chunks it moved, spread over frames: no frame much slower than a stroke's own
         // (this machine's frame, whatever its GPU), and settled in a few
-        Expect.That(worst < stroking * 2 + 15, $"the slowest frame but one as a stroke's end settles takes {worst:F0} ms (the slowest {slowest:F0} ms, frame {worstAt} of {settleFrames}; a frame while stroking {stroking:F0} ms)");
-        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed, {nearLodOff:P2} of its near half beyond a 2 px shift); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB; a stroke's end settles over {settleFrames} frames, the slowest but one {worst:F0} ms (the slowest {slowest:F0} ms; stroking {stroking:F0} ms), a kept one's ground off a whole one's in {rowsOff} pixels";
+        Expect.That(worst < stroking * 2 + 15, $"the slowest frame but one as a stroke's end settles takes {worst:F0} ms (the slowest {slowest:F0} ms, frame {worstAt} of {settleFrames}, sending {slowestBytes / 1024} KB; a frame while stroking {stroking:F0} ms; {mostBytes / 1024} KB sent in a settle frame at most)");
+        // and what a settle frame sends is bounded: about one chunk's meshes at every sample (1.2 MB), not three (the cores)
+        // nor a whole ground picture (16 MB, a paint stroke undone): uploads are what made the Mac runner's settle frames slow
+        Expect.That(mostBytes < 1600 * 1024, $"a settle frame sends {mostBytes / 1024} KB at most (about a chunk's meshes)");
+        string said = $"{terrainFile}: {ms:F1} ms a frame at rest ({draws} draws, {frameBytes / 1024} KB a frame), {lodMs:F1} ms with far chunks coarser ({levels}, {lodOff:P2} of the picture changed, {nearLodOff:P2} of its near half beyond a 2 px shift); a sculpt dab sends {raise / 1024} KB, a paint dab {paint / 1024} KB; a stroke's end settles over {settleFrames} frames, the slowest but one {worst:F0} ms (the slowest {slowest:F0} ms; stroking {stroking:F0} ms; {mostBytes / 1024} KB a settle frame at most), a kept one's ground off a whole one's in {rowsOff} pixels";
         Note.Add(said);
         return new Numbers(ms, lodMs, frameBytes, raise, paint, draws, lodOff, nearLodOff, levels);
     }

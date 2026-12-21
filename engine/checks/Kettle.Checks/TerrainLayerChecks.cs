@@ -274,14 +274,15 @@ static class TerrainLayerChecks
             foreach (float off in new[] { 9f, 12f })   // the bank's middle and its top (banks of 6 m)
                 if (H(p.X + side.X * off, p.Z + side.Z * off) < p.Y || H(p.X - side.X * off, p.Z - side.Z * off) < p.Y) { dry++; break; }
             // under the ribbon's edge (3 m out) the ground is under the water: the edge drawn is the ribbon's own
-            foreach (float off in new[] { 2.5f, 3f })
+            foreach (float off in new[] { 2.5f, 3f, 4f })   // 4 m: the ribbon's faded edge, a cell past the river's width
                 if (H(p.X + side.X * off, p.Z + side.Z * off) > p.Y - 0.3f || H(p.X - side.X * off, p.Z - side.Z * off) > p.Y - 0.3f) { shallow++; break; }
             n++;
         }
         Expect.That(worstBed < 0.35f, $"the bed {worstBed:F2} m off the surface less its depth at worst");
         Expect.That(dry == 0, $"the banks hold the water: {dry} of {n} places spill");
         Expect.That(shallow == 0, $"the ground under the ribbon's edges a good way under the water: {shallow} of {n} places not");
-        Expect.That(water.widths.Length > 0 && water.widths.All(w => w == 6), "the ribbon as wide as the river all along");
+        Expect.That(water.widths.Length > 0 && water.widths.All(w => w == 8) && water.edge == 1, $"the ribbon as wide as the river all along, and a cell (1 m) each side fading ({water.widths[0]} m, {water.edge} m)");
+        Expect.That(layer.Strokes.Any(x => x.Tool == TerrainTool.Erase && x.Kind == null), "an erase stroke clears every kind of prop off the bed and banks");
         Expect.That(H(20, 1) < hump - 2, $"cut through the hump ({hump:F2} m to {H(20, 1):F2} m)");
         Expect.That(MathF.Abs(H(0, 40) - 4) < 0.01f, "away from it, the ground untouched");
         Ok(k, "undo");
