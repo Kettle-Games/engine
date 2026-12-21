@@ -299,9 +299,11 @@ static partial class McpChecks
         {
             var r = joined.Tool("run", new JsonObject { ["lines"] = "place prefabs/pine.prefab.json at (4, 0, 1) as \"Joined Pine\"\nsync\nsave" });
             Expect.That(!Refused(r) && TextOf(r).Contains("in sync at edit 1") && TextOf(r).Contains("the shared project too"), "placed through the session and saved there: " + TextOf(r));
-            // the save is sent, not waited for: the host's "saved" comes back on a later pump (the Mac runner: seconds later)
+            // the save is sent, not waited for: the host's "saved" comes back on a later pump. Waiting here makes it come
+            // between calls (as it mostly did on Windows): the server keeps what the session said then for the next answer
+            Thread.Sleep(1500);
             string jf = "";
-            for (int i = 0; i < 300 && !(jf = TextOf(joined.Tool("feed"))).Contains("claude saved the shared project"); i++) Thread.Sleep(100);
+            for (int i = 0; i < 50 && !(jf = TextOf(joined.Tool("feed"))).Contains("claude saved the shared project"); i++) Thread.Sleep(100);
             Expect.That(jf.Contains("claude saved the shared project"), "the feed shows the session's save: " + jf);
             Expect.Equal(0, joined.Close(), "the joined server ends when the agent goes");
         }
