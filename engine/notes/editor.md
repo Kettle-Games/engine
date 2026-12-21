@@ -5,6 +5,23 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 38 (the Director's gaps, 2–6):**
+- **Form** (2, 4): `IShell.Form` (a `ShellForm`: size in points and `ShellInputStyle` Desktop | Touch; default
+  Desktop 1280 × 720, `ShellForm.Phone` 390 × 844 touch). scene-camera and editor-big-scene lay each shell out at its
+  size (`CanvasFor(shell)`) and try its style's gestures: desktop shells the Unity set, touch shells one-finger orbit,
+  pinch, two-finger pan, top-down pinch and a tap. Director is Phone. Shells.md "Its form" lists both sets.
+- **Multi-touch** (3): `ShellInput.Fingers` / `Finger2`; `SceneCamera.Style = Touch` orbits with one finger, and any
+  shell's camera pinches (spread zooms, middle pans; top-down keeps the ground under the fingers). Script verb
+  `pinch A B [by DX DY]`. The window needs platform finger events: asked engine (`Kettle.Platform.Touch`).
+  Picture: docs/status/editor/director-pinch.png.
+- **Host lines** (5): `CommandSender.Host` runs `shot FILE` / `capture start FILE` / `capture stop` (the editor sets
+  it on every shell; paths under the project; the shot is taken after the shell's frame so it shows the UI). Director's
+  own `HostLine` is gone. Check `editor-shell-capture` (slow: runs the editor, Record clip / Stop clip / Screenshot
+  write a .y4m and a .png). Shells.md row 8.
+- **Names** (6): Director's feed asks `k.Session.MadeBy(entry)` on the next frame ("Mira · …"). Inside
+  `Feed.Changed` it's still null (SessionClient records `by` after ApplyShared publishes); told net. Check
+  `shell-director-names`.
+
 **Round 37 (the Director's gaps, 1: a shell is one folder):**
 - `ShellCatalog` (shells/Common) finds every shell: each `Kettle.Shell.*.dll` beside the program, each public
   `IShell` with a `(Kernel)` constructor, named by its class without "Shell". The editor and the checks reference

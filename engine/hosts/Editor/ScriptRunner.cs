@@ -20,6 +20,7 @@ using Kettle.Platform;
 /// look|pan|zoom by DX DY   right-drag (look), middle-drag (pan), Alt + right-drag (zoom)
 /// fly KEYS FRAMES        right button held with view keys (w+a+shift …) held for FRAMES frames
 /// wheel N [fly]          the wheel over the view (with "fly": while the right button is held, the fly speed)
+/// pinch A B [by DX DY]   two fingers on the view's middle, A points apart, spread to B apart (and moved together)
 /// frame                  press F (frame the selection) and let the move finish
 /// hover LABEL | at X Y   rest the pointer there for 30 frames (handles fade in near the selection)
 /// theme NAME|FILE        use an editor theme (frost, dark, or a .theme.json file)
@@ -296,6 +297,10 @@ sealed class ScriptRunner
             case "wheel" when w.Length == 5 && w[2] == "at":
                 // wheel N at X Y: turned over a point (a panel's list scrolls)
                 shells.Wheel(F(w[1]), new System.Numerics.Vector2(F(w[3]), F(w[4])));
+                return 0;
+            case "pinch":
+                if (!(w.Length == 3 || (w.Length == 6 && w[3] == "by"))) throw new FormatException("pinch A B [by DX DY]");
+                shells.TwoFingers(F(w[1]), F(w[2]), w.Length == 6 ? new System.Numerics.Vector2(F(w[4]), F(w[5])) : default);
                 return 0;
             case "wheel":
                 if (w.Length is < 2 or > 3) throw new FormatException("wheel N [fly] | wheel N at X Y");
