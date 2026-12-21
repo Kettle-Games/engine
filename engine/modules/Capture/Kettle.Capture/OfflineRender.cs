@@ -247,9 +247,18 @@ public sealed class OfflineRender
         r.Frames++;
     }
 
+    /// <summary>manifest.json says the render is done, so it appears whole: written beside it, then renamed (a reader
+    /// waiting for it never opens it half written, or while this still has it open).</summary>
     void WriteManifest(RenderSource src, List<OutputReport> reports, double seconds)
     {
-        using var fs = File.Create(Path.Combine(outDir, "manifest.json"));
+        string path = Path.Combine(outDir, "manifest.json"), writing = path + ".writing";
+        WriteManifest(writing, src, reports, seconds);
+        File.Move(writing, path, overwrite: true);
+    }
+
+    void WriteManifest(string file, RenderSource src, List<OutputReport> reports, double seconds)
+    {
+        using var fs = File.Create(file);
         using var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true });
         w.WriteStartObject();
         w.WriteString("kettle", "render");

@@ -252,7 +252,8 @@ static class ClipChecks
             while (true)
             {
                 if (File.Exists(manifest))
-                    try { return JsonDocument.Parse(File.ReadAllText(manifest)).RootElement; } catch (JsonException) { }   // still being written
+                    try { return JsonDocument.Parse(File.ReadAllText(manifest)).RootElement; }
+                    catch (Exception e) when (e is JsonException or IOException) { }   // written by an older renderer, not renamed into place
                 if (clock.Elapsed.TotalSeconds > 600) throw new CheckFailed($"{name}: no manifest in 10 minutes");
                 Thread.Sleep(250);
             }
