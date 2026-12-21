@@ -121,6 +121,7 @@ public sealed partial class CommandText
                 case "back" when s.Peek() == "to": return BackToBefore(s, who);
                 case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
                 case "restore" when s.Peek() is { } r && (r.StartsWith('#') || r.StartsWith('"')): return Restore(s, who);
+                case "rewind": return Rewind(s, who);
                 case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }
                 case "select": return Select(s, who);
                 case "lock" or "unlock":

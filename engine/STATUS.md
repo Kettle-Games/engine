@@ -2074,6 +2074,12 @@ Fixed on the way:
   next change is undoable.
   - Not yet: in a shared session (outside changes there are the server's to take); the renderer and audio dropping
     a reloaded texture or clip need their lanes to listen to `Runtime.FileChanged`.
+- **Rewind to a time** (`rewind`). `rewind to 10 minutes ago` puts the world (the open scenes) back as it was then,
+  and later edits to anything else stay: data files, terrain, other assets. `rewind World/Oak to 14:32` does the same
+  for one object and its children only. An edit that moved the Oak and the Rock together has just the Oak's part
+  taken back. `rewind data/tune.json to an hour ago` does it for one file. "When" can also be `#12` or a checkpoint's
+  name. Each rewind is one undoable step by whoever made it, and it works across reopening (the history keeps each
+  entry's reverse).
 
 ## Voice and AI tools on Windows (net lane, 2026-12-21)
 

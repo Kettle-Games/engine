@@ -1280,3 +1280,17 @@ different instance now resets it.
   shared session (the server's disk is the one that counts). The editor GUI loop watches; MCP and headless runs use
   the `outside` command.
 
+### Goal 6: rewind to a time, keeping later unrelated edits (Dec 22)
+
+- `rewind [objects | a file] to <when>` (CommandTextRewind.cs, KernelRewind.cs). When: "10 minutes ago" (digits or
+  words, a/an, half an hour), "14:32" (today, or yesterday if still to come), `#12`, a checkpoint's name. The cut is
+  the last timeline entry at or before that time.
+- Scenes and objects: `TimeTravel.ViewAt` gives the scene as it was (every later entry's own reverse, for a moment),
+  `SceneDiff.DoInto(…, only)` makes the chosen objects (and their children, then or now) equal to it inside one group.
+  Exact per object. A first version took back whole entries (and every later entry that touched the same keys), but
+  one big entry (a group, a rewind, a restore) then dragged unrelated edits along, so scenes moved to the diff.
+- Files: whole entries with their reverses, newest first, plus later entries that built on one of them.
+- `SceneDiff.Apply` now wraps `DoInto` (same behaviour); `TimeTravel.Reverses` accepts 0 (before the history starts).
+- Not covered: rewinding an object deleted since then by name (it isn't in the scene to name; rewind the world, or
+  restore). Rewind is refused past a later entry that changed files and the scene together (as restore is).
+
