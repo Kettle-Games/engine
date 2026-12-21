@@ -5,8 +5,8 @@ namespace Kettle.GameUI;
 
 /// <summary>
 /// Draws Unity-style canvases into the game UI's canvas each frame, after the UI declared in code: lays each
-/// RectTransform out in its parent's rectangle, top down, and draws its Graphics in hierarchy order. Rotation under a
-/// canvas isn't applied; scale is. Allocates nothing once its lists have grown.
+/// RectTransform out in its parent's rectangle, top down, and draws its Graphics in hierarchy order. A turn about z
+/// turns images and children's places (sliced images and text stay upright); scale is applied. Allocates nothing once its lists have grown.
 /// </summary>
 public sealed class CanvasDrawer
 {
@@ -48,6 +48,45 @@ public sealed class CanvasDrawer
     internal UiTextEngine Text => system.Text;
     internal float ReferencePixelsPerUnit { get; private set; } = 100;
     internal UiFontFamily Font(bool isBold) => isBold ? bold ??= UiFontFamily.SystemSans(bold: true) : null;
+
+    /// <summary>The project's TextMesh Pro default font (TMP Settings, through Resources), its face read from the
+    /// project with Kettle's sans behind it for what it lacks (Japanese, symbols); null when the project has none.
+    /// Looked for once.</summary>
+    internal TMP_FontAsset TmpDefault
+    {
+        get
+        {
+            if (tmpLooked) return tmpDefault;
+            var runtime = system.Runtime;
+            if (runtime == null) return null;
+            tmpLooked = true;
+            if (runtime.Resource("TMP Settings", typeof(TMP_FontAsset.Settings)) is TMP_FontAsset.Settings settings
+                && runtime.Asset(settings.defaultFontAsset, typeof(TMP_FontAsset)) is TMP_FontAsset font && font.source != null)
+            {
+                try
+                {
+                    if (runtime.ReadFile?.Invoke(font.source) is { } bytes)
+                    {
+                        var face = new UiFont(font.source, bytes);
+                        var behind = Text.DefaultFamily;
+                        var fonts = new UiFont[1 + (behind?.Fonts.Length ?? 0)];
+                        fonts[0] = face;
+                        behind?.Fonts.CopyTo(fonts, 1);
+                        font.family = new UiFontFamily("TMP " + font.name, fonts);
+                        Text.Add(font.family);
+                        tmpDefault = font;
+                    }
+                }
+                catch (Exception e) when (e is IOException or InvalidDataException)
+                {
+                    Log.Warn($"TMP font {font.source}: {e.Message}");
+                }
+            }
+            return tmpDefault;
+        }
+    }
+    TMP_FontAsset tmpDefault;
+    bool tmpLooked;
     internal GpuTexture Texture(Texture2D t) => Textures?.Invoke(t);
 
     internal static CanvasDrawer For(Behaviour b) => GameUi.Current?.Drawer;

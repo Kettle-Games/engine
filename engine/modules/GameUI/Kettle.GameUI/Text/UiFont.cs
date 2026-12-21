@@ -21,12 +21,16 @@ namespace Kettle.GameUI
         /// <summary>hhea metrics in font units (descent negative).</summary>
         public readonly int Ascent, Descent, LineGap;
 
-        public UiFont(string path, int faceIndex = 0)
+        public UiFont(string path, int faceIndex = 0) : this(path, File.ReadAllBytes(path), faceIndex) { }
+
+        /// <summary>A font from its file's bytes (a game's own font, read from its content); <paramref name="path"/>
+        /// names it.</summary>
+        public UiFont(string path, byte[] bytes, int faceIndex = 0)
         {
             Id = ++nextId;
             Path = path;
             Name = System.IO.Path.GetFileNameWithoutExtension(path) + (faceIndex != 0 ? "#" + faceIndex : "");
-            data = File.ReadAllBytes(path);
+            data = bytes;
             pin = GCHandle.Alloc(data, GCHandleType.Pinned);
             byte* p = (byte*)pin.AddrOfPinnedObject();
             int offset = StbTrueType.stbtt_GetFontOffsetForIndex(p, faceIndex);

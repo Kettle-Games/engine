@@ -39,6 +39,9 @@ namespace Kettle.GameUI
         /// <summary>A slanted (synthetic italic) face: each glyph sheared right by this much per unit of height above
         /// its baseline, as TextMesh Pro draws italic (0 = upright).</summary>
         public float Slant;
+        /// <summary>A thickened (synthetic bold) face: each glyph's edge moved out by this many ems, as TextMesh Pro
+        /// draws bold from a regular face (drawn from distance fields; 0 = as the font draws it).</summary>
+        public float Embolden;
 
         public UiTextStyle Clone() => (UiTextStyle)MemberwiseClone();
     }
@@ -426,7 +429,7 @@ namespace Kettle.GameUI
             float s = canvas.Scale;
             float renderSize = t.Size * s;
             // raster only at the canvas's own scale (animated scaling would re-rasterise every frame)
-            bool sdf = st.ForceSdf || st.OutlineWidth > 0 || renderSize > RasterMaxSize || MathF.Abs(s - canvas.BaseScale) > 1e-3f;
+            bool sdf = st.ForceSdf || st.OutlineWidth > 0 || st.Embolden > 0 || renderSize > RasterMaxSize || MathF.Abs(s - canvas.BaseScale) > 1e-3f;
             if (st.ShadowColor.IsVisible)
             {
                 bool shadowSdf = sdf || st.ShadowBlur > 0;
@@ -446,6 +449,11 @@ namespace Kettle.GameUI
             float align = st.Align == UiTextAlign.Center ? 0.5f : st.Align == UiTextAlign.Right ? 1f : 0f;
             int gen = Atlas.Generation;
             byte mode = (byte)(sdf ? 255 : 0);
+            // synthetic bold: the face's own edge moved out, drawn as an outline of the glyph's colour (one added to
+            // a real outline's width)
+            float grow = sdf ? st.Embolden * t.Size : 0;
+            bool growOnly = grow > 0 && outline <= 0;
+            outline += grow;
             for (int l = 0; l < t.LineCount; l++)
             {
                 ref var ln = ref t.Lines[l];
@@ -475,7 +483,7 @@ namespace Kettle.GameUI
                         if (a.W == 0) continue;
                         float x0 = sx + a.OffX * k, y0 = sy + a.OffY * k;
                         canvas.GlyphScreen(x0, y0, x0 + a.W * k, y0 + a.H * k, new Vector4(a.X * inv, a.Y * inv, (a.X + a.W) * inv, (a.Y + a.H) * inv),
-                            color, true, new Vector4(GlyphAtlas.MsdfTexelsPerUnit, GlyphAtlas.TrueTexelsPerUnit, TrueDistanceOnly ? 1 : 0, sy), outline * s, outlineColor, soft * s, st.Slant);
+                            color, true, new Vector4(GlyphAtlas.MsdfTexelsPerUnit, GlyphAtlas.TrueTexelsPerUnit, TrueDistanceOnly ? 1 : 0, sy), outline * s, growOnly ? color : outlineColor, soft * s, st.Slant);
                     }
                     else
                     {
