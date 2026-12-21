@@ -5,6 +5,14 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 2e: the tool pill's camera (EditorSpec 4.9, R10Cameras).** Picture: `docs/status/editor/r10-cameras.png`
+(board, ours, then looking through Bards' Main Camera in the Editor view).
+- An optional tool (off by default; *Tools in the pill* › Always › Camera). It shows camera 17 + chevron 11 between
+  dividers before Console.
+- Its list (200 wide, centred on it, bottom 62): Free camera, a rule, then the scene's cameras and the running game's
+  own, with a check on the current one. Picking one looks through it (the running copy's place and lens). Free camera,
+  or moving the view, goes back to flying.
+
 **Round 27, step 2d: spawned objects selectable.** A spawned row selects the running object (`select #id`). In the
 world it gets a dashed accent outline with the tag "Name · spawned", from its renderer's box (EditorSpec 4.8). The
 inspector doesn't open for a spawned selection yet (R10Spawned: name and "spawned at … by …" only, no toggle).

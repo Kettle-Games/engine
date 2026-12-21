@@ -39,6 +39,11 @@ public sealed partial class FocusChrome
     public const float RunW = 232, RunH = 83;
     /// <summary>The tool pill's widest; past it, tools go to a second row.</summary>
     public const float PillMaxW = 720;
+    /// <summary>The tool pill's camera button (camera 17 + chevron 11, padding 0 6 0 8).</summary>
+    public const float CameraBtnW = 8 + 17 + 4 + 11 + 6;
+    /// <summary>Where the camera button was drawn this frame (its list opens above it), and whether its list is open.</summary>
+    public Rect CameraButton;
+    public bool CameraOpen;
     /// <summary>A pressed (on) control: nearly white, with dark ink.</summary>
     public static readonly Color On = new(1, 1, 1, 0.92f);
     public static readonly Color OnInk = new(0x1d / 255f, 0x26 / 255f, 0x23 / 255f, 1);
@@ -649,6 +654,7 @@ public sealed partial class FocusChrome
         if (selectionTools.Length > 0) tail += 6 + 1 + 6 - 2;
         alwaysTools ??= Array.Empty<PillTools.Tool>();
         if (alwaysTools.Length > 0) tail += 4 + 7 + alwaysTools.Length * (ToolBtn + 2);
+        foreach (var t in alwaysTools) if (t.Id == "camera") tail += CameraBtnW - ToolBtn + 4 + 7;
         tail += 6 + 1 + 6 + 30 + BarPad;
         float w = lead + toolsW - 2 + tail;
         // the View tools, when added, take a second row above (EditorSpec 4.9)
@@ -664,6 +670,7 @@ public sealed partial class FocusChrome
         // a tool's own row goes under the tools (the terrain's brushes, R7Sculpt), past a rule
         float h = extra ? Bar + 1 + ToolBtn + BarPad : twoRows ? Bar + ToolBtn + 2 : Bar;
         pill = new Rect(MathF.Round((screenW - w) / 2), bottom - h, w, h);
+        CameraButton = default;
         ExtraRow = extra ? new Rect(pill.X + BarPad, pill.Y + Bar + 1, pill.W - 2 * BarPad, ToolBtn) : default;
         ui.Panel(pill, BarRadius);
         var row = extra ? new Rect(pill.X, pill.Y, pill.W, Bar) : new Rect(pill.X, pill.Bottom - Bar, pill.W, Bar);   // the first row (the rules' height)
@@ -716,6 +723,23 @@ public sealed partial class FocusChrome
             x += 4; Rule(c, x, row); x += 7;
             foreach (var t in alwaysTools)
             {
+                if (t.Id == "camera")
+                {
+                    // the camera to look through (EditorSpec 4.9, R10Cameras): camera 17 + chevron 11, then a divider
+                    var cb = new Rect(x, y, CameraBtnW, ToolBtn);
+                    CameraButton = cb;
+                    ui.Place(t.WidgetId, cb);
+                    bool over = cb.Contains(ui.Input.Pointer);
+                    if (over) ui.Over(cb);
+                    if (CameraOpen) c.RoundFill(cb, EndRadius, ControlOn);
+                    else if (over) c.RoundFill(cb, EndRadius, HoverFill);
+                    Icons.Draw(c, Icon.Camera, new Vector2(cb.X + 8 + 8.5f, cb.Center.Y), 17, Theme.Text);
+                    Icons.Draw(c, Icon.ChevronDown, new Vector2(cb.X + 8 + 17 + 4 + 5.5f, cb.Center.Y), 11, Theme.Text);
+                    if (over) Tip(cb, "Camera");
+                    if (ui.Clicked(cb)) clicked = t.Id;
+                    x += CameraBtnW + 4; Rule(c, x, row); x += 7;
+                    continue;
+                }
                 var b = new Rect(x, y, ToolBtn, ToolBtn);
                 bool console = t.Id == "console";
                 if (IconButton(ui, b, t.Icon, t.WidgetId, active: console && consoleOpen)) clicked = t.Id;

@@ -71,6 +71,7 @@ public sealed class PillTools
         tools.Add(new Tool("game cost", "Measure without the editor", Icon.History, null, Group.View, false));
         if (gameTools != null) { game.Clear(); game.AddRange(gameTools); }
         foreach (var (id, name, icon) in game) tools.Add(new Tool(id, name, icon, id == "terrain" ? "T" : null, Group.Game, true));
+        tools.Add(new Tool("camera", "Camera", Icon.Camera, null, Group.Always, false));
         tools.Add(new Tool("console", "Console", Icon.Console, "C", Group.Always, true));
     }
 
