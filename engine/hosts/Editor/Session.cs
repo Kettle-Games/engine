@@ -147,7 +147,9 @@ sealed class Session : IDisposable
 
     /// <summary>Opens the project, compiles its scripts and starts its first scene. Deterministic sessions run every
     /// frame at the same fixed step whatever the wall clock does (scripts and checks use this).</summary>
-    public static Session Open(string folder, bool deterministic)
+    /// <param name="captureAudio">Keep every sample the game mixes (offline only): for a script's <c>wav</c> or an
+    /// offline render's sound. Off otherwise, since the kept sound grows for as long as the game runs.</param>
+    public static Session Open(string folder, bool deterministic, bool captureAudio = false)
     {
         var project = Project.Load(folder);
         var kernel = Kettle.Kernel.Kernel.Open(project.Root);
@@ -171,7 +173,7 @@ sealed class Session : IDisposable
             if (inputAssets > 0) Log.Info($"input: {inputAssets} action asset(s)");
             Kettle.GameUI.GameUiModule.Register(runtime);
             Kettle.XR.XrModule.Register(runtime);
-            Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: deterministic);
+            Kettle.Audio.AudioModule.Register(runtime, project.Root, offline: deterministic).Capture = captureAudio;
             // SceneManager.LoadScene by name or path reads the project's scenes, as the player does
             runtime.FindScene = name =>
             {

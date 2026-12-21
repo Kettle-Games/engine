@@ -201,7 +201,7 @@ Whichever you pick:
 
 ## 4. Before you say yes
 
-- [ ] **Play it on your PC.** Run `.\engine\try-bards.ps1` on the RTX laptop and play for a while. Look for:
+- [ ] **Play it on your PC.** Run `.\engine\ports\bards\try-bards.ps1` on the RTX laptop and play for a while. Look for:
   - a window, and a steady frame time (today's engine: about 14 ms);
   - how the mouse and the camera feel;
   - the sound.

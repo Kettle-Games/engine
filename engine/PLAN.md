@@ -298,3 +298,58 @@ Vulkan is present and are skipped with a note when it isn't.
 - Presence (selection, camera, follow), a change feed, soft locks while dragging or typing, hard locks through LFS,
   undo per person, roles (owner, editor, viewer, an agent limited to given folders), catching up from the command log
   after being offline. Only saved data is shared; each person runs their own game.
+
+## 18. Backlog (from the Godot source study, `docs/research/godot/README.md`, 21 Dec)
+
+Numbers are the study's: L = "What to learn", B = "Where Kettle can do better". Each item has an owner lane.
+
+**Part A: robustness, now (engine lane).**
+- A1. Checks fail on any Error log line, crash or leak unless the check allow-lists it (L21, B21).
+- A2. Warnings as errors in engine/.
+- A3. An exception guard on every component callback: logged once with its stack, that component disabled, the game
+  keeps running (L20). The editor host writes a crash file (version, GPU, recent log) and offers it next launch (B22).
+- A4. A component whose script doesn't compile keeps its saved fields through every write, shown as missing, and
+  comes back when the type compiles (L3; goal 6's one silent data-loss path).
+- A5. Zero pipelines compiled at draw time: render counts them, a headless check fails when the count isn't zero (B14).
+
+**Engine lane** (kernel, runtime, physics, input, audio, animation, player, pipeline):
+- Physics: Jolt collision layers with a per-object mask, after Godot's `jolt_layers.cpp` (L7, credited in
+  THIRD_PARTY.md); bodies added in batches, a shape rebuilt at most once a step, trigger exits then enters delivered on
+  the main thread after the step (L8); a character controller on Jolt's CharacterVirtual that climbs stairs, with
+  IsOnFloor/FloorNormal/PlatformVelocity, interpolation on by default and teleports detected (B17).
+- Input: "just pressed" kept per frame and per physics step, circular rescaled stick deadzones, merged mouse motion
+  (L13); runtime rebinding saved with conflict checks and glyphs, per-player devices, hold/double-tap/chord,
+  switchable action maps, typed action handles (B18).
+- Audio: a short fade when a sound stops, volume ramps within a block, bus settings swapped by pointer and freed on the
+  main thread (L12); play at an exact audio-clock time, a global voice budget with priorities, music transitions on
+  the next beat or bar (B20).
+- Animation: one mixing core under player and graph, method and audio tracks, IK and look-at as weighted modifiers, a
+  Tween builder (L14); typed parameters and C# transition predicates, a live state view, inertialization (B19).
+- Kernel and runtime: handles with a generation for commands, undo, queries and GPU resources (L1); source-generated
+  reflection with typed hints (L2); format habits: random IDs, a version in every file, ordered upgrades, the lowest
+  version that holds the file (L4); pause by inheritance (L5); owner-scoped unique names, autoloads, per-platform
+  setting overrides, errors that name the fix (L6); hierarchy changes queued and applied at one point in the frame
+  (B24); editor state in side tables keyed by persistent ID (B23); history that survives restarts, records who, and
+  covers file moves and imports (B3); atomic writes and a journal written before each command applies (B4).
+- Hot reload in the running game, two tiers: method-body edits through .NET Hot Reload, structural edits by a swap
+  with state carried by Kettle's serializer, and an "unload blocked by X" diagnostic (B2).
+- Stability: a leak report at exit that fails CI (L21), debug-only thread guards (L22), CI contracts (fast static
+  checks first, the public API diffed against the last release, the editor opened headless) and `[Obsolete]` shims
+  (L23, L24), a native crash net in shipped players (B22).
+- Pipeline: automatic mesh LODs at import with meshoptimizer (L10; render picks them by screen-space error).
+
+**Render lane:** background pipeline compiles when a material is set, a fallback shader instead of a wait, the
+late-compile counter for A5 (L9, B14); LOD selection by screen-space error (L10); surface-only materials with a
+`light()` hook (L11); one pipeline whose tiers never change a material's look (B13); device-loss breadcrumbs,
+recreation and a D3D12/Vulkan fallback (B15); a depth-pyramid occlusion test and shadow sizes by budget (B16); golden
+image comparisons (B21).
+
+**Editor lane:** the viewport's instant G/R/S with axis locks, vertex snap, live material preview, drag to place,
+camera piloting (L15); inspector revert arrows, favourites, section copy/paste, scrubbable numbers, automatic undo
+names (L16); undo merging by command, target and field, closed on pointer release (L17); familiar keys and "save
+branch as prefab" (L18); a theme from two colours and contrast, applied live, and floating docks (L19, B11); overrides
+shown per field with revert and push-to-prefab (B5); authored versus spawned shown, with keep (B6); shared assets
+shown with "make a copy" (B8); one Ctrl K search over commands, objects, assets, properties and settings (B9); undo
+toasts instead of modal dialogs (B10); new objects where the camera looks (B12).
+
+**Net lane:** agents as first-class users through `kettle mcp` (B25).

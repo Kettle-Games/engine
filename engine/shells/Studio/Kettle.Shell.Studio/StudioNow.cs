@@ -48,6 +48,9 @@ public sealed partial class StudioShell
         long frame = k.Live?.Runtime.Frame ?? -1;   // the game moved on (running, or stepped while paused)
         bool moved = frame != nowFrame && nowLeft <= 0;
         if (id == nowOf && seen == nowSeen && edits == nowEditsSeen && ReferenceEquals(nowScene, live) && running == nowRunning && !moved) return;
+        // only the game moved: a field read as its own type and the same as last time keeps what it had
+        bool onlyMoved = id == nowOf && seen == nowSeen && edits == nowEditsSeen && ReferenceEquals(nowScene, live) && running == nowRunning;
+        if (!onlyMoved) rawSeen.Clear();
         nowOf = id; nowSeen = seen; nowEditsSeen = edits; nowScene = live; nowLeft = 0.25f; nowFrame = frame; nowRunning = running;
         // read into the spare, then keep it only if something differs: a still object's inspector isn't remade
         var next = nowSpare;
@@ -65,6 +68,11 @@ public sealed partial class StudioShell
                     // a long list (a ScatterField's 17,736 trees) isn't read back from the game four times a second: the game
                     // doesn't move those, and reading it would make thousands of values each time
                     if (saved is { Kind: ValueKind.Array, Count: > LongList }) continue;
+                    if (Unchanged(b, name, (c.Id, name)))
+                    {
+                        if (NowFields.TryGetValue((c.Id, name), out var kept)) { next[(c.Id, name)] = kept; if (kept.ForNow) forNowCount++; }
+                        continue;
+                    }
                     Value now;
                     try { now = live.Read(b, name); } catch (KeyNotFoundException) { continue; }
                     if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now) || SameSwitch(saved, now) || SameAsFloats(saved, now))) continue;
@@ -83,6 +91,30 @@ public sealed partial class StudioShell
         nowStamp++;
     }
     Dictionary<(ObjectId comp, string field), NowField> nowSpare = new();
+
+    // the last raw read of each field that reads as its own type (a float, a vector, a colour …), as four floats
+    readonly Dictionary<(ObjectId comp, string field), Vector4> rawSeen = new();
+
+    /// <summary>True when the field reads as its own type with no boxing (FieldBinding.TryRead) and is what it was at
+    /// the last read: then nothing about it changed, and no <see cref="Value"/> is made for it.</summary>
+    bool Unchanged(Behaviour b, string name, (ObjectId, string) key)
+    {
+        if (b is DataComponent || b.componentType?.Field(name) is not { } f) return false;
+        Vector4 raw;
+        var t = f.FieldType;
+        if (t == typeof(float)) { f.TryRead(b, out float v); raw = new Vector4(v, 0, 0, 0); }
+        else if (t == typeof(int)) { f.TryRead(b, out int v); raw = new Vector4(BitConverter.Int32BitsToSingle(v), 0, 0, 0); }
+        else if (t == typeof(bool)) { f.TryRead(b, out bool v); raw = new Vector4(v ? 1 : 0, 0, 0, 0); }
+        else if (t == typeof(Vector2)) { f.TryRead(b, out Vector2 v); raw = new Vector4(v, 0, 0); }
+        else if (t == typeof(Vector3)) { f.TryRead(b, out Vector3 v); raw = new Vector4(v, 0); }
+        else if (t == typeof(Vector4)) f.TryRead(b, out raw);
+        else if (t == typeof(Quaternion)) { f.TryRead(b, out Quaternion v); raw = new Vector4(v.X, v.Y, v.Z, v.W); }
+        else if (t == typeof(Color)) { f.TryRead(b, out Color v); raw = new Vector4(v.r, v.g, v.b, v.a); }
+        else return false;
+        if (rawSeen.TryGetValue(key, out var was) && was.Equals(raw)) return true;
+        rawSeen[key] = raw;
+        return false;
+    }
 
     const int LongList = 256;
 

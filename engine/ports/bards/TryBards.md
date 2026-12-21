@@ -22,11 +22,11 @@ repository.
 In PowerShell, from the repository's top folder:
 
 ```powershell
-.\engine\try-bards.ps1
+.\engine\ports\bards\try-bards.ps1
 ```
 
 PowerShell may refuse to run scripts on a fresh PC. If it says running scripts is disabled, run this instead:
-`powershell -ExecutionPolicy Bypass -File .\engine\try-bards.ps1`.
+`powershell -ExecutionPolicy Bypass -File .\engine\ports\bards\try-bards.ps1`.
 
 The command:
 
@@ -41,7 +41,7 @@ Options:
 
 | | |
 |---|---|
-| `.\engine\try-bards.ps1 D:\Work\bards` | Bards in another folder |
+| `.\engine\ports\bards\try-bards.ps1 D:\Work\bards` | Bards in another folder |
 | `-Play` / `-Studio` / `-BuildOnly` | skip the question |
 | `-Share` / `-Join <link>` | edit together from two machines: [TrySession.md](TrySession.md) |
 | `-Reuse` | use the last build: no converting or building (for example `-Studio -Reuse`) |
@@ -50,7 +50,7 @@ Options:
 Run it again after pulling a newer engine, or after changing Bards in Unity: it converts and builds again.
 The built game is a normal folder: run `Bards.exe` in `%LOCALAPPDATA%\Kettle\bards\project\build\windows` any time.
 
-On Linux or macOS: `./engine/try-bards.sh` (same options with two dashes: `--play`, `--studio`, `--reuse`,
+On Linux or macOS: `./engine/ports/bards/try-bards.sh` (same options with two dashes: `--play`, `--studio`, `--reuse`,
 `--out`). On Linux the build also needs `clang` and `zlib1g-dev`.
 
 ## What you should see

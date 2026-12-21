@@ -21,6 +21,11 @@ static partial class EditorChecks
         if (!PhysicsModule.Available) throw new SkipCheck("no Jolt here");
         string dir = Paths.Scratch("editor-terrain-brush");
         KernelChecks.CopyMeadow(dir);
+        // the project names its prop field (kettle.project.json "scatter"): the scatter brush's props are its kinds
+        string projectFile = Path.Combine(dir, "kettle.project.json");
+        var projectJson = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(projectFile))!;
+        projectJson["scatter"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type": "BrushProps"}""");
+        File.WriteAllText(projectFile, projectJson.ToJsonString());
         var data = new TerrainData { Resolution = 65, Size = new Vector3(64, 16, 64), BaseHeight = 2 };
         data.Paint.Add(new TerrainPaint { Name = "Grass", Diffuse = "ground.png", TileSize = new Vector2(64, 64) });
         var green = new byte[64 * 64 * 4];
