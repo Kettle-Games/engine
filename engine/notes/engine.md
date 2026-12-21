@@ -34,6 +34,18 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   arrays and nested values too, and the paths its data assets name in turn. Data assets are parsed on workers (LoadData
   takes the parsed document), and modules add `Runtime.AssetPreparers` and `PreparedExtensions` for their own files;
   loaders take results with `TakePrepared(path)`. Saved fields: ≈120 → ≈55 ms in the built game.
+  Re-measured (21 Dec, fresh build): saved fields read 83–200 ms run to run with the same 15 MB allocated, so the
+  ≈55 ms was a quiet run, not a lasting number. This VM's load (workers decoding, the terrain build, GC) moves it.
+  Under it: data assets ≈25 ms, meshes 10–35 ms (waiting for their workers), and reflection setting fields.
+  Two zones now show a picture the read-ahead missed: `picture decoded` (on the frame) and `picture waited for`.
+  Fixed on the way:
+  - The read-ahead walk made a closure on every value it visited: 75 ms and 11.8 MB a scene, on the Play frame and
+    on the workers. The workers' lambdas are now made only when a task starts, and "loaded as any type" is a set
+    lookup, not a scan of the asset cache. The walk now takes about 6 ms.
+  - `Runtime.Load` reads ahead itself, so the editor's open and Play, and a player's first scene, decode pictures on
+    workers too. The editor's first open of the Overworld: saved fields 460–590 → 240 ms, and 255 → 99 MB on the
+    main thread.
+  The built game's Play frame: 155 → 144 MB on the main thread, and 1.33–1.51 → 1.22–1.29 s.
 
 - **Terrain's meshes on the Play frame (20 Dec):** render saw the Terrain's first `Draw` take 216 ms and 151 MB, about
   120 ms and 130 MB of it the Terrain building its flat and steep meshes. The build now starts on a worker in
@@ -461,6 +473,9 @@ next frame; the check steps a frame between).
 under NetworkManager; the rewriter makes private nested types internal for ahead-of-time lists; render loads `.mat`
 through `Runtime.AssetLoaders`.)
 
+- Web (milestone 14, docs/Web.md): neither ppy.SDL3-CS nor JoltPhysics.Native ships `browser-wasm`, so a web build
+  needs SDL and joltc built with Emscripten in our own CI, outside the NuGet-only rule. Safer default until the user
+  says yes: no web build, research and desktop-checkable switches only.
 - A sprite that is one of a sheet's (Unity's Multiple sprite mode) isn't brought over: only whole-picture sprites.
   Bards' only sheet is TextMesh Pro's emoji.
 - Data assets' own sub-objects (objects inside the same `.asset`) aren't brought over: their fields read null. Bards'

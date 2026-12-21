@@ -54,27 +54,33 @@ static class TextureDestroyChecks
         int k = (H / 2 * W + W / 2) * 4;
         Expect.That(px[k] > 150 && px[k + 1] < 60, $"drawn with its picture ({px[k]}, {px[k + 1]}, {px[k + 2]})");
         Expect.Equal(before + 1, rr.ScriptTextureCopies, "a GPU copy made");
+        var redCopy = red.gpu as Kettle.Platform.GpuTexture;
+        Expect.That(redCopy is { Released: false }, "the copy is the renderer's GPU texture");
         Object.Destroy(red);
         Expect.That(!red, "a destroyed texture reads false");
         px = rr.RenderAndRead(scene);
         Expect.Equal(before, rr.ScriptTextureCopies, "its GPU copy freed");
-        Expect.That(red.gpu == null, "and its handle to it let go");
+        Expect.That(red.gpu == null && redCopy.Released, "handed back to the device, and its handle to it let go");
         Expect.That(!(px[k] > 150 && px[k + 1] < 60), $"it no longer draws its picture ({px[k]}, {px[k + 1]}, {px[k + 2]})");
 
-        // many made and destroyed: what's resident stays put (4 MB each: 240 MB if kept)
+        // many made and destroyed: every copy handed back (what we release, not what the OS reports: D3D12 and WARP
+        // give memory back later than lavapipe, so resident size is only noted)
         rr.RenderAndRead(scene);
         long start = Resident();
+        var copies = new List<Kettle.Platform.GpuTexture>();
         for (int i = 0; i < Rounds; i++)
         {
             var t = Picture(i % 2 == 0 ? Color.green : Color.blue);
             material.mainTexture = t;
             rr.RenderAndRead(scene);
+            if (t.gpu is Kettle.Platform.GpuTexture g) copies.Add(g);
             Object.Destroy(t);
         }
         rr.RenderAndRead(scene);
         long grew = (Resident() - start) >> 20;
-        Expect.Equal(before, rr.ScriptTextureCopies, "every destroyed texture's copy freed");
-        Expect.That(grew < 120, $"{Rounds} {Size}² textures made and destroyed add {grew} MB resident");
-        Note.Add($"a destroyed Texture2D's GPU copy freed the next frame; {Rounds} {Size}² made and destroyed: +{grew} MB");
+        Expect.Equal(Rounds, copies.Count, "a copy made for each");
+        Expect.Equal(Rounds, copies.Count(c => c.Released), "every destroyed texture's copy handed back to the device");
+        Expect.Equal(before, rr.ScriptTextureCopies, "and none kept");
+        Note.Add($"a destroyed Texture2D's GPU copy freed the next frame; {Rounds} {Size}² made and destroyed, all handed back (+{grew} MB resident, noted only)");
     }
 }

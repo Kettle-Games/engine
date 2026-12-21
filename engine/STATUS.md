@@ -343,6 +343,8 @@ From 19 Dec each lane writes its new notes in its own file in [notes/](notes/REA
 
 Written answer in [docs/ConsolesAndWeb.md](docs/ConsolesAndWeb.md): consoles yes (NativeAOT + SDL3 ports under
 NDA, as private modules); web later (needs a WebGPU back end; SDL3 GPU has none).
+Updated 21 Dec for milestone 14 in [docs/Web.md](docs/Web.md): SDL 3.6 (in beta) adds WebGPU to SDL GPU, so Meadow in a
+tab is a spike away (WGSL cook, a no-threads mode, SDL and Jolt built with Emscripten); a five-step plan.
 
 ## Milestone 5 — Meadow ✅ (2026-12-19)
 

@@ -38,8 +38,13 @@ public sealed partial class Runtime
     {
         var s = new LiveScene(this, path, data.Name ?? path, seed != 0 ? seed : SeedOf(path));
         Scenes.Add(s);
-        using (buildZone.Begin()) s.Build(data);
-        using (joinZone.Begin()) Loaded(s);
+        ReadAhead(data);   // its pictures decode (and assets parse) on workers while it's built
+        try
+        {
+            using (buildZone.Begin()) s.Build(data);
+            using (joinZone.Begin()) Loaded(s);
+        }
+        finally { ForgetAhead(); }   // every field is set by now: what no field took (a path kept as text) isn't kept
         MoveKept();
         return s;
     }
