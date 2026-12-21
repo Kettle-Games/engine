@@ -70,13 +70,13 @@ static partial class EditorChecks
         string file = Path.Combine(Paths.Scratch("ui-scale-settings"), "editor.json");
         var settings = EditorSettings.Load(file);
         settings.UiScale = 1.25f;
-        settings.Save();
+        SettingsFile.Save(settings);
         Expect.Equal<float?>(1.25f, EditorSettings.Load(file).UiScale, "a saved scale reads back");
         settings.SolidPanels = true;
-        settings.Save();
+        SettingsFile.Save(settings);
         Expect.Equal<bool?>(true, EditorSettings.Load(file).SolidPanels, "solid panels read back");
         settings.Highlight = "#0B7F6F";
-        settings.Save();
+        SettingsFile.Save(settings);
         Expect.Equal("#0B7F6F", EditorSettings.Load(file).Highlight, "the highlight reads back");
         Note.Add($"both shells in Frost and Dark at 1x, 1.5x and 2x: {levelLabels.Length + studioLabels.Length} widgets in the same place in points, nothing clipped");
     }
@@ -1366,5 +1366,15 @@ static partial class EditorChecks
         Expect.That(scripts.Any(f => File.ReadAllText(f).Contains("// ported by hand")), "the hand-written Spinner stands in for the game's");
         Expect.That(scripts.Any(f => File.ReadAllText(f).Contains("Answer = 42")), "a replacement that matches no script is added");
         Note.Add("--port: 1 replaced, 1 added");
+    }
+}
+
+/// <summary>What the editor host does with its preferences (hosts/Editor/EditorSettingsFile.cs), for checks that save them.</summary>
+static class SettingsFile
+{
+    public static void Save(Kettle.Shells.EditorSettings s)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(s.Path))!);
+        File.WriteAllText(s.Path, s.ToJson(File.Exists(s.Path) ? File.ReadAllText(s.Path) : null));
     }
 }

@@ -723,7 +723,7 @@ static class Cli
                 {
                     uiScale = zoom == 2 ? null : Math.Clamp(MathF.Round(shells.Scale * 4 + zoom) / 4, 0.5f, 4);
                     settings.UiScale = uiScale;
-                    try { settings.Save(); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                    try { EditorSettingsFile.Save(settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
                 }
                 shells.SetScale(uiScale ?? device.DisplayScale);   // a no-op unless it changed
                 if (++themeTick % 30 == 0) shells.WatchTheme();      // a theme file edited live
