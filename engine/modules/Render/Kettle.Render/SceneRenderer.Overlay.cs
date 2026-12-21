@@ -6,7 +6,7 @@ namespace Kettle.Render;
 
 /// <summary>What a shell draws over the editor's view and reads about the live scene, without holding the renderer's
 /// own types (docs/Shells.md): a look (a mesh and its materials) drawn at a matrix in the editor's view only, an
-/// object's drawn bounds, and a scene camera's view. Nothing here allocates per frame once a look is made.</summary>
+/// object's drawn bounds, and a scene camera's view, by id in the scene the renderer last drew. Nothing here allocates per frame once a look is made.</summary>
 public readonly struct ViewLook
 {
     internal readonly Mesh Mesh;
@@ -53,7 +53,12 @@ public sealed partial class SceneRenderer
     /// <summary>Draws a look at <paramref name="world"/> in the editor's view only, this frame (each part of its mesh
     /// with its material, the last material for parts past them; parts with none aren't drawn). Game cameras and
     /// captures don't see it.</summary>
-    public void DrawInView(in ViewLook look, in Matrix4x4 world)
+    public void DrawInView(in ViewLook look, in Matrix4x4 world) => DrawInView(look, world, null);
+
+    /// <summary>As above, its base colour replaced by <paramref name="tint"/> (alpha included; a ghost).</summary>
+    public void DrawInView(in ViewLook look, in Matrix4x4 world, Color tint) => DrawInView(look, world, TintBlock(tint));
+
+    void DrawInView(in ViewLook look, in Matrix4x4 world, MaterialPropertyBlock props)
     {
         if (look.Mesh == null || look.Materials.Length == 0 || SceneViewCamera is not { } view) return;   // no editor's view this frame: nothing
         int parts = Math.Max(1, look.Mesh.subMeshCount);
@@ -61,27 +66,54 @@ public sealed partial class SceneRenderer
         {
             var mat = look.Materials[Math.Min(i, look.Materials.Length - 1)];
             if (mat == null) continue;
-            Graphics.RenderMesh(new RenderParams(mat) { camera = view }, look.Mesh, i, world);
+            Graphics.RenderMesh(new RenderParams(mat) { camera = view, matProps = props }, look.Mesh, i, world);
         }
     }
 
-    /// <summary>A live object's drawn box in its own space (its renderer's local bounds); false when it draws
-    /// nothing, or nothing with a size.</summary>
-    public static bool TryLocalBounds(LiveScene scene, ObjectId id, out Bounds local)
+    // a block a tint, kept (a shell's ghosts use a few colours); the draws read it when the frame is drawn
+    readonly Dictionary<Color, MaterialPropertyBlock> tintBlocks = new();
+    MaterialPropertyBlock TintBlock(Color tint)
     {
-        local = default;
-        if (scene?.Find(id) is not { destroyed: false } e || e.GetComponent<Renderer>() is not { } r) return false;
-        local = r.localBounds;
-        return local.size.X > 0 || local.size.Y > 0 || local.size.Z > 0;
+        if (tintBlocks.TryGetValue(tint, out var b)) return b;
+        if (tintBlocks.Count >= 64) tintBlocks.Clear();   // a tint that keeps changing: start again rather than grow
+        b = new MaterialPropertyBlock();
+        b.SetColor("_BaseColor", tint);
+        return tintBlocks[tint] = b;
     }
 
-    /// <summary>Looking through a live scene camera, as the game draws it: its view, its own projection (field of
-    /// view or orthographic size, near and far) at <paramref name="aspect"/>, and where it is. False when the object
-    /// is gone or has no camera.</summary>
-    public static bool TryCameraView(LiveScene scene, ObjectId id, float aspect, out Matrix4x4 view, out Matrix4x4 projection, out Vector3 eye)
+    /// <summary>An object's drawn box in world space, in the scene this renderer last drew (its renderer's bounds,
+    /// with <paramref name="withChildren"/> its children's too); false when it's gone or draws nothing with a size.</summary>
+    public bool TryBounds(ObjectId id, bool withChildren, out Bounds world)
+    {
+        world = default;
+        if (lastScene?.Find(id) is not { destroyed: false } e) return false;
+        bool any = false;
+        Add(e, ref world, ref any, withChildren);
+        return any;
+
+        static void Add(Entity e, ref Bounds box, ref bool any, bool children)
+        {
+            if (e.GetComponent<Renderer>() is { enabled: true } r)
+            {
+                var local = r.localBounds;
+                if (local.size.X > 0 || local.size.Y > 0 || local.size.Z > 0)
+                {
+                    var b = r.bounds;
+                    if (any) box.Encapsulate(b); else { box = b; any = true; }
+                }
+            }
+            if (!children) return;
+            foreach (var c in e.children) if (!c.destroyed) Add(c, ref box, ref any, true);
+        }
+    }
+
+    /// <summary>Looking through a scene camera of the scene this renderer last drew, as the game draws it: its view,
+    /// its own projection (field of view or orthographic size, near and far) at <paramref name="aspect"/>, and where it
+    /// is. False when the object is gone or has no camera.</summary>
+    public bool TryCameraView(ObjectId id, float aspect, out Matrix4x4 view, out Matrix4x4 projection, out Vector3 eye)
     {
         view = projection = Matrix4x4.Identity; eye = default;
-        if (scene?.Find(id) is not { destroyed: false } e || e.GetComponent<Camera>() is not { } cam) return false;
+        if (lastScene?.Find(id) is not { destroyed: false } e || e.GetComponent<Camera>() is not { } cam) return false;
         var world = cam.transform.localToWorldMatrix;
         if (!Matrix4x4.Decompose(world, out _, out var rot, out eye)) return false;
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(eye), out view);
