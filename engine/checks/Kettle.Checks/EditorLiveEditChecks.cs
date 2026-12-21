@@ -138,6 +138,8 @@ static partial class EditorChecks
         Expect.That(r.Asset<NowProfile>(noonPath) is { fogEnd: 900 }, "and the asset as its file has it");
         Click("toast action");
         Expect.Equal("3", walker.Get("speed")?.ToJson(), "Keep them: the run's change is in the scene");
+        Expect.That(!Shown("toast action") && studio.Toasts.Latest?.StartsWith("Stopped", StringComparison.Ordinal) != true,
+            $"and Stop's toast goes once they're kept (\"{studio.Toasts.Latest}\")");
         Expect.Equal("600", Fog(), "and the asset's in its file");
         Expect.That(k.Scene.FindPath("Lantern") != null, "and the Lantern made for the run is in the scene");
         Expect.Equal(undo + 1, k.History.UndoStack.Count, "as one step");

@@ -119,6 +119,7 @@ static class ConvertedProjectChecks
             snapshot menu.json
             frames 60
             snapshot yard.json
+            scenes
             click "From start"
             frames 2
             snapshot again.json
@@ -146,6 +147,8 @@ static class ConvertedProjectChecks
         Expect.That(Scene("menu.json", "saved") == "Menu" && Scene("menu.json", "live") == "Menu", "it starts at the menu");
         Expect.That(Scene("yard.json", "live") == "Yard" && Scene("yard.json", "saved") == "Yard" && text.Contains("the game went to scenes/Yard.scene.json: the editor follows"),
             "the menu loads the yard by name (SceneManager.LoadScene) and the editor follows the game there");
+        var openAfter = System.Text.RegularExpressions.Regex.Match(text, @"\d+  scenes\r?\n((?:\s+scenes/\S+.*\r?\n)+)").Groups[1].Value.Trim();
+        Expect.Equal("scenes/Yard.scene.json (active)", openAfter, "and the editor has the yard open alone (the menu closed, as picking a scene does)");
         Expect.That(Scene("again.json", "live") == "Menu" && Scene("again.json", "saved") == "Menu", "From start plays from the menu again");
         Expect.That(Scene("opened.json", "live") == "Yard" && Scene("opened.json", "saved") == "Yard", "opening a scene in the editor loads it live in place of the game's");
         Note.Add("converted menu + yard: scene tabs, script fields, sprite field shown in the project; the editor follows the game's LoadScene; From start");

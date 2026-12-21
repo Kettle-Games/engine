@@ -5,6 +5,13 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3i (engine's Bards re-check):**
+- **Stop's toast:** after Keep it or Keep them, the toast goes away. A toast whose button was used now expires, and
+  `Toasts.Latest` skips expired toasts. The editor-live-edit check covers this.
+- **Following the game:** when the running game changes scene (Menu → Overworld), the editor opens that scene and
+  closes the others, as picking a scene does (`hosts/Editor/Session.cs`). Before, plain `open` kept Menu open beside it.
+  editor-converted-project now runs `scenes` after the game loads the yard and expects the yard alone.
+
 **Round 27, step 3h:**
 - **New check `editor-spawned`:** a checks-only Bow on Meadow's Oak spawns an Arrow that Arrow Flight moves. The check
   covers the tag, the dashed box following the arrow, "spawned at … by Oak" and Position driven by Arrow Flight. The
