@@ -1169,3 +1169,11 @@ two real losses:
 The landmark rule (anchor only on a predecessor ours didn't move) is what makes both merge directions agree. Without
 it, a reorder on one side shifted the anchor the other side's move or addition hung on. Changed outside my folders:
 kernel/Merge.cs and Changes.cs (assigned goal 9); told engine.
+
+### Goal 9: a real remote (Dec 21)
+
+`changes-remote` uses `git init --bare` as origin, ada's Meadow copy and bo's clone (the merge driver is per clone, so
+bo runs `changes setup`; .gitattributes came with the clone). `Share` now turns a rejected push into "someone shared
+first" and refuses while a merge or conflict is open (before, it pushed the unmerged local commit and git refused it
+with its own text). Get latest after a session checkpoint needs no second save: the pull's merge commit is the
+checkpoint.

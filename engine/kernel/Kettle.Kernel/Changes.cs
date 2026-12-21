@@ -91,7 +91,12 @@ public sealed class Changes
 
     public string Share()
     {
+        var open = Git.Conflicts();
+        if (open.Count > 0) throw new CommandError($"{open.Count} conflict{(open.Count == 1 ? "" : "s")} left: `changes resolve …`, save a checkpoint, then share");
+        if (Git.Merging) throw new CommandError("a merge is still open: save a checkpoint, then share");
         var r = Git.Push();
+        if (r.Code != 0 && (r.Message.Contains("[rejected]") || r.Message.Contains("fetch first") || r.Message.Contains("non-fast-forward")))
+            throw new CommandError("someone shared first: `changes get latest` to take theirs in, then share");
         if (r.Code != 0) throw new CommandError("share (git push): " + r.Message);
         return Git.Branch;
     }

@@ -2042,3 +2042,10 @@ Fixed on the way:
   (`Changes.Resolve`). "Moved" means outside the longest run each side keeps in the base's order, found as a longest
   increasing subsequence, which is n log n for scenes with thousands of roots. New or moved objects anchor on their
   nearest predecessor that our side left in place.
+- **`share` / `get latest` against a real remote** (`changes-remote`, slow): a bare repository on the machine and two
+  clones, no network. Concurrent edits to one object's different properties, a reorder and an addition merge both ways
+  by object and leave the two clones' scene files identical. Sharing second is refused with "someone shared first:
+  `changes get latest` …" instead of git's push text; sharing with a conflict or merge still open is refused too. A
+  real conflict is settled with `changes resolve … theirs`, saved and shared. While a session is live, the owner's
+  `changes get latest` reaches the other member at once, and an edit made in the session reaches the other clone
+  through the owner's checkpoint and share.
