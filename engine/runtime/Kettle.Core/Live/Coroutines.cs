@@ -109,6 +109,8 @@ public sealed partial class LiveScene
         c.wakeAt = 0;
         c.lastFrame = runtime.Frame;
         bool more;
+        var was = runtime.running;
+        runtime.running = c.owner;
         try { more = c.routine.MoveNext(); }
         catch (Exception e)
         {
@@ -116,6 +118,7 @@ public sealed partial class LiveScene
             c.done = true;
             return;
         }
+        finally { runtime.running = was; }
         if (!more) { c.done = true; return; }
         switch (c.routine.Current)
         {

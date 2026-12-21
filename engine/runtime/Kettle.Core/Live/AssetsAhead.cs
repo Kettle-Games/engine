@@ -19,6 +19,10 @@ public sealed partial class Runtime
     /// <summary>The file extensions read ahead for the preparers (data assets' .asset is Kettle's; modules add theirs).</summary>
     public static readonly HashSet<string> PreparedExtensions = new(StringComparer.OrdinalIgnoreCase) { ".asset" };
 
+    /// <summary>The runtime a preparer is running for, on its worker: call <see cref="ReadAheadPath"/> on it for the
+    /// paths the file names (a material's pictures). Null outside a preparer.</summary>
+    [ThreadStatic] public static Runtime Preparing;
+
     readonly ConcurrentDictionary<string, Task<Texture2D>> picturesAhead = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, Task<object>> preparedAhead = new(StringComparer.Ordinal);
     int aheadGeneration;
@@ -35,6 +39,12 @@ public sealed partial class Runtime
                 foreach (var f in c.Fields) started += Ahead(f.Value, generation, 0);
         return started;
     }
+
+    /// <summary>Starts reading one more path ahead, as if a scene's field named it (a picture decoded, a data asset parsed,
+    /// a module's file prepared): for a preparer whose file names others (a material's pictures). Any thread may call it.
+    /// Whether it started (false: not an asset kind read ahead, already loaded, or already started).</summary>
+    public bool ReadAheadPath(string path) =>
+        ReadFile != null && path != null && Ahead(Value.Of(path), Volatile.Read(ref aheadGeneration), 0) > 0;
 
     /// <summary>What a load asks for first: the result prepared ahead for <paramref name="path"/> (a module's, or a data
     /// asset's parsed document), handed over once; null if none was (or it failed: the loader reads it again, and
@@ -89,7 +99,10 @@ public sealed partial class Runtime
                 if (doc.Get("fields") is { } fields) Ahead(fields, generation, depth + 1);   // what it names comes too
                 return doc;
             }
-            foreach (var prepare in AssetPreparers) if (prepare(path, bytes) is { } made) return made;
+            var outer = Preparing;
+            Preparing = this;   // a preparer reads what its file names ahead through it (ReadAheadPath)
+            try { foreach (var prepare in AssetPreparers) if (prepare(path, bytes) is { } made) return made; }
+            finally { Preparing = outer; }
             return null;
         }
         catch (Exception e) when (e is not OutOfMemoryException) { return null; }   // read again by its loader, which reports it

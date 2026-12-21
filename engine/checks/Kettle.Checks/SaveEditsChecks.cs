@@ -46,6 +46,8 @@ static class SaveEditsChecks
         Ok(k, $"{live.EditVerb(camera)} Camera.Camera.fieldOfView 50");
         Expect.Equal("7", Ok(k, "get Player.Walker.speed"), "the Player's edit is in the scene");
         Expect.Equal("7", Ok(k, "live Player.Walker.speed"), "and the run");
+        Ok(k, "now Player.Walker.speed 8");   // a drag's companion: the run's own value, on an object that saves
+        Expect.Equal(0, live.NowEdits.Count(live.Active, player), "a now on an object that saves its edits isn't offered at Stop");
         string fovBefore = Ok(k, "get Camera.Camera.fieldOfView");
         Expect.Equal("50", Ok(k, "live Camera.Camera.fieldOfView"), "the Camera's edit is in the run");
         Expect.That(fovBefore != "50", "and not in the scene");
@@ -81,6 +83,69 @@ static class SaveEditsChecks
         Ok(k, "save edits Camera off");
         Expect.That(!live.SavesEdits(camera) && live.SavesEdits(player), "and one can be switched off");
         Note.Add("off by default, per object, spawned never, Stop offers the off objects' edits, the preference at Play");
+    }
+
+    [Check("spawned-inspect", Order = 28)]
+    static void SpawnedInspect()
+    {
+        string dir = Paths.Scratch("spawned-inspect");
+        KernelChecks.CopyMeadow(dir);
+        using var k = Kernel.Kernel.Open(dir);
+        var r = new Runtime { Deterministic = true };
+        r.Types.Register(typeof(LiveChecks).Assembly);
+        var live = new LiveBridge(k, r);
+        live.Start();
+        live.Play(Who.Check);
+        Ok(k, "add Camera Spawner");
+        r.Step(1);
+        var spark = live.Active.Find("Camera/Spark");
+        Expect.That(spark is { spawned: true }, "the game spawned a spark");
+
+        // the spark as scene data: its parent, its components, its fields' values now
+        var o = live.LiveObject(spark.id);
+        Expect.That(o != null && o.Name == "Spark" && o.Parent == k.Scene.FindPath("Camera").Id, "the spark reads as an object under the Camera");
+        var walker = o.GetComponent("Walker");
+        Expect.That(walker != null && !walker.Id.IsNone && o.GetComponent("Transform") != null, "with its Transform and Walker, each with an id");
+        Expect.Equal("5", walker.Get("speed")?.ToJson(), "the Walker's speed, as the game set it");
+        Expect.That(walker.Get("fieldChanges") == null, "live-only fields aren't authorable");
+        Expect.That(live.LiveObjectSpawnedAt == spark.spawnedAt && spark.spawnedAt > 0 && spark.spawnedAt <= r.PlaySeconds, $"spawned at {spark.spawnedAt:0.###} s of play");
+        Expect.That(live.LiveObjectSpawnedBy is Spawner { entity.name: "Camera" }, "by the Camera's Spawner: " + live.LiveObjectSpawnedBy);
+        var camera = live.LiveObject(k.Scene.FindPath("Camera").Id);
+        Expect.That(camera != null && live.LiveObjectSpawnedAt == -1 && live.LiveObjectSpawnedBy == null, "a scene object: not spawned");
+        o = live.LiveObject(spark.id);
+        walker = o.GetComponent("Walker");
+
+        // every frame, nothing new: the record is kept; the game moving on reads it again only every quarter second
+        int version = live.LiveObjectVersion;
+        live.LiveObject(spark.id);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) o = live.LiveObject(spark.id);
+        long made = GC.GetAllocatedBytesForCurrentThread() - before;
+        Expect.Equal(0L, made, "asked again and again: nothing is made");
+        Expect.That(ReferenceEquals(o, live.LiveObject(spark.id)) && live.LiveObjectVersion == version, "the same record, not read again");
+        r.Step(1);
+        live.LiveObjectEvery = 3600;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) live.LiveObject(spark.id);
+        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "the game moved on, but not a quarter second: nothing is made");
+        var z = o.GetComponent("Transform").Get("localPosition");
+        r.Step(10);
+        live.LiveObjectEvery = 0;
+        live.LiveObject(spark.id);
+        Expect.That(live.LiveObjectVersion > version && ReferenceEquals(walker, o.GetComponent("Walker")), "read again after its time, into the same records");
+        Expect.That(!Value.Same(z, o.GetComponent("Transform").Get("localPosition")), "and the spark has walked on");
+
+        // its edits are for the run
+        Expect.Equal("now", live.EditVerb(spark.id), "a spawned object's edits are `now`");
+        live.LiveObjectEvery = 3600;
+        Ok(k, $"now #{spark.id}.Walker.speed 9");
+        Expect.Equal("9", live.LiveObject(spark.id).GetComponent("Walker").Get("speed")?.ToJson(), "a now edit shows at once");
+        Expect.That(!k.Run($"set #{spark.id}.Walker.speed 2", Who.Check).Ok, "set: refused (not in the scene)");
+
+        // gone: null
+        live.Stop(Who.Check);
+        Expect.That(live.LiveObject(spark.id) == null, "stopped, it's gone");
+        Note.Add("a spawned object as ObjectData: components, fields now, kept record (0 B a call), re-read 4×/s or on a now edit");
     }
 
     [Check("session-save-edits", Order = 57)]

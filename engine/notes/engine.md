@@ -61,6 +61,25 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
     "nothing" there. The check proves the caravan by the lute being heard: without it equipped, the trigger raises
     nothing (checked: peak 0).
 
+- **A spawned object for the inspector (21 Dec, kernel side, R10Spawned):** `LiveBridge.LiveObject(id)` gives a
+  running object of the active scene as an `ObjectData` (name, parent, children, components with ids, every
+  authorable field's value now; live-only fields left out), or null when nothing runs or it's gone. Call it every
+  frame: the record is kept and reused (0 B a call), and read again only when the id, the scene or `NowEdits` change,
+  or the game moved on and `LiveObjectEvery` (0.25 s) passed; `LiveObjectVersion` says when. Underneath,
+  `LiveScene.ReadObject(id, into)` refills a caller's record (lists over 256 items keep their first read). Edits to it
+  are `now #id.Type.field value` (`EditVerb` says so); `set` is refused. For the subtitle ("at 01:52 by Bard"):
+  `LiveObjectSpawnedAt` (play seconds, -1 if not spawned) and `LiveObjectSpawnedBy` (the script whose code made it,
+  null if unknown), from `Entity.spawnedAt`/`spawnedBy`: the runtime notes the script running each phase and coroutine
+  step. Check: spawned-inspect.
+- **Open scenes and moving between them (21 Dec, kernel side, for the hierarchy's one list of all open scenes):**
+  the kernel keeps the set: `Workspace.OpenScenes` (in opening order), `OpenVersion` (moves on every change) and
+  `Kernel.ActiveScene` (where plain commands edit). `open "path"` opens and makes active; `open "path" additive` opens
+  beside; `close "path"` (never the active one; a changed project is saved first, as there's no Save step); `scenes`
+  lists them, the active one marked. Open/close are Context entries in the feed, not undoable, and per person in a
+  session. `move <obj> to scene "path" [under <obj>] [at i]` moves an object and its children with every ID kept: one
+  Group (delete there, create here), one undo step, both files changed; `#id` is found in any open scene. In a session
+  it's an edit like any other (every copy opens the scene it names; viewers can't). References from the scene it left
+  break, as Unity's cross-scene ones do. Checks: open-scenes, session-open-scenes.
 - **Save play mode edits, per object (21 Dec, kernel side; it replaces the single Live edit):** while running,
   each scene object has its own setting for the run (`LiveBridge.SavesEdits(id)`, `EditVerb(id)` gives `set` or `now`,
   `SetSavesEdits(id, on, who)`, or `save edits <obj> on|off`). Every object starts each run from

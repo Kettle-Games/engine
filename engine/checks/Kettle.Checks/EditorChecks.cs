@@ -437,7 +437,7 @@ static partial class EditorChecks
         Fits(c, "studio at rest");
         Expect.That(studio.Find("pause") != null && studio.Find("restart") == null && studio.Find("stop") != null && studio.Find("Save") == null,
             "the studio's session corner while running has Pause and Stop (no Restart), and nothing to save");
-        Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector delete") == null && studio.Find("library search") == null,
+        Expect.That(studio.Find("hierarchy World") == null && studio.Find("inspector name") == null && studio.Find("library search") == null,
             "at rest: no hierarchy, inspector or library");
         new Driver(studio, c).Click(studio.Find("scene panel")!.Value.Center);
         Run(studio, 30);
@@ -447,7 +447,7 @@ static partial class EditorChecks
         Expect.That(studio.Find("hierarchy World") == null, "and back to its one line");
         k.Run("select World/Oak", Who.Script);
         Run(studio, 30);
-        Expect.That(studio.Find("inspector delete") is { } del && del.Right <= c.Width, "the session corner grows into the inspector on a selection");
+        Expect.That(studio.Find("inspector name") is { } del && del.Right <= c.Width, "the session corner grows into the inspector on a selection");
         new Driver(studio, c).Click(studio.Find("library")!.Value.Center);
         Run(studio, 30);
         Expect.That(studio.Find("library search") is { } pt && pt.Bottom <= c.Height, "Library opens the project over the game");
@@ -457,7 +457,7 @@ static partial class EditorChecks
         // Escape deselects (and the inspector goes)
         studio.Frame(new ShellInput { Pointer = new(640, 400), Keys = ShellKeys.Escape, Dt = 1 / 60f }, c, null);
         Run(studio, 30);
-        Expect.That(k.Selection.Selected.Count == 0 && studio.Find("inspector delete") == null, "Escape deselects and the inspector slides away");
+        Expect.That(k.Selection.Selected.Count == 0 && studio.Find("inspector name") == null, "Escape deselects and the inspector slides away");
         studio.Dispose();
 
         // the pill and the toasts allocate nothing in a steady frame (a toast up, with its Undo)

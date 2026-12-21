@@ -288,7 +288,7 @@ public sealed partial class Kernel : IDisposable
         return e;
     }
 
-    void Context(Who who, string label)
+    internal void Context(Who who, string label)
     {
         var e = History.NewEntry(EntryKind.Context, who, label);
         e.Frame = Frame;

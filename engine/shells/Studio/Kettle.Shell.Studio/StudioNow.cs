@@ -246,23 +246,9 @@ public sealed partial class StudioShell
 
     void NewRun() { if (!ReferenceEquals(runOnlyOf, LiveNow)) { runOnlyFiles.Clear(); runOnlyOf = LiveNow; } }
 
-    /// <summary>Sends an edit (the kernel remembers what reached the running game only, for Stop's offer). A drag on an
-    /// object that saves its edits sends the scene its move and the run where it is (<paramref name="obj"/>): that run-only
-    /// part isn't offered at Stop.</summary>
-    bool SendEdit(string verb, string address, string value, ObjectId obj = default)
-    {
-        bool ok = Commands.Send($"{verb} {address} {value}");
-        if (ok && verb == "now" && !obj.IsNone && k.Live != null)
-        {
-            string key = "set #" + obj + address[Ref(obj).Length..] + " ";
-            if (k.Live.SavesEdits(obj)) { if (!companions.Contains(key)) companions.Add(key); }
-            else companions.Remove(key);
-        }
-        return ok;
-    }
-
-    /// <summary>This run's <c>now</c> lines that only kept the running copy where it was, while its object saved edits.</summary>
-    readonly List<string> companions = new();
+    /// <summary>Sends an edit (the kernel remembers what reached the running game only, for Stop's offer; not a drag's
+    /// <c>now</c> on an object that saves its edits).</summary>
+    bool SendEdit(string verb, string address, string value) => Commands.Send($"{verb} {address} {value}");
 
     /// <summary>What you gave a data asset's field for this run only (Live off), shown in place of the file's.</summary>
     string RunFileValue(string prefix)
@@ -294,14 +280,7 @@ public sealed partial class StudioShell
     void NoteUnkept()
     {
         unkept.Clear();
-        if (k.Live == null) return;
-        foreach (var line in k.Live.UnkeptLines())
-        {
-            bool companion = false;
-            foreach (var key in companions) if (line.StartsWith(key, StringComparison.Ordinal)) { companion = true; break; }
-            if (!companion) unkept.Add(line);
-        }
-        companions.Clear();
+        if (k.Live != null) unkept.AddRange(k.Live.UnkeptLines());
         runOnlyFiles.Clear();
     }
 
@@ -366,44 +345,27 @@ public sealed partial class StudioShell
                 runtimeRows.Add(e);
         runtimeRows.Sort((x, y) => string.CompareOrdinal(x.path, y.path));
         runtimeTexts.Clear();
-        foreach (var e in runtimeRows) runtimeTexts.Add(("runtime " + e.path, "keep " + e.path, "keep #" + e.id, e.parent != null ? e.parent.name + " › " + e.name : e.name));
+        foreach (var e in runtimeRows) runtimeTexts.Add(("runtime " + e.path, "keep " + e.path, "select #" + e.id, e.parent != null ? e.parent.name + " › " + e.name : e.name));
         return runtimeRows;
     }
     LiveScene runtimeOf;
-    readonly List<(string rowId, string keepId, string keepCommand, string label)> runtimeTexts = new();
-    static readonly Color RuntimeInk = new(0.72f, 0.74f, 0.76f, 1);
+    readonly List<(string rowId, string keepId, string selectLine, string label)> runtimeTexts = new();
 
-    /// <summary>The runtime objects' rows from <paramref name="y"/>: grey, marked runtime, with Keep (it joins the
-    /// scene with its values now). Returns their height.</summary>
+    /// <summary>The game's spawned objects' rows from <paramref name="y"/>, after the scene's own: like any row, with a
+    /// "spawned" tag (EditorSpec 4.1). They go at Stop: no Keep. Returns their height.</summary>
     float RuntimeRows(Rect area, float y)
     {
         var rows = RuntimeObjects();
         if (rows.Count == 0) return 0;
-        var c = ui.Canvas;
-        const float rowH = PanelRowH;
-        c.Text(area.X + 10, y + 8, "SPAWNED WHILE RUNNING", Theme.Dim, TextSize.Small);
         float y0 = y;
-        y += 26;
-        for (int i = 0; i < rows.Count && i < runtimeTexts.Count; i++, y += rowH)
+        for (int i = 0; i < rows.Count && i < runtimeTexts.Count; i++, y += PanelRowH)
         {
-            if (y + rowH < area.Y || y > area.Bottom) continue;
-            var (rowId, keepId, keepCommand, label) = runtimeTexts[i];
-            var row = new Rect(area.X, y, area.W - 4, rowH);
-            ui.Place(rowId, row);
-            bool hover = row.Contains(ui.Input.Pointer);
-            if (hover) { ui.Over(row); c.RoundFill(row, 8, new Color(1, 1, 1, 0.06f)); }
-            Icons.Draw(c, Icon.Object, new Vector2(row.X + 30, row.Center.Y), 13, RuntimeInk with { a = 0.7f });
-            float keepW = FocusChrome.WordWidth(c, Icon.None, "Keep") + 16;
-            var keep = new Rect(row.Right - 4 - keepW, row.Y + 3, keepW, rowH - 6);
-            float tagW = c.Measure("runtime", TextSize.Small) + 12;
-            var tag = new Rect(keep.X - 6 - tagW, row.Center.Y - 8, tagW, 16);
-            var was = c.ClipWithin(new Rect(row.X + 44, row.Y, tag.X - 6 - row.X - 44, row.H));
-            c.Text(row.X + 44, ui.TextY(row), label, RuntimeInk with { a = 0.85f });
-            c.Clip(was);
-            c.RoundFill(tag, 5, new Color(1, 1, 1, 0.10f));
-            c.Text(tag.X + 6, ui.TextY(tag, TextSize.Small), "runtime", Theme.Dim, TextSize.Small);
-            c.RoundFill(keep, 8, new Color(1, 1, 1, hover ? 0.16f : 0.09f));
-            if (FocusChrome.WordButton(ui, keep, Icon.None, "Keep", keepId)) Commands.Send(keepCommand);
+            if (y + PanelRowH < area.Y || y > area.Bottom) continue;
+            var (rowId, _, selectLine, label) = runtimeTexts[i];
+            var sel = k.Selection.Selected;
+            bool on = sel.Count == 1 && sel[0] == rows[i].id;
+            if (ObjectRow(new Rect(area.X, y, area.W - 4, PanelRowH), 1, false, false, Icon.Object, label, on, rows[i].activeSelf, false, rowId, null, "spawned") == 2 && !on)
+                Commands.Send(selectLine);
         }
         return y - y0;
     }

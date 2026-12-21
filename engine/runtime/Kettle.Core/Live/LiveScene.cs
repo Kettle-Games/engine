@@ -206,13 +206,21 @@ public sealed partial class LiveScene
 
     // ---- live changes (scripts and the live bridge) ----
 
+    /// <summary>Marks a script's object: when (play time) and by whose script, for the editor's "at 01:52 by Bard".</summary>
+    void Spawned(Entity e)
+    {
+        e.spawned = true;
+        e.spawnedAt = runtime.Seconds;
+        e.spawnedBy = runtime.running;
+    }
+
     /// <summary>A script's new object: live only, never saved.</summary>
     public Entity Spawn(string name, Entity parent = null) => Join(new Entity(ObjectId.New(), name), parent);
 
     /// <summary>Takes in an object made by a script (a new one has no scene yet).</summary>
     internal Entity Join(Entity e, Entity parent = null)
     {
-        e.scene = this; e.spawned = true;
+        e.scene = this; Spawned(e);
         entities[e.id] = e;
         Attach(e, parent, -1);
         AddBehaviour(e, new Transform(), ObjectId.New(), null, null);
@@ -237,7 +245,8 @@ public sealed partial class LiveScene
     /// <summary>A script's object made with no components yet (not even a Transform) and no lifecycle run.</summary>
     internal Entity Adopt(string name, Entity parent, bool active, int layer)
     {
-        var e = new Entity(ObjectId.New(), name) { scene = this, spawned = true, selfActive = active, layerValue = layer };
+        var e = new Entity(ObjectId.New(), name) { scene = this, selfActive = active, layerValue = layer };
+        Spawned(e);
         entities[e.id] = e;
         Attach(e, parent, -1);
         return e;
@@ -298,7 +307,7 @@ public sealed partial class LiveScene
                 o.Components.Add(copy);
             }
             var e = Make(o);
-            e.spawned = true;
+            Spawned(e);
             made.Add((e, o));
         }
         if (made.Count == 0) return null;
@@ -496,6 +505,59 @@ public sealed partial class LiveScene
         foreach (var ch in e.children) DumpEntity(s, ch);
     }
 
+    /// <summary>One running object (a spawned one, say) as scene data, into <paramref name="into"/>: its components with
+    /// every authorable field's live value, and its children's ids. The caller keeps one <see cref="ObjectData"/> and its
+    /// lists and component records are reused, so reading the same object again makes none; the values themselves are
+    /// read fresh (a field read boxes), so read when something changed or a few times a second, as the inspector does.
+    /// A list longer than <paramref name="longList"/> keeps the value it had (the game rarely moves those, and reading
+    /// one makes thousands of values). False if it isn't running.</summary>
+    public bool ReadObject(ObjectId id, ObjectData into, int longList = 256)
+    {
+        var e = Find(id);
+        if (e == null || e.destroyed) return false;
+        bool same = into.Id == id;
+        into.Id = id;
+        if (!ReferenceEquals(into.Name, e.name)) into.Name = e.name;
+        into.Parent = e.parent?.id ?? ObjectId.None;
+        if (into.Active != e.selfActive) into.Active = e.selfActive;
+        if (into.Layer != e.layerValue) into.Layer = e.layerValue;
+        into.Children.Clear();
+        foreach (var ch in e.children) if (!ch.destroyed) into.Children.Add(ch.id);
+        int n = 0;
+        foreach (var b in e.components)
+        {
+            if (b.destroyed) continue;
+            ComponentData c;
+            if (n < into.Components.Count && into.Components[n].Id == b.componentId && into.Components[n].Type == b.TypeName) c = into.Components[n];
+            else
+            {
+                c = new ComponentData { Id = b.componentId, Type = b.TypeName };
+                if (n < into.Components.Count) into.Components[n] = c; else into.Components.Add(c);
+            }
+            c.Name = b.componentName;
+            n++;
+            if (b is DataComponent d)
+            {
+                c.Fields.Clear();
+                c.Fields.AddRange(d.fields);
+                continue;
+            }
+            if (b.type == null) { c.Fields.Clear(); continue; }
+            var fields = b.type.Fields;
+            if (c.Fields.Count > fields.Count) c.Fields.RemoveRange(fields.Count, c.Fields.Count - fields.Count);
+            for (int i = 0; i < fields.Count; i++)
+            {
+                var f = fields[i];
+                bool have = i < c.Fields.Count && ReferenceEquals(c.Fields[i].Key, f.Name);
+                if (same && have && c.Fields[i].Value is { Kind: ValueKind.Array } list && list.Count > longList) continue;
+                var v = f.Get(b);
+                if (i < c.Fields.Count) c.Fields[i] = new(f.Name, v); else c.Fields.Add(new(f.Name, v));
+            }
+        }
+        while (into.Components.Count > n) into.Components.RemoveAt(into.Components.Count - 1);
+        return true;
+    }
+
     /// <summary>Fields where live differs from saved: what scripts changed since the objects were built.</summary>
     public List<FieldDiff> Diff(SceneData saved)
     {
@@ -641,6 +703,8 @@ public sealed partial class LiveScene
         int slot = !Kettle.Platform.Profiler.Stats || b.type == null ? -1 : phase switch { Phase.Awake => 3, Phase.OnEnable => 4, Phase.Start => 5, _ => -1 };
         long t = 0, bytes = 0;
         if (slot >= 0) t = Kettle.Platform.Profiler.StatStart(out bytes);
+        var was = runtime.running;
+        runtime.running = b;
         try
         {
             switch (phase)
@@ -661,6 +725,7 @@ public sealed partial class LiveScene
             b.faulted = true;
             runtime.Fault(b, phase.ToString(), ex);
         }
+        finally { runtime.running = was; }
         if (slot >= 0) Kettle.Platform.Profiler.StatEnd(b.type.StatSlot(slot), t, bytes);
     }
 

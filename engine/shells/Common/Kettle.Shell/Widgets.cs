@@ -73,7 +73,8 @@ public sealed class Widgets
     /// <summary>A one-line text field. Clicking it takes the keyboard with all its text selected; Enter or clicking
     /// elsewhere commits (returns true with the text), Escape drops the edit. An empty field shows the dim hint; an
     /// <paramref name="icon"/> (a filter's search glass) leads it.</summary>
-    public bool TextField(Rect r, string id, string value, out string committed, string hint = null, Icon icon = Icon.None, TextSize size = TextSize.Normal)
+    /// <param name="lead">Room kept before the text, for something the caller draws there (a vector chip's axis letter).</param>
+    public bool TextField(Rect r, string id, string value, out string committed, string hint = null, Icon icon = Icon.None, TextSize size = TextSize.Normal, float lead = 0)
     {
         committed = null;
         placed[id] = r;
@@ -81,7 +82,7 @@ public sealed class Widgets
         if (!mine && Clicked(r)) { focus = id; mine = true; selectAll = true; buffer.Clear().Append(value); draft = value ?? ""; }
         if (r.Contains(input.Pointer)) PointerOverUi = true;
         Theme.DrawControl(canvas, r, mine ? Theme.Field : Theme.Button);
-        float inset = MathF.Max(5, Theme.Current.ControlRadius * 0.7f);
+        float inset = MathF.Max(5, Theme.Current.ControlRadius * 0.7f) + lead;
         if (icon != Icon.None)
         {
             Icons.Draw(canvas, icon, new Vector2(r.X + inset + 6, r.Center.Y), 12, Theme.Dim);

@@ -14,6 +14,11 @@ public sealed class Workspace
 {
     public readonly string Root;                  // project folder, or null for an in-memory workspace
     public readonly Dictionary<string, SceneDoc> Scenes = new();
+    readonly List<string> order = new();
+    /// <summary>The open scenes' paths, in the order they were opened.</summary>
+    public IReadOnlyList<string> OpenScenes => order;
+    /// <summary>Goes up when a scene opens or closes (shells cache on it).</summary>
+    public int OpenVersion { get; private set; }
     public readonly FileIndex Files;
 
     public Workspace(string root)
@@ -33,6 +38,7 @@ public sealed class Workspace
         foreach (var r in report.Repairs) Log.Warn(r);
         d = new SceneDoc { Path = path, Data = data, Dirty = report.Repairs.Count > 0 };
         Scenes[path] = d;
+        order.Add(path); OpenVersion++;
         return d;
     }
 
@@ -40,8 +46,15 @@ public sealed class Workspace
     public SceneDoc Add(string path, SceneData data)
     {
         var d = new SceneDoc { Path = path, Data = data, Dirty = true };
-        Scenes[path] = d;
+        if (Scenes.TryAdd(path, d)) { order.Add(path); OpenVersion++; } else Scenes[path] = d;
         return d;
+    }
+
+    /// <summary>Takes a scene out of the open set (its data is dropped: save it first if it changed).</summary>
+    internal void Close(string path)
+    {
+        if (!Scenes.Remove(path)) throw new CommandError($"scene {path} isn't open");
+        order.Remove(path); OpenVersion++;
     }
 
     public string Abs(string relative) => Root == null ? throw new CommandError("this workspace has no folder") : System.IO.Path.Combine(Root, relative);

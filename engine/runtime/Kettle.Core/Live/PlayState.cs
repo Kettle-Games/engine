@@ -16,6 +16,9 @@ public sealed partial class Runtime
     /// <summary>Goes up at each Play and Stop (shells cache on it).</summary>
     public int PlayVersion { get; private set; }
     long playFrame;
+    /// <summary>The script whose code runs now (a phase, OnFieldChanged or a coroutine step), in any scene: what it
+    /// spawns is marked as its (<see cref="Entity.spawnedBy"/>).</summary>
+    internal Behaviour running;
 
     /// <summary>Game time since the last Play (<c>Time.time</c>); 0 while stopped.</summary>
     public double PlaySeconds => Playing ? Seconds : 0;

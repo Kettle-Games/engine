@@ -5,6 +5,62 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3d:** each vector field is now three single chips, as in EditorSpec 4.6. The axis letter is drawn
+inside the chip in its spec colour (#F08A8A, #9BD98A, #8AB8F5) with the number after it; it used to sit on a coloured
+badge beside its own field. `Ui.TextField` gained a `lead` (room before the text) for this. Rows no longer light up
+under a dragged row. Picture: `docs/status/editor/r10-axis-chips.png` (board left). Not done yet: monospace numbers in
+the chips.
+
+**Round 27, step 3c:** Kettle menu › Preferences now opens a small panel, 300 wide and under the kettle like its menu.
+It has one setting, Save play mode edits: the switch sets the default each run starts with, and the host saves it as
+`savePlayModeEdits`. The spec has no board for a Preferences window, so I kept it minimal (noted here, not in
+QUESTIONS). Picture: `docs/status/editor/r10-preferences.png`.
+
+**Round 27, step 3b:** selecting a spawned object while the game runs opens an inspector for it (R10Spawned), built
+on engine's `LiveBridge.LiveObject` (c5e44fc). It shows the object's live components and reads them again as the game
+moves. The subtitle is "Prefab · spawned", or just "spawned". There's no Save play mode edits box and no Keep. Fields
+send `now`. Each component's switch sends `now … enabled`, and there's no remove ×. The name can't be renamed. Still
+missing from the subtitle: the time it spawned and who spawned it (the kernel doesn't record them yet). Picture:
+`docs/status/editor/r10-spawned-inspector.png` (board above, ours below).
+
+**Round 27, step 3a:** the hierarchy uses the kernel's open scenes (2feb302). + sends `open "p" additive`; − sends
+`close "p"`, and if the scene is active it first makes another one active; picking a scene sends `open "p"` and closes
+the rest. Every open scene shows its whole tree, and the other scenes' rows fold on their own. A row dragged onto another
+scene's row or header sends `move #id to scene "p" [under #id] [at i]`, which undoes in one step. While it drags, the row
+dims to .45, a dark chip follows the pointer and a 2 px accent line shows where it will land. A drop inside the same
+scene does nothing yet. The check covers the move and its Ctrl Z. Picture: `docs/status/editor/r10-scenes-drag.png`
+(board left, ours right).
+
+**Round 27, step 2f:** nothing beside the inspector's title now (the × is gone too; the Delete key still deletes). The
+drag-companion filter is gone, since engine's d519fc8 doesn't record a `now` on an object that saves its edits.
+
+**Round 27, step 2e: the tool pill's camera (EditorSpec 4.9, R10Cameras).** Picture: `docs/status/editor/r10-cameras.png`
+(board, ours, then looking through Bards' Main Camera in the Editor view).
+- An optional tool (off by default; *Tools in the pill* › Always › Camera). It shows camera 17 + chevron 11 between
+  dividers before Console.
+- Its list (200 wide, centred on it, bottom 62): Free camera, a rule, then the scene's cameras and the running game's
+  own, with a check on the current one. Picking one looks through it (the running copy's place and lens). Free camera,
+  or moving the view, goes back to flying.
+
+**Round 27, step 2d: spawned objects selectable.** A spawned row selects the running object (`select #id`). In the
+world it gets a dashed accent outline with the tag "Name · spawned", from its renderer's box (EditorSpec 4.8). The
+inspector doesn't open for a spawned selection yet (R10Spawned: name and "spawned at … by …" only, no toggle).
+
+**Round 27, step 2c: the Scenes window and the hierarchy as one list (EditorSpec 4.1).** Picture:
+`docs/status/editor/r10-scenes.png` (R10ScenePick board, ours; R10Scenes board, ours with Menu added, ours with the hover switch).
+- **Scenes window** (`FocusChrome.SceneMenu`), 230 wide at left 52, top 56. A row per scene, the open ones first: soft
+  fill and − for open scenes, + for the others. Then a rule and New scene. A name goes to its scene alone; + adds it
+  alongside; − takes it out, but never the last one.
+- **The open scenes are the shell's** (`StudioShell.OpenScenes`, active one included) until the kernel holds a set.
+  + loads the scene's doc (`Workspace.Open`) without making it active. Another open scene lists its top objects; a
+  click on one makes that scene the active one (where edits go) and selects it.
+- **Hierarchy**: the "Hierarchy" header (+), the filter, then a header row per open scene (▾, name, count; a click
+  folds it), its objects indented a level, the game's spawned objects after them with a "spawned" tag (no Keep, no
+  grey), then *Kept between scenes*. Inactive objects at .45. Under the pointer: a 24 × 14 Active switch at the row's
+  end (`active <obj> on|off`).
+- Not yet: drag between scenes (needs a kernel move-to-scene); deeper rows of non-active scenes; the dashed outline
+  for spawned objects in the world.
+
 **Round 27, step 2b: Save play mode edits per object (engine's 8ea764e), quiet switches.** Picture:
 `docs/status/editor/r10-inspector-save-edits.png` (R10RunTest board, ours off, R10RunEdit board, ours on with its tooltip).
 - The inspector, running, for an object the scene has: *Save play mode edits* above the name (34 high, radius 11; .08 off,
