@@ -172,9 +172,33 @@ static partial class EditorChecks
         r.Step(15);
         Run(30);
         Expect.That(Shown("runtime Camera/Spark"), "still listed as runtime");
+        // under its parent, after the parent's own children (R10RunEditor), one step in
+        var camera = k.Scene.FindPath("Camera").Id;
+        int own = 1;
+        foreach (var o in k.Scene.DepthFirst()) if (!o.Id.Equals(camera) && k.Scene.PathOf(o.Id).StartsWith("Camera/", StringComparison.Ordinal)) own++;
+        Expect.That(MathF.Abs(At("runtime Camera/Spark").Y - At("hierarchy Camera").Y - own * StudioShell.PanelRowH) < 1,
+            $"a spawned row sits under its parent, after the parent's own {own - 1} children");
+        // the filter finds spawned objects too
+        Type("hierarchy search", "Spark");
+        Expect.That(Shown("runtime Camera/Spark") && !Shown("hierarchy Camera"), "the filter finds what the game spawned");
+        Type("hierarchy search", "");
+        Expect.That(Shown("runtime Camera/Spark") && Shown("hierarchy Camera"), "and an empty filter shows the tree again");
         Click("runtime Camera/Spark");
         Expect.That(k.Selection.Selected.Count == 1 && !k.Scene.Contains(k.Selection.Selected[0]) && k.Live.Active.Find(k.Selection.Selected[0]) is { spawned: true },
             "a spawned row selects the running object");
+        // what the game builds under an object (a horse's rig) counts in its box while running
+        var spark = k.Live.Active.Find(k.Selection.Selected[0]);
+        var cameraBox = studio.BoxOnScreen(camera);
+        var line = spark.AddComponent<Kettle.Render.LineRenderer>();
+        line.useWorldSpace = false;
+        line.positionCount = 2;
+        line.SetPosition(0, Vector3.Zero);
+        line.SetPosition(1, new Vector3(0, 4, 0));
+        Run(2);
+        var builtBox = studio.BoxOnScreen(camera);
+        Expect.That(cameraBox is { } cb0 && builtBox is { } bb && bb.H > cb0.H * 1.5f,
+            $"a running object's box covers what the game spawned under it ({cameraBox} → {builtBox})");
+        line.enabled = false;
         Run(5);
         Expect.That(Shown("inspector name") && Shown("field Transform.localPosition.x") && !Shown("save edits") && !Shown("remove Transform")
                     && Shown("field Transform.localRotation.x") && Shown("field Transform.localScale.z"),

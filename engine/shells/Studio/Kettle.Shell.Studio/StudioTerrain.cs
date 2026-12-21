@@ -462,10 +462,11 @@ public sealed partial class StudioShell
         if (brushAt is not { } at) return;
         var c = ui.Canvas;
         Wash(at);
-        float right = Circle(at, BrushRadius, 0, Color.white, 2, new Color(0, 0, 0, 0.35f));
-        if (BrushFalloff > 0.05f && BrushFalloff < 0.97f) Circle(at, BrushRadius * (1 - BrushFalloff), 4, new Color(1, 1, 1, 0.85f), 1.5f, default);
+        // R7Sculpt: a 2.5 px ring over a soft dark edge, the dashes 2 px, a 6 px dot
+        float right = Circle(at, BrushRadius, 0, Color.white, 2.5f, new Color(0, 0, 0, 0.3f));
+        if (BrushFalloff > 0.05f && BrushFalloff < 0.97f) Circle(at, BrushRadius * (1 - BrushFalloff), 4, new Color(1, 1, 1, 0.9f), 2, new Color(0, 0, 0, 0.15f));
         if (Camera.ScreenOf(at) is not { } s) return;
-        c.RoundFill(new Rect(s.X - 1.5f, s.Y - 1.5f, 3, 3), 1.5f, Color.white);
+        c.RoundFill(new Rect(s.X - 3, s.Y - 3, 6, 6), 3, Color.white);
         if (picking) { c.Text(s.X + 12, s.Y - 20, "Click to pick the height", Color.white, TextSize.Small); return; }
 
         // the label, 12 px right of the ring: "Raise · 8 m · 0.50", and the keys under it
@@ -500,7 +501,7 @@ public sealed partial class StudioShell
                 if (sp is { } q) most = MathF.Max(most, q.X);
                 if (prev is { } a0 && sp is { } a1 && (dash == 0 || i % 2 == 0))
                 {
-                    if (edge.a > 0) c.Line(a0, a1, edge, width + 2);
+                    if (edge.a > 0) c.Line(a0, a1, edge, width + 3);
                     c.Line(a0, a1, colour, width);
                 }
                 prev = sp;

@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "GpuVulkan",
+  "layer": "module",
+  "assembly": "Kettle.Gpu.Vulkan",
+  "depends": ["Platform"],
+  "checks": ["render-ultra-caps"],
+  "budget": {"assemblyKB": 16}
+}

@@ -259,4 +259,49 @@ static class SessionProcessChecks
             if (!server.HasExited) { try { server.Kill(true); } catch (InvalidOperationException) { } }
         }
     }
+
+    /// <summary>A joiner ends with just the scene the others are in: the welcome opens every scene the session holds,
+    /// so the editor then goes to the scene of whoever is playing (the hierarchy shows that one alone).</summary>
+    [Check("live-sessions-join-scene", Slow = true, Order = 19)]
+    static void JoinGoesToTheirScene()
+    {
+        string dll = MeadowChecks.EditorPath();
+        const string Second = "scenes/second.scene.json";
+        string serverDir = KernelChecks.Meadow("join-server"), ada = KernelChecks.Meadow("join-ada"), bo = KernelChecks.Meadow("join-bo");
+        foreach (var dir in new[] { serverDir, ada, bo })
+        {
+            // a second scene beside the start one, as Bards has the Overworld beside its Menu
+            File.WriteAllText(Path.Combine(dir, Second), SceneFormat.Write(new SceneData()));
+            string projectFile = Path.Combine(dir, "kettle.project.json");
+            File.WriteAllText(projectFile, File.ReadAllText(projectFile).Replace("\"scenes\": [\"scenes/meadow.scene.json\"]",
+                "\"scenes\": [\"scenes/meadow.scene.json\", \"" + Second + "\"]"));
+        }
+        var server = Start(dll, "serve", "--project", serverDir, "--port", "0", "--until-empty");
+        try
+        {
+            string first = "";
+            var m = System.Text.RegularExpressions.Match.Empty;
+            for (int i = 0; i < 20 && !m.Success; i++) m = System.Text.RegularExpressions.Regex.Match(first = server.StandardOutput.ReadLine() ?? "", @"on port (\d+)");
+            Expect.That(m.Success, "the server says its port: " + first);
+            string address = "127.0.0.1:" + m.Groups[1].Value;
+            // Ada goes to the second scene and makes an edit there (so the session holds both scenes), then waits for Bo
+            File.WriteAllText(Path.Combine(ada, "checks", "ada.kcmd"), $"shell studio\npanels focus\nopen {Second}\nframes 5\ncreate Stone\nsync\nframes 30\nawait 2 120\n");
+            var pa = Start(dll, "--headless", "--no-render", "--project", ada, "--script", "checks/ada.kcmd", "--join", address, "--name", "ada");
+            // Bo joins once Ada's edit is in
+            Thread.Sleep(4000);
+            File.WriteAllText(Path.Combine(bo, "checks", "bo.kcmd"), "scenes\ncreate Pebble\nsync\n");
+            var pb = Start(dll, "--headless", "--no-render", "--project", bo, "--script", "checks/bo.kcmd", "--join", address, "--name", "bo");
+            string boSaid = Finish(pb, "bo's editor");
+            string adaSaid = Finish(pa, "ada's editor");
+            Finish(server, "kettle serve");
+            Expect.That(boSaid.Contains("joined where the others are: " + Second), "Bo, joining, goes to Ada's scene\n" + boSaid + "\n---ada\n" + adaSaid);
+            Expect.That(boSaid.Contains(Second + " (active)") && !boSaid.Contains("scenes/meadow.scene.json\n") && !boSaid.Contains("scenes/meadow.scene.json (active)"),
+                "and has it open alone, not the start scene beside it\n" + boSaid);
+            Note.Add("a joiner ends with just the scene the others are in (the start scene closed)");
+        }
+        finally
+        {
+            if (!server.HasExited) { try { server.Kill(true); } catch (InvalidOperationException) { } }
+        }
+    }
 }
