@@ -155,13 +155,14 @@ internal sealed unsafe class VulkanBackEnd : GpuBackEnd
         VkPhysicalDevice best = default;
         queueFamily = 0;
         int bestScore = -1;
+        var qs = stackalloc VkQueueFamilyProperties[64];   // once, outside the loop (a device has a handful of families)
         for (int i = 0; i < n; i++)
         {
             var p = vki.vkGetPhysicalDeviceProperties(list[i]);
             if (p.apiVersion < VkVersion.Version_1_3) continue;
             uint qn = 0;
             vki.vkGetPhysicalDeviceQueueFamilyProperties(list[i], &qn, null);
-            var qs = stackalloc VkQueueFamilyProperties[(int)qn];
+            qn = Math.Min(qn, 64u);
             vki.vkGetPhysicalDeviceQueueFamilyProperties(list[i], &qn, qs);
             int fam = -1;
             for (int q = 0; q < qn && fam < 0; q++) if ((qs[q].queueFlags & VkQueueFlags.Graphics) != 0) fam = q;

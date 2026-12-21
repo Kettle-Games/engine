@@ -29,6 +29,14 @@ public interface IAgentHost
     string Open(string folder);
     /// <summary>The command language's help (the kernel's `help`).</summary>
     string Help();
+    /// <summary>What the people in the session are doing now (all, or one): their selection, what they point at, their
+    /// camera, the field they're editing, their scene and whether they play. Outside a session, this server's own.</summary>
+    string Context(string person);
+    /// <summary>A person's camera as look-at words (X Y Z DISTANCE YAW PITCH), to see what they see; throws if they have none.</summary>
+    string ViewOf(string person);
+    /// <summary>Begins (or ends) a burst of edits that is one step in the undo and one line in the feed, labelled; what
+    /// ended says how many edits it took in. Refused (Ok false) when one is already open, or none is.</summary>
+    Ran Group(bool begin, string label);
 }
 
 /// <summary>
@@ -110,12 +118,30 @@ public sealed class AgentTools
             "Take back the last change (or the last N): this server's own edits, as Ctrl Z would.",
             McpServer.Schema(("steps", "integer", "how many steps (default 1)", false)),
             a => Undo(McpServer.Int(a, "steps", 1))),
+        new Tool("group",
+            "Make a burst of edits one step: `begin` with a label, run the edits (as many calls as it takes: \"rounder… a bit more… " +
+            "no, back\"), then `end`. One undo takes the whole burst back, and the feed and the people in a session see it as one change.",
+            McpServer.Schema(("action", "string", "begin | end", true), ("label", "string", "what the burst does, as the undo and feed show it (begin; default \"agent edits\")", false)),
+            a => McpServer.Text(a, "action", "") switch
+            {
+                "begin" => Report(host.Group(true, McpServer.Text(a, "label", "agent edits"))),
+                "end" => Report(host.Group(false, "")),
+                var x => ToolResult.No($"action is begin or end, not \"{x}\""),
+            }),
         new Tool("screenshot",
             "A picture of the running game's active scene, as a PNG: the game's camera, or the editor view's once a shell is on " +
             "(run `shell level`), which look_at aims first. The editor's panels are left out unless ui is true.",
             McpServer.Schema(("look_at", "string", "X Y Z [DISTANCE [YAW PITCH]] to aim the view's camera at first (optional)", false),
+                ("view_of", "string", "a person in the session: see what they see, from their camera (optional)", false),
                 ("ui", "boolean", "draw the editor's panels and handles over it (default false)", false)),
-            a => Screenshot(McpServer.Text(a, "look_at", ""), a["ui"] is JsonValue u && u.TryGetValue<bool>(out var b) && b)),
+            a => Screenshot(McpServer.Text(a, "view_of", "") is { Length: > 0 } who ? host.ViewOf(who) : McpServer.Text(a, "look_at", ""),
+                a["ui"] is JsonValue u && u.TryGetValue<bool>(out var b) && b)),
+        new Tool("context",
+            "What the people in the session are doing now, for \"this\", \"that one\" and \"over there\": what each has selected " +
+            "(paths and #ids), the point they're pointing at, their camera, the field they're editing, their scene, editing or playing. " +
+            "Read it at any moment; it follows them live.",
+            McpServer.Schema(("person", "string", "one person's name (default: everyone else)", false)),
+            a => ToolResult.Ok(host.Context(McpServer.Text(a, "person", "")))),
         new Tool("feed",
             "The latest changes, whoever made them (you, people in a shared session, scripts): one line each, newest last.",
             McpServer.Schema(("count", "integer", "how many (default 20)", false)),

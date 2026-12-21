@@ -304,12 +304,17 @@ Vulkan is present and are skipped with a note when it isn't.
 Numbers are the study's: L = "What to learn", B = "Where Kettle can do better". Each item has an owner lane.
 
 **Part A: robustness, now (engine lane).**
-- A1. Checks fail on any Error log line, crash or leak unless the check allow-lists it (L21, B21).
-- A2. Warnings as errors in engine/.
+- A1. **Done for errors and crashes** (22 Dec): checks fail on any error log line or crash in the check process unless
+  the check allow-lists it (`[Check(Errors = [...])]`, `ExpectLog.Error`); a leak report is still to come (L21, B21).
+- A2. **Done**: warnings as errors in engine/ (a player built with a game's scripts keeps them as warnings).
 - A3. An exception guard on every component callback: logged once with its stack, that component disabled, the game
   keeps running (L20). The editor host writes a crash file (version, GPU, recent log) and offers it next launch (B22).
+  **Done**: phases, coroutines, Boot, UnityEvent listeners and systems are guarded and log errors; `CrashReport` in
+  editor and player (the Studio toast is the editor lane's).
 - A4. A component whose script doesn't compile keeps its saved fields through every write, shown as missing, and
-  comes back when the type compiles (L3; goal 6's one silent data-loss path).
+  comes back when the type compiles (L3; goal 6's one silent data-loss path). **Done** in hot reload: a gone type's
+  behaviours are kept as data and revived with their values when it returns (the inspector's "missing" label is the
+  editor lane's).
 - A5. Zero pipelines compiled at draw time: render counts them, a headless check fails when the count isn't zero (B14).
 
 **Engine lane** (kernel, runtime, physics, input, audio, animation, player, pipeline):

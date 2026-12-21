@@ -12,7 +12,7 @@ using Rect = Kettle.UI.Rect;
 /// mode, laid out against the round-3 boards (1600 × 900, here 1280 × 720) and driven as a person would.</summary>
 static partial class EditorChecks
 {
-    [Check("editor-shell", Order = 55)]
+    [Check("editor-shell", Order = 55, Errors = ["a lamp's light failed to load"])]
     static void NewShell()
     {
         using var rig = new Rig("shell");

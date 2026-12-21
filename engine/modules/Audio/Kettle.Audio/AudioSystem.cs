@@ -171,7 +171,7 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
             c.SpatialBlend = s.spatialBlend;
             c.Linear = s.rolloffMode == AudioRolloffMode.Linear;
             if (!v.OneShot) c.Filter = s.Filters();
-            if (v.FilterFailed && !v.FilterReported) { v.FilterReported = true; Log.Warn($"audio: {s}'s OnAudioFilterRead threw {v.FilterError}; its filters are off until it plays again"); }
+            if (v.FilterFailed && !v.FilterReported) { v.FilterReported = true; Log.Error($"audio: {s}'s OnAudioFilterRead threw {v.FilterError}; its filters are off until it plays again"); }
             c.MinDistance = s.minDistance;
             c.MaxDistance = s.maxDistance;
             if (s.spatialBlend > 0) c.Position = s.transform.position;

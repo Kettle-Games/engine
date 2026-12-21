@@ -18,6 +18,9 @@ static class Cli
         if (args.Length == 0 || args[0] is "-h" or "--help" or "help") { Help(); return 0; }
         if (args[0] == "--version") { Console.WriteLine($"kettle {KettleInfo.Version} {PlatformInfo.Describe()}"); return 0; }
         Kettle.Kernel.Changes.DriverCommand = DriverCommand();
+        // a crash file in the user's Kettle folder (beside editor.json); the next launch says where it is
+        CrashReport.Install("kettle", Path.GetDirectoryName(Kettle.Shells.EditorSettings.DefaultPath()));
+        if (CrashReport.Unseen() is { } crashed) Log.Warn("the last session crashed; its report is " + crashed);
         try
         {
             switch (args[0])
@@ -424,7 +427,7 @@ static class Cli
             if (n == 0) { idlePumps++; idleTicks += dt; idleBytes += db; }
             else { busyPumps++; busyTicks += dt; busyBytes += db; messages += n; if (dt > busyMax) busyMax = dt; }
             if (untilEmpty && server.People.Count > 0 && server.People.All(p => !p.Online)) break;
-            if (n == 0) Thread.Sleep(1);
+            if (n == 0) Kettle.Kernel.StreamWire.Arrived.WaitOne(5);   // woken by a line the moment it lands (new dialers within 5 ms)
         }
         if (stats)
         {

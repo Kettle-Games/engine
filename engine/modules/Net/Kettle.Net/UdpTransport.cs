@@ -198,7 +198,7 @@ namespace Kettle.Net
                     foreach (var f in new[] { first, second })
                         if (f.GetValue(peer) is Array a && a.Length < size)
                         {
-                            var bigger = Array.CreateInstance(a.GetType().GetElementType()!, size);
+                            var bigger = Array.CreateInstanceFromArrayType(a.GetType(), size);
                             Array.Copy(a, bigger, a.Length);
                             f.SetValue(peer, bigger);
                         }

@@ -6,10 +6,12 @@ namespace Kettle;
 /// <summary>What a hot swap did.</summary>
 public sealed class SwapReport
 {
-    public int Swapped, Removed, FieldsCopied;
+    public int Swapped, Removed, FieldsCopied, Kept, Revived;
     public readonly List<string> Notes = new();
     public override string ToString() => $"{Swapped} behaviour{(Swapped == 1 ? "" : "s")} swapped, {FieldsCopied} fields carried over" +
-        (Removed > 0 ? $", {Removed} removed (their type is gone)" : "") + (Notes.Count > 0 ? "; " + string.Join("; ", Notes) : "");
+        (Removed > 0 ? $", {Removed} removed (their type is gone)" : "") +
+        (Kept > 0 ? $", {Kept} kept as data (their type is gone; their fields wait for it)" : "") +
+        (Revived > 0 ? $", {Revived} back (their type returned)" : "") + (Notes.Count > 0 ? "; " + string.Join("; ", Notes) : "");
 }
 
 public sealed partial class Runtime
@@ -17,7 +19,9 @@ public sealed partial class Runtime
     /// <summary>Hot reload (the editor only): every live behaviour and the Game whose type comes from
     /// <paramref name="from"/> is replaced by an instance of the same-named type in <paramref name="to"/>, carrying its
     /// fields over (public and private, by name, when the type still fits). Awake and Start don't run again;
-    /// <c>OnReloaded</c> does. A behaviour whose type is gone is destroyed. Afterwards nothing here refers to
+    /// <c>OnReloaded</c> does. A behaviour whose type is gone is kept as data (a <see cref="DataComponent"/> holding its
+    /// fields' values, saved and shown as missing, never lost), and comes back, its fields set, Awake, OnEnable and Start
+    /// run, once a later swap has its type again. Afterwards nothing here refers to
     /// <paramref name="from"/>, so its load context can be collected.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "editor only: game assemblies loaded from the compiler")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "editor only")]
@@ -31,14 +35,35 @@ public sealed partial class Runtime
 
         // 1. a new instance for every old one (fields are copied once all exist, so references can be remapped)
         var map = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-        var gone = new List<Behaviour>();
+        var revived = new List<(Behaviour b, ComponentData saved)>();
         foreach (var s in Scenes)
             foreach (var e in s.Entities)
                 foreach (var b in e.components)
                 {
-                    if (b.GetType().Assembly != from) continue;
+                    if (b is DataComponent d)
+                    {
+                        // a component whose type was missing: back with the new code if it has the type
+                        if (Types.Get(d.typeName) is { } back && back.Type.Assembly == to)
+                        {
+                            var nb = back.Create();
+                            map[d] = nb;
+                            var saved = new ComponentData { Id = d.componentId, Type = d.typeName, Name = d.componentName };
+                            saved.Fields.AddRange(d.fields);
+                            revived.Add((nb, saved));
+                        }
+                        continue;
+                    }
+                    if (from == null || b.GetType().Assembly != from) continue;
                     var ct = Types.Get(b.type?.Name ?? b.GetType().Name);
-                    if (ct == null || ct.Type.Assembly != to) { gone.Add(b); continue; }
+                    if (ct == null || ct.Type.Assembly != to)
+                    {
+                        // its type is gone (renamed, deleted, or its file left out): its values are kept, not lost
+                        var keep = new DataComponent { typeName = b.TypeName };
+                        if (b.type != null) foreach (var f in b.type.Fields) keep.fields.Add(new(f.Name, f.Get(b)));
+                        map[b] = keep;
+                        report.Kept++;
+                        continue;
+                    }
                     map[b] = ct.Create();
                 }
         if (Game != null && Game.GetType().Assembly == from)
@@ -58,15 +83,15 @@ public sealed partial class Runtime
             if (o is not Behaviour ob) continue;
             var nb = (Behaviour)n;
             nb.entity = ob.entity; nb.componentId = ob.componentId; nb.componentName = ob.componentName;
-            nb.type = Types.Of(nb.GetType());
+            nb.type = nb is DataComponent ? null : Types.Of(nb.GetType());
             nb.order = nb.type?.Order ?? 0; nb.seq = ob.seq;
             nb.started = ob.started; nb.awake = ob.awake; nb.destroyed = ob.destroyed; nb.enabledInHierarchy = ob.enabledInHierarchy;
             nb.faulted = false;   // new code gets another chance
             nb.SetEnabledQuietly(ob.enabled);
-            report.Swapped++;
+            if (nb is not DataComponent && ob is not DataComponent) report.Swapped++;
         }
         foreach (var s in Scenes) s.Resort();
-        foreach (var b in gone) { b.scene.Destroy(b); report.Removed++; }
+        foreach (var (b, saved) in revived) { b.scene.Revive(b, saved); report.Revived++; }
         foreach (var s in Scenes) s.EndFrame();
         if (Game != null && map.TryGetValue(Game, out var g)) { Game = (Game)g; Game.runtime = this; }
         else if (Game != null && Game.GetType().Assembly == from) Game = null;
