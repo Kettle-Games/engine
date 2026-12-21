@@ -45,13 +45,14 @@ reloads live, code hot-reloads under the running game, and the shipped player is
     (was 4.8), Bards in 6–8 s (was 18).
   - New scripts, types and methods are added in place too: a new Bards script in 0.95 s (was 9 s), a method in
     0.34–0.44 s.
+  - A full reload keeps everything: every field (the game's own objects rebuilt, shared references kept), statics,
+    event handlers rebound, OnDisable/OnEnable in Unity's order, one line saying what was carried. Bards: 426 behaviours
+    swapped, 210,885 fields, 262 statics, 102 handlers carried, nothing dropped (`reload-state`).
 - **Gap:**
   - Bards opens in 6–8 s on a second open (the cache took off 12 s; the rest is its 21k-object scene, the renderer and
     the first draw); Bards' Play (1.1–1.4 s, about 1 s of it Bards' own OnEnable: hair cloth, voxel AO; Kettle's part 0.26 s).
-  - New or changed fields still take a full reload (3.8–9.4 s on Bards); the rule for what such a reload keeps (every
-    field and static carried, the game's own types rebuilt, Unity's OnDisable/OnEnable order) is agreed, not built.
+  - New or changed fields still take a full reload (3.8–9.4 s on Bards); running coroutines end on one.
   - Hot reload of a whole Bards-sized project: compile only the changed files' assembly, keep a warm compiler.
-  - State that survives a reload beyond fields (statics start fresh today).
   - The real numbers on the user's PC (the PC test).
 
 ## 2. Live collaboration with people and agents
