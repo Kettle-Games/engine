@@ -1,0 +1,68 @@
+using System.Numerics;
+using Kettle.Kernel;
+
+namespace Kettle.Checks;
+
+/// <summary>LiveBridge's reads by id (LiveRead.cs), what shells use in place of the runtime's objects: what runs, where it
+/// is, a component's values (cheaply when they're plain), its fields with the code's defaults, what moves it, and the
+/// cameras; the per-frame reads allocate nothing.</summary>
+static class LiveReadChecks
+{
+    [Check("live-read", Order = 21)]
+    static void LiveRead()
+    {
+        string dir = Paths.Scratch("live-read");
+        KernelChecks.CopyMeadow(dir);
+        using var k = Kernel.Kernel.Open(dir);
+        var r = new Runtime { Deterministic = true };
+        r.Types.Register(typeof(LiveChecks).Assembly);
+        var live = new LiveBridge(k, r);
+        live.Start();
+
+        var player = k.Scene.FindPath("Player")!;
+        var oak = k.Scene.FindPath("World/Oak")!;
+        var walker = player.GetComponent("Walker")!;
+        Expect.That(live.Exists(player.Id) && !live.Exists(ObjectId.New()), "what runs is there; an id that isn't, isn't");
+        Expect.That(!live.Spawned(player.Id) && live.Name(player.Id) == "Player", "the scene's own object, by its name");
+
+        // where it is: the game's place (the walker has walked), its parent's, its own rotation and scale
+        for (int i = 0; i < 30; i++) r.Tick(1 / 60f);
+        Expect.That(live.TryWorld(player.Id, out var world) && world.Translation.Z > 0.1f, $"the player walked forward: {world.Translation}");
+        Expect.That(live.TryParentWorld(oak.Id, out var parent) && live.TryWorld(k.Scene.FindPath("World")!.Id, out var worldOfWorld) && parent == worldOfWorld, "Oak's parent is World");
+        Expect.That(live.TryLocal(oak.Id, out var euler, out var scale) && euler == Vector3.Zero && scale == Vector3.One, "Oak's own rotation and scale");
+
+        // components: by the scene's component id; plain fields as raw floats, any field as a value
+        Expect.That(live.HasComponent(player.Id, walker.Id) && live.Has(player.Id, "Walker") && !live.Has(player.Id, "Light"), "the walker is there, no light");
+        Expect.That(live.TryRaw(player.Id, walker.Id, "speed", out var raw) && raw.X == 4, $"speed reads raw: {raw}");
+        Expect.That(!live.TryRaw(player.Id, walker.Id, "target", out _), "a reference doesn't read raw");
+        Expect.That(live.Read(player.Id, walker.Id, "target") is { IsRef: true } t && t.RefId == oak.Id, "a reference reads as a value");
+        var fields = new List<(string name, Value code)>();
+        Expect.That(live.StartFields(player.Id, walker.Id, fields), "the walker's fields");
+        Expect.That(fields.Any(f => f.name == "speed" && f.code is { Kind: ValueKind.Number, AsNumber: 1 }),
+            "speed with the code's default (1): " + string.Join(", ", fields.Select(f => $"{f.name}={f.code?.ToJson() ?? "null"}")));
+        Expect.That(live.DefaultOf("Walker", "speed") is { AsNumber: 1 }, "the code's default by type");
+        Expect.That(live.MovedBy(player.Id) == "Walker" && live.MovedBy(oak.Id) == null, $"the walker moves the player ({live.MovedBy(player.Id)}); nothing moves Oak");
+
+        // a change for this run only
+        Expect.That(!live.EditedForNow(player.Id, walker.Id, "speed"), "not changed for now yet");
+        Expect.That(k.Run("now Player.Walker.speed 6", Who.Check).Ok, "now Player.Walker.speed 6");
+        Expect.That(live.EditedForNow(player.Id, walker.Id, "speed") && live.TryRaw(player.Id, walker.Id, "speed", out raw) && raw.X == 6, "changed for now, and the game has 6");
+
+        // the cameras
+        var cams = new List<ObjectId>();
+        live.ObjectsWith("Camera", cams);
+        Expect.That(cams.Count == 1 && cams[0] == k.Scene.FindPath("Camera")!.Id, "one camera, the scene's");
+
+        // the per-frame reads allocate nothing
+        for (int i = 0; i < 50; i++) { live.TryWorld(player.Id, out _); live.TryRaw(player.Id, walker.Id, "speed", out _); live.HasComponent(player.Id, walker.Id); }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            live.TryWorld(player.Id, out _); live.TryParentWorld(oak.Id, out _); live.TryLocal(oak.Id, out _, out _);
+            live.TryRaw(player.Id, walker.Id, "speed", out _); live.HasComponent(player.Id, walker.Id); live.Exists(oak.Id);
+            live.EditedForNow(player.Id, walker.Id, "speed"); live.MovedBy(player.Id);
+        }
+        Expect.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "a thousand rounds of reads allocate nothing");
+        Note.Add($"walker fields: {string.Join(", ", fields.Select(f => f.name))}; player at {world.Translation}");
+    }
+}

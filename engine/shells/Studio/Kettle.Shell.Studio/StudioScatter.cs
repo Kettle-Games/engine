@@ -114,8 +114,7 @@ public sealed partial class StudioShell
         KindLook[] result = null;
         try
         {
-            if (LiveNow?.Find(obj)?.GetComponent(comp) is { } b
-                && Scatter is { } sc && b.GetType().GetField(sc.Kinds, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(b) is IList list)
+            if (Scatter is { } sc && k.Live?.FieldObject(obj, comp, sc.Kinds) is IList list)
             {
                 result = new KindLook[list.Count];
                 for (int i = 0; i < list.Count; i++)
@@ -133,7 +132,7 @@ public sealed partial class StudioShell
             }
         }
         catch (Exception e) when (e is TargetInvocationException or InvalidOperationException or NotSupportedException) { result = null; }
-        if (result != null || LiveNow == null) looks[comp] = result;   // not running yet: asked again later
+        if (result != null || k.Live?.Active == null) looks[comp] = result;   // not running yet: asked again later
         return result;
     }
 

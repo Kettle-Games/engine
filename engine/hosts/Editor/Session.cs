@@ -137,8 +137,33 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     {
         var scene = Live.Active ?? throw new Kettle.Kernel.CommandError("no scene is running");
         if (Renderer == null) throw new Kettle.Kernel.CommandError("no renderer (run without --no-render)");
+        if (InShellFrame)
+        {
+            // a shell's button sent it while the shell draws: its UI is half drawn, so it's taken once the frame is
+            heldShot = path;
+            return $"shot → {path} (after this frame)";
+        }
         GpuDevice.WritePng(path, Renderer.RenderAndRead(scene), Device.Width, Device.Height);
         return $"shot → {path} (frame {Runtime.Frame})";
+    }
+
+    /// <summary>True while a shell draws its frame (the shell host sets it).</summary>
+    public bool InShellFrame;
+    string heldShot;
+
+    /// <summary>The shot a shell asked for during its frame, taken now that the frame is drawn.</summary>
+    public void TakeHeldShot()
+    {
+        if (heldShot == null) return;
+        string path = heldShot;
+        heldShot = null;
+        if (Live.Active is not { } scene || Renderer == null) return;
+        try
+        {
+            GpuDevice.WritePng(path, Renderer.RenderAndRead(scene), Device.Width, Device.Height);
+            Log.Info($"shot → {path} (frame {Runtime.Frame})");
+        }
+        catch (IOException e) { Log.Warn($"shot not written: {e.Message}"); }
     }
 
     string Kettle.Kernel.IViews.StartCapture(string path)
