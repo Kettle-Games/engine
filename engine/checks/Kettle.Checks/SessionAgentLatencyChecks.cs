@@ -68,12 +68,17 @@ static class SessionAgentLatencyChecks
         var sentFrame = new long[Edits];
         long frame = 0;
         int sent = -1;
+        double frameGap = 0;   // the longest wait between two of the person's frames (a stall of that thread, not the transport)
         var frames = new Thread(() =>
         {
             var t = Stopwatch.StartNew();
             int seen = -1;
+            double last = 0;
             while (seen < Edits - 1 && t.Elapsed.TotalSeconds < 60)
             {
+                double began = t.Elapsed.TotalMilliseconds;
+                if (last > 0) frameGap = Math.Max(frameGap, began - last);
+                last = began;
                 long f = Interlocked.Increment(ref frame);
                 you.Pump();
                 // the Oak's x is the number of the last edit that reached this copy
@@ -172,8 +177,10 @@ static class SessionAgentLatencyChecks
         // loop, the copy's reader), twice a bare hop's two; beyond the 2 ms that takes on an idle machine
         double slackMs = Math.Max(0, 4 * wake95 - 2), slackMedianMs = Math.Max(0, 4 * wakeMedian - 2);
         long slack = (long)Math.Round(slackMs / FrameMs), slackMedian = (long)Math.Round(slackMedianMs / FrameMs);   // whole frames: a fraction of one is none
-        string byEdit = string.Join(" ", Enumerable.Range(0, Edits).Select(i => seenFrame[i] - sentFrame[i]));
-        string load = FormattableString.Invariant($"a bare TLS hop here takes {wakeMedian:0.00} ms (median), {wake95:0.00} ms at 95%: {slack} frame(s), {slackMs:0.0} ms of slack");
+        // by edit, frames late; a late one also says when the probe had it (the transport) in ms
+        string byEdit = string.Join(" ", Enumerable.Range(0, Edits).Select(i => seenFrame[i] - sentFrame[i] is var n && n > 3
+            ? FormattableString.Invariant($"{n}(probe {(arrivedAt[i] - sentAt[i]) * 1000.0 / Stopwatch.Frequency:0.0} ms)") : n.ToString(CultureInfo.InvariantCulture)));
+        string load = FormattableString.Invariant($"a bare TLS hop here takes {wakeMedian:0.00} ms (median), {wake95:0.00} ms at 95%: {slack} frame(s), {slackMs:0.0} ms of slack; the person's longest frame gap {frameGap:0.0} ms");
         Expect.That(median <= 1 + slackMedian, $"most of the tool's edits show on the person's next frame (median {median} frames; {load})");
         // the next frame, or the one after when it lands just after a pump; one stall of the whole process may hold one
         // edit longer, never past ten
