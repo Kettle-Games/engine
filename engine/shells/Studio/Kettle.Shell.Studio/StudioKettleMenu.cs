@@ -14,8 +14,11 @@ public sealed partial class StudioShell
 {
     /// <summary>The host's Quit (the menu's last row); null: not offered.</summary>
     public Action Quit;
-    /// <summary>The host keeps the theme chosen in the menu (a built-in name).</summary>
+    /// <summary>The host keeps the theme chosen in the menu (a built-in name, or a theme file's in the theme folders).</summary>
     public event Action<string> ThemeChosen;
+    /// <summary>The menu's New theme: the host writes a theme file from the one in use (a shell writes no files), uses
+    /// it and says where it is, to edit live.</summary>
+    public event Action NewThemeAsked;
     /// <summary>The host keeps the panels chosen in the menu: true for solid, false for glass.</summary>
     public event Action<bool> PanelsChosen;
     /// <summary>The host keeps the highlight chosen in the menu ("#2270E8").</summary>
@@ -49,7 +52,8 @@ public sealed partial class StudioShell
     };
     /// <summary>The kettle menu's Theme › submenu is open.</summary>
     bool themeMenuOpen;
-    static readonly (string name, string label)[] ThemeChoices = { ("frost", "Frost"), ("dark", "Solid dark") };
+    /// <summary>The themes to choose (built in, then the theme folders' files), listed each time the menu opens.</summary>
+    List<(string Name, string Label, string Source)> themeChoices;
 
     void OpenKettleMenu()
     {
@@ -67,6 +71,7 @@ public sealed partial class StudioShell
             }
         projectSize = $"Kettle project · {files.ToString("N0", CultureInfo.InvariantCulture)} assets";
         themeMenuOpen = false;
+        themeChoices = null;
     }
 
     static string Bytes(long n) => n switch
@@ -138,15 +143,16 @@ public sealed partial class StudioShell
         var c = ui.Canvas;
         const float w = 250, rowH = 32, pad = 6;
         bool glass = Theme.Current.Glass < 1 || Theme.SolidPanels;
-        float h = pad + ThemeChoices.Length * rowH + 9 + rowH + (glass ? rowH : 0) + pad;
+        themeChoices ??= ThemeData.Available();
+        float h = pad + (themeChoices.Count + 1) * rowH + 9 + rowH + (glass ? rowH : 0) + pad;
         var panel = new Rect(at.X, at.Y, w, h);
         ui.Panel(panel, 14);
         ui.Place("kettle theme panel", panel);
         float y = panel.Y + pad;
-        foreach (var (name, label) in ThemeChoices)
+        foreach (var (name, label, source) in themeChoices)
         {
             var row = new Rect(panel.X + pad, y, w - 2 * pad, rowH);
-            bool current = Theme.Current.Source == "builtin:" + name;
+            bool current = Theme.Current.Source == source;
             ui.Place("theme " + name, row);
             bool hover = row.Contains(ui.Input.Pointer);
             if (hover) { ui.Over(row); c.RoundFill(row, 8, FocusChrome.HoverFill); }
@@ -154,9 +160,24 @@ public sealed partial class StudioShell
             c.Text(row.X + 32, ui.TextY(row), label, Theme.Text);
             if (ui.Clicked(row) && !current)
             {
-                Theme.Use(ThemeData.Load(name));
-                ThemeChosen?.Invoke(name);
+                try
+                {
+                    Theme.Use(ThemeData.Load(source.StartsWith("builtin:", StringComparison.Ordinal) ? name : source));
+                    ThemeChosen?.Invoke(name);
+                }
+                catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or IOException or InvalidOperationException)
+                { Commands.LastRefusal($"{label} doesn't load: {e.Message}"); }
             }
+            y += rowH;
+        }
+        // New theme: a file of your own from this one, to edit while you look
+        {
+            var row = new Rect(panel.X + pad, y, w - 2 * pad, rowH);
+            ui.Place("theme new", row);
+            bool hover = row.Contains(ui.Input.Pointer);
+            if (hover) { ui.Over(row); c.RoundFill(row, 8, FocusChrome.HoverFill); }
+            c.Text(row.X + 32, ui.TextY(row), NewThemeAsked != null ? "New theme from this one" : "New theme (not here)", NewThemeAsked != null ? Theme.Text : Theme.Dim);
+            if (ui.Clicked(row) && NewThemeAsked != null) { NewThemeAsked(); themeChoices = null; }
             y += rowH;
         }
         Separator(panel, ref y);

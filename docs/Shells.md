@@ -81,6 +81,26 @@ Escape that lets go; the top-down switch; the selection's name; the last few cha
 
 ## Skins
 
-How a shell looks (colours, glass, fonts, spacing) is a theme, not code: `Theme` reads it, and the built-in ones are
-`.theme.json` files in `engine/shells/Common/Kettle.Shell/Themes/`. Use the theme's colours and sizes
-(`Theme.Panel`, `Theme.Text`, `Theme.Row` …), not your own, so every skin applies to a new shell too.
+How a shell looks (colours, glass, type, spacing, radii, motion) is a **skin**: a theme file, not code. Built in are
+Frost (the default) and Solid dark (`engine/shells/Common/Kettle.Shell/Themes/*.theme.json`). A theme names its base
+and changes only what differs, so a skin can be three lines:
+
+```json
+{ "kettle": "theme", "version": 1, "name": "Mine", "base": "frost", "colors": { "accent": "#C0392B" }, "radius": 4 }
+```
+
+- **Yours, by name.** Theme files in `themes/` beside `editor.json` (the user's Kettle folder) are themes by their file
+  name: Studio's Theme menu lists them under the built-in ones, `--theme Mine` and a script's `theme Mine` use them,
+  and the choice is remembered (one that no longer loads falls back to Frost with a warning).
+- **New theme from this one** (Theme menu) writes `My theme.theme.json` there from the look in use, with a note of
+  everything a theme can change, uses it, and offers to open the file.
+- **Live.** Save the file in use and the editor changes within half a second, in the window, a headless script and
+  `kettle mcp` alike, so an agent can edit a skin and look at it. An edit that doesn't load keeps the last good look
+  and says why in the log.
+- Every key: `colors` (`panel panelSolid panelEdge highlight shadow button buttonHover field tabStrip accent onAccent
+  selection text dim good warn error agent textShadow grid axisX axisZ marker hover`, as `#RRGGBB` or `#RRGGBBAA`),
+  `type` (`fonts`, `size`, `large`, `small`), and `row pad gap margin radius controlRadius shadowSize` (points),
+  `glass` (0 clear to 1 solid) and `motion` (seconds).
+
+A shell uses the theme's colours and sizes (`Theme.Panel`, `Theme.Text`, `Theme.Row` …), not its own, so every skin
+applies to a new shell too. `editor-skins` checks a theme by name, the menu, New theme, live edits and broken ones.

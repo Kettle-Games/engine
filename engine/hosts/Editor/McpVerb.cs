@@ -283,6 +283,7 @@ static class McpVerb
             Session.PumpSession();
             Session.FollowGame();
             Session.Runtime.Tick(0);
+            shells.WatchTheme();   // a theme file an agent edited shows in the next look (a file's time, not per real frame)
             shells.Frame(idle);
         }
 

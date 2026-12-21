@@ -524,7 +524,7 @@ static class Cli
         using var shells = new ShellHost(session, uiScale ?? session.Device?.DisplayScale ?? 1);
         session.Heard = m => (shells.Current as Kettle.Shells.Studio.StudioShell)?.Heard(m);
         // the theme: --theme, else the user's setting, else Frost
-        shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost");
+        shells.UseTheme(Arg(args, "--theme") ?? settings.Theme ?? "frost", orFrost: Arg(args, "--theme") == null);   // a remembered theme gone: Frost
         Kettle.Shells.Theme.SolidPanels = settings.SolidPanels ?? false;   // Kettle menu > Theme > Panels
         if (settings.Highlight != null)   // Kettle menu > Theme > Highlight
             try { Kettle.Shells.Theme.HighlightChosen = Kettle.Shells.ThemeData.ParseColor(settings.Highlight, "highlight"); }
@@ -541,7 +541,7 @@ static class Cli
 
         if (headless)
         {
-            int frames;
+            int frames, themeFrames = 0;
             while ((frames = runner.Advance()) > 0)
                 for (int i = 0; i < frames; i++)
                 {
@@ -550,6 +550,7 @@ static class Cli
                     session.Runtime.Tick(0);
                     shells.Frame(idle);
                     if (session.Capture != null) session.RenderFrame();
+                    if (++themeFrames % 30 == 0) shells.WatchTheme();   // a theme file edited live (a script's `write`, an agent)
                 }
         }
         else
