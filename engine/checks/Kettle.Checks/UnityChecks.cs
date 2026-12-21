@@ -943,7 +943,7 @@ static class UnityChecks
         // the scripts rewritten for Kettle (into the scratch folder, never into Bards), then compiled against Kettle
         var rewriter = new ScriptRewriter();
         var rsw = Stopwatch.StartNew();
-        var plan = PortPlan.Load(Paths.Of("games/Bards"));
+        var plan = PortPlan.Load(Paths.Of("ports/bards"));
         string rewriteReport = rewriter.RewriteProject(bards, outDir, out var left, out int scriptFiles, plan);
         Expect.That(plan.Dropped > 0, $"the port plan applies: {plan}");
         Expect.Equal(head, Git(bards, "status --porcelain"), "Bards' working tree unchanged after the rewrite");

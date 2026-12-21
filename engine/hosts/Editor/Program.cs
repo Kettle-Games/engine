@@ -107,7 +107,7 @@ static class Cli
                                                  convert-report.md and scripts-report.md (Unity APIs the scripts
                                                  use, and which Kettle has) beside it. The Unity project is only read.
                                                  --port <dir> applies the port plan in <dir>/port.json (scripts left
-                                                 out, hand-written replacements), e.g. games/Bards
+                                                 out, hand-written replacements), e.g. ports/bards
         kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);

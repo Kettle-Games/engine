@@ -6,14 +6,15 @@ using System.Reflection;
 namespace Kettle.Terrain;
 
 /// <summary>
-/// Scatter and erase strokes over a game's prop fields: any component with a list <c>instances</c> of
-/// (<c>kind</c>, <c>position</c>, <c>rotation</c>, <c>scale</c>), a list <c>kinds</c> of things with a <c>name</c>, and a
-/// <c>Rebuild()</c> (Bards' ScatterField). Scatter adds instances of a kind inside the brush; erase takes the ones under
-/// it out of the list (Bards draws a scale of 0 at 1, so hiding by scale wouldn't). Placement is a pure function of the
-/// dab and of each prop's position, so a saved stroke does the same again. The field's own list is the base: each time
-/// strokes change, it goes back to that and every visible stroke is replayed, then the field rebuilds. A stroke being
-/// drawn changes the props dab by dab. While running, a field that builds its colliders at Awake (a private
-/// <c>BuildColliders()</c> under a <c>colliderRoot</c>, as Bards' does) builds them again at the stroke's end.
+/// Scatter and erase strokes over a game's prop fields: the component the project names as its prop field
+/// (<see cref="ScatterSetting"/>, <c>"scatter"</c> in kettle.project.json), with a list of instances (a kind, a
+/// position, a rotation, a scale), a list of kinds with a name, and a method that rebuilds it. Scatter adds instances
+/// of a kind inside the brush; erase takes the ones under it out of the list (a field may draw a scale of 0 at 1, so
+/// hiding by scale wouldn't). Placement is a pure function of the dab and of each prop's position, so a saved stroke
+/// does the same again. The field's own list is the base: each time strokes change, it goes back to that and every
+/// visible stroke is replayed, then the field rebuilds. A stroke being drawn changes the props dab by dab. While
+/// running, a field that builds its colliders at Awake (the setting's <c>buildColliders</c>, under its
+/// <c>colliders</c> entity) builds them again at the stroke's end.
 /// </summary>
 public sealed partial class TerrainSystem
 {
@@ -34,6 +35,9 @@ public sealed partial class TerrainSystem
     }
 
     readonly List<PropField> fields = new();
+
+    /// <summary>The project's prop-field component (from its kettle.project.json); null: scatter strokes place nothing.</summary>
+    public ScatterSetting PropFieldType { get; set; }
 
     void SceneLoadedHere(LiveScene s)
     {
@@ -59,24 +63,27 @@ public sealed partial class TerrainSystem
     {
         foreach (var c in e.components)
         {
-            if (c is not Behaviour b || b.isDestroyed || Known(b)) continue;
+            var set = PropFieldType;
+            if (set == null || c is not Behaviour b || b.isDestroyed || Known(b)) continue;
             var t = b.GetType();
-            if (t.GetField("instances")?.GetValue(b) is not IList list || t.GetField("kinds")?.GetValue(b) is not IList kinds) continue;
+            if (t.Name != set.Type && t.FullName != set.Type) continue;
+            const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+            if (t.GetField(set.Instances, Any)?.GetValue(b) is not IList list || t.GetField(set.Kinds, Any)?.GetValue(b) is not IList kinds) continue;
             var lt = list.GetType();
             var it = lt.IsGenericType ? lt.GetGenericArguments()[0] : lt.GetElementType();
-            var rebuild = t.GetMethod("Rebuild", Type.EmptyTypes);
+            var rebuild = t.GetMethod(set.Rebuild, Any, Type.EmptyTypes);
             if (it == null || rebuild == null || list.IsFixedSize) continue;
             var f = new PropField
             {
                 Scene = s, Behaviour = b, List = list, Rebuild = rebuild,
-                Kind = it.GetField("kind"), Position = it.GetField("position"), Rotation = it.GetField("rotation"), Scale = it.GetField("scale"),
-                ColliderRoot = t.GetField("colliderRoot", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public),
-                BuildColliders = t.GetMethod("BuildColliders", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, Type.EmptyTypes),
+                Kind = it.GetField(set.Kind, Any), Position = it.GetField(set.Position, Any), Rotation = it.GetField(set.Rotation, Any), Scale = it.GetField(set.Scale, Any),
+                ColliderRoot = set.Colliders == null ? null : t.GetField(set.Colliders, Any),
+                BuildColliders = set.BuildColliders == null ? null : t.GetMethod(set.BuildColliders, Any, Type.EmptyTypes),
             };
             if (f.ColliderRoot == null || f.BuildColliders == null || !typeof(Entity).IsAssignableFrom(f.ColliderRoot.FieldType)) { f.ColliderRoot = null; f.BuildColliders = null; }
             if (f.Kind?.FieldType != typeof(int) || f.Position?.FieldType != typeof(Vector3) || f.Rotation?.FieldType != typeof(Quaternion) || f.Scale?.FieldType != typeof(float)) continue;
 #pragma warning disable IL2075
-            foreach (var k in kinds) f.Kinds.Add(k?.GetType().GetField("name")?.GetValue(k) as string ?? "");
+            foreach (var k in kinds) f.Kinds.Add(k?.GetType().GetField(set.KindName, Any)?.GetValue(k) as string ?? "");
 #pragma warning restore IL2075
             f.Base = new object[list.Count];
             var sum = new float[f.Kinds.Count]; var count = new int[f.Kinds.Count];

@@ -40,6 +40,13 @@ public sealed class Project
     /// the game's Steamworks SDK; Kettle doesn't carry it.</summary>
     public IReadOnlyDictionary<string, string> SteamLibraries { get; private set; } = new Dictionary<string, string>();
 
+    /// <summary>The project's prop-field component, if it has one (<c>"scatter"</c>): the terrain's scatter and erase
+    /// brushes fill its list of instances. Null: the brushes have nothing to place props into.</summary>
+    public ScatterSetting Scatter { get; private set; }
+    /// <summary>Icons for component types in the editor's hierarchy (<c>"icons": {"ScatterField": "tree"}</c>), by
+    /// type name.</summary>
+    public IReadOnlyDictionary<string, string> Icons { get; private set; } = new Dictionary<string, string>();
+
     public string PathOf(string relative) => Path.GetFullPath(Path.Combine(Root, relative));
 
     /// <summary>The plugin libraries (<c>*.dll</c> in <see cref="Plugins"/>), full paths, sorted; empty without any.</summary>
@@ -79,6 +86,18 @@ public sealed class Project
         p.Prefabs = Str(r, "prefabs");
         p.Plugins = Str(r, "plugins");
         p.NetPlayer = Str(r, "netPlayer");
+        if (r.TryGetProperty("scatter", out var sc) && sc.ValueKind == JsonValueKind.Object)
+            p.Scatter = Str(sc, "type") is { } scatterType ? new ScatterSetting(scatterType)
+            {
+                Instances = Str(sc, "instances") ?? "instances", Kinds = Str(sc, "kinds") ?? "kinds", KindName = Str(sc, "kindName") ?? "name",
+                Kind = Str(sc, "kind") ?? "kind", Position = Str(sc, "position") ?? "position", Rotation = Str(sc, "rotation") ?? "rotation",
+                Scale = Str(sc, "scale") ?? "scale", Rebuild = Str(sc, "rebuild") ?? "Rebuild",
+                Colliders = Str(sc, "colliders"), BuildColliders = Str(sc, "buildColliders"),
+            } : throw new FormatException($"{file}: \"scatter\" needs a \"type\" (the prop-field component's type name)");
+        var icons = new Dictionary<string, string>();
+        if (r.TryGetProperty("icons", out var ic) && ic.ValueKind == JsonValueKind.Object)
+            foreach (var x in ic.EnumerateObject()) if (x.Value.ValueKind == JsonValueKind.String) icons[x.Name] = x.Value.GetString();
+        p.Icons = icons;
         var targets = new Dictionary<string, IReadOnlyDictionary<string, string>>();
         if (r.TryGetProperty("targets", out var t) && t.ValueKind == JsonValueKind.Object)
             foreach (var target in t.EnumerateObject())
@@ -117,4 +136,25 @@ public sealed class Project
             foreach (var x in v.EnumerateArray()) l.Add(x.GetString());
         return l;
     }
+}
+
+/// <summary>A game's prop-field component, named in the project (<c>"scatter"</c>), as the terrain's scatter brushes
+/// see it: a list of instances (each a kind index, a position, a rotation and a scale), a list of kinds (each with a
+/// name), and a method that rebuilds what it draws. Optionally an Entity field it keeps its colliders under and a method
+/// that builds them, called again after a stroke while running. Every name but the type has a default:
+/// <code>"scatter": {"type": "PropField", "instances": "instances", "kinds": "kinds", "kindName": "name", "kind": "kind",
+/// "position": "position", "rotation": "rotation", "scale": "scale", "rebuild": "Rebuild",
+/// "colliders": "colliderRoot", "buildColliders": "BuildColliders"}</code></summary>
+public sealed record ScatterSetting(string Type)
+{
+    public string Instances { get; init; } = "instances";
+    public string Kinds { get; init; } = "kinds";
+    public string KindName { get; init; } = "name";
+    public string Kind { get; init; } = "kind";
+    public string Position { get; init; } = "position";
+    public string Rotation { get; init; } = "rotation";
+    public string Scale { get; init; } = "scale";
+    public string Rebuild { get; init; } = "Rebuild";
+    public string Colliders { get; init; }
+    public string BuildColliders { get; init; }
 }
