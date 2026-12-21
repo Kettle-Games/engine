@@ -243,9 +243,10 @@ How: the systems that are clunky in other engines are rebuilt as data and comman
   stroke's end rebuilds only the chunks it moved (62 ms, was 327) (`terrain-scale`, `bards-terrain-scale`).
   Strokes live in layers you can add, hide, re-weight, reorder, rename and delete, and each stroke can be changed or
   deleted later, all undoable commands (`terrain-layers`). The first generator lays a road along points: a smooth
-  curve, graded level across with banks, painted, in its own layer, one undo (`terrain-road`, `bards-terrain-road`).
-- **Terrain gap:** more generators a game teaches its own vocabulary (rivers, woods); roads with the game's own road
-  material rather than one paint colour.
+  curve, graded level across with banks, painted, in its own layer, one undo (`terrain-road`, `bards-terrain-road`); it can draw into the game's own road
+  mask, so Bards' roads come out with their ruts and pebbles, and it mows the grass. A river generator cuts a bed
+  and banks and lays water (`terrain-river`).
+- **Terrain gap:** rivers drawn smoothly in the game's own water look; woods and other generators a game teaches.
 - **UI have:** flexbox layout, styles as data, SDF shapes, glass with a real blurred backdrop, gamepad focus, world
   and VR panels; the editor itself is built with it.
 - **UI gap:** one UI system for the editor and games (today two modules: the editor's `UI` and the games' `GameUI`),
