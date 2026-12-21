@@ -535,6 +535,34 @@ iOS (device and simulator, linked statically) and the web, which JoltPhysics.Nat
   (amerkoleci/joltc at 61c9435; EvergineTeam/JoltPhysicsC, pinned by a submodule that can't be read from here).
 - **Not yet tried**: the iOS simulator and the APK (CI only); the web.
 
+### De-Bards audit: everything but Render (21 Dec, read-only)
+
+Kettle is a general engine; Bards is its first game. Searched runtime/, kernel/, platform/ (not Gpu), modules/ (not
+Render), hosts/ and pipeline/ for Bards' names and for behaviour only Bards needs. About 60 mentions are doc comments
+that cite Bards as the example that found a case ("17k scatter instances in Bards' Overworld"); they stay, reworded
+to neutral wording as files are touched. What is real code:
+
+| Where | What | Kind | Plan |
+|---|---|---|---|
+| modules/Terrain Terrain.cs:74,141 | the material template named `Bards/Flat Terrain` draws the terrain with its first layer's picture | general, Bards name | match render's neutral `Kettle/Flat Terrain`; Bards' name reaches it through the shader map |
+| modules/Unity UnityConverter.cs:317,333 | `Bards/Water`, `Bards/Flat Lit`, `Bards/Foliage` keep their material's colours (not the model's baked ones) | general, Bards names | the converter resolves shader names through the port's shader map first, then tests the neutral `Kettle/…` names |
+| modules/Unity UnityMaterial.cs:86-93 | `_BodyColor` as a main colour; `_Leaves`/`_LeafColor0-3` averaged | general (a foliage material's leaf colours), Bards property names | property aliases in the shader map (`_BodyColor` → `_BaseColor`, leaf names → Kettle/Foliage's) |
+| modules/Terrain TerrainScatter.cs:64-74 | scatter brushes find a component by its shape: fields `instances`, `kinds`, `colliderRoot`, methods `Rebuild`, `BuildColliders` (Bards' ScatterField) | game-specific shape | a project setting `"scatter": {"type", "instances", "kinds", "rebuild", "colliders"}` in kettle.project.json (Project + kernel), set by the port's manifest; the same manifest can carry per-type hierarchy icons; editor switches the Studio over after |
+| hosts/Editor TryBards.cs, Program.cs `kettle bards` | finds a Bards clone (KETTLE_BARDS, C:\Projects\bards, ../bards), converts with games/Bards, builds, plays or opens Studio | game-specific | a general `kettle port <unity folder> --port <port folder> [--play/--studio/--build-only]`; the clone's usual places go in the port's port.json (`"source": [...]`); try-bards.sh/.ps1 move into the port |
+| games/Bards/ (port.json, replacements/) | the port: folders to drop, hand-written replacements | game-specific | moves to ports/bards/ with render's shader-map.json; the converter copies shader-map.json to the converted project's root; the player and the Bards check loaders call `ShaderMap.Load(root)` before scripts and scenes load (editor's Session too) |
+
+Not Bards-only, so staying as they are: RoomCode (6-character codes for LAN addresses on the default port 7777, the
+Unity Netcode default), NetworkManager's offline play, the player's `--player <Type>`, `.mid` as audio in the file
+index, the Steam Deck pad, Kettle.Sorting (the converter sends allocation-free sorts there), Liberation Sans as the
+system fallback font.
+
+The converter is game-agnostic apart from the two shader-name rows above: it converts any Unity project; the port
+folder is optional (`--port`), its rewrite rules are Unity API rules, and nothing names Bards' paths.
+
+Folder: the plan names repo-root `ports/bards/`. This lane's standing rule from the user is to edit nothing outside
+engine/, so until that's cleared the safer choice is `engine/ports/bards/` (outside every engine module, beside
+games/); moving it to the root later is one `git mv`.
+
 ## Questions
 
 - The map's light rim (above): GameUI could take a circle clip from a Graphic's material through a hook that the
