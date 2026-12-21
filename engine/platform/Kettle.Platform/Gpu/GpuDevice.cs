@@ -1,17 +1,18 @@
-using System.Runtime.InteropServices;
 using SDL;
 using static SDL.SDL3;
 
 namespace Kettle.Platform;
 
 /// <summary>
-/// The GPU device (SDL3 GPU: Vulkan on Linux and Steam Deck, Direct3D 12 on Windows, Metal on Apple), the window, or
-/// none when headless (Linux without a display uses SDL's offscreen video driver, which still offers Vulkan: lavapipe
-/// renders on a CPU-only machine). Driver choice and the headless path follow main's Vulkan work.
+/// The GPU device, the window, or none when headless. The drawing goes through a back end (<see cref="GpuBackEnd"/>):
+/// SDL3 GPU by default (Vulkan on Linux and Steam Deck, Direct3D 12 on Windows, Metal on Apple; headless Linux without
+/// a display uses SDL's offscreen video driver, which still offers Vulkan: lavapipe renders on a CPU-only machine).
 /// </summary>
 public sealed unsafe partial class GpuDevice : IDisposable
 {
-    internal SDL_GPUDevice* Handle;
+    internal readonly GpuBackEnd Back;
+    /// <summary>SDL's device (OpenXR's swapchains are SDL's); null under another back end.</summary>
+    internal SDL_GPUDevice* Handle => Back is SdlGpu s ? s.Device : null;
     internal SDL_Window* Window;
     public readonly bool Headless;
     public int Width { get; private set; }
@@ -44,23 +45,13 @@ public sealed unsafe partial class GpuDevice : IDisposable
         Headless = headless;
         Width = width; Height = height;
         string driver = ChooseDriver();
-        Bytecode = driver switch { "direct3d12" => ShaderBytecode.Dxil, "metal" => ShaderBytecode.Msl, _ => ShaderBytecode.Spirv };
         if (headless && OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))
             SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO | SDL_InitFlags.SDL_INIT_EVENTS)) throw new InvalidOperationException("SDL_Init: " + SDL_GetError());
         if (!headless) Gamepad.Start();
-        bool debug = Environment.GetEnvironmentVariable("KETTLE_GPU_DEBUG") == "1";
-        var format = Bytecode switch
-        {
-            ShaderBytecode.Dxil => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL,
-            ShaderBytecode.Msl => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL,
-            _ => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV,
-        };
-        Handle = xr == null ? SDL_CreateGPUDevice(format, debug, driver) : CreateForXr(format, debug, driver, xr);
-        if (Handle == null) throw new InvalidOperationException($"no GPU device ({driver}): {SDL_GetError()}");
-        Driver = SDL_GetGPUDeviceDriver(Handle);
-        Adapter = DescribeAdapter();
+        Back = new SdlGpu(driver, xr);
+        Driver = Back.Driver; Adapter = Back.Adapter; Bytecode = Back.Bytecode;
         if (!headless)
         {
             // fullscreen is borderless at the display's own size (SDL3's default), as a Steam Deck or a TV wants
@@ -68,41 +59,13 @@ public sealed unsafe partial class GpuDevice : IDisposable
             if (fullscreen) flags |= SDL_WindowFlags.SDL_WINDOW_FULLSCREEN;
             Window = SDL_CreateWindow(title, width, height, flags);
             if (Window == null) throw new InvalidOperationException("SDL_CreateWindow: " + SDL_GetError());
-            if (!SDL_ClaimWindowForGPUDevice(Handle, Window)) throw new InvalidOperationException("SDL_ClaimWindowForGPUDevice: " + SDL_GetError());
-            SDL_SetGPUSwapchainParameters(Handle, Window, SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC);
+            Back.Claim(Window);
             int w, h;
             SDL_GetWindowSizeInPixels(Window, &w, &h);
             Width = w; Height = h;
             ReadScale();
         }
-        frame = new GpuFrame(this);
-    }
-
-    static SDL_GPUDevice* CreateForXr(SDL_GPUShaderFormat format, bool debug, string driver, Xr.XrDeviceRequest xr)
-    {
-        var props = SDL_CreateProperties();
-        var outs = (ulong*)NativeMemory.AllocZeroed(2 * sizeof(ulong));
-        try
-        {
-            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug);
-            SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
-            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV);
-            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL);
-            SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL);
-            Xr.XrSession.SetDeviceProperties(props, outs, xr);
-            var device = SDL_CreateGPUDeviceWithProperties(props);
-            xr.Instance = outs[0]; xr.SystemId = outs[1];
-            return device;
-        }
-        finally { NativeMemory.Free(outs); SDL_DestroyProperties(props); }
-    }
-
-    string DescribeAdapter()
-    {
-        var props = SDL_GetGPUDeviceProperties(Handle);
-        string name = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, null);
-        string version = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, null);
-        return name == null ? "unknown adapter" : version == null ? name : $"{name}, driver {version}";
+        frame = new GpuFrame(Back);
     }
 
     // ---- resources (made at load time) ----
@@ -134,8 +97,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     {
         int i = (int)format;
         if (formatSupport[i] == 0)
-            formatSupport[i] = (sbyte)(Handle != null && SDL_GPUTextureSupportsFormat(Handle, Native(format), SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D,
-                SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER) ? 1 : -1);
+            formatSupport[i] = (sbyte)(Back.SupportsFormat(format) ? 1 : -1);
         return formatSupport[i] > 0;
     }
     readonly sbyte[] formatSupport = new sbyte[16];
@@ -163,15 +125,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// <summary>How the swapchain is set up now (SDR unless <see cref="SetOutput"/> changed it).</summary>
     public DisplayOutput Output { get; private set; } = DisplayOutput.Sdr;
 
-    static SDL_GPUSwapchainComposition Composition(DisplayOutput o) => o switch
-    {
-        DisplayOutput.Hdr10 => SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084,
-        DisplayOutput.ScRgb => SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_HDR_EXTENDED_LINEAR,
-        _ => SDL_GPUSwapchainComposition.SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
-    };
-
     /// <summary>Whether the window's swapchain can take this colour space (only SDR without a window).</summary>
-    public bool SupportsOutput(DisplayOutput o) => o == DisplayOutput.Sdr || Window != null && SDL_WindowSupportsGPUSwapchainComposition(Handle, Window, Composition(o));
+    public bool SupportsOutput(DisplayOutput o) => o == DisplayOutput.Sdr || Window != null && Back.SupportsOutput(Window, o);
 
     /// <summary>Whether the window is on a screen the system has switched to HDR (false without a window).</summary>
     public bool DisplayHdrEnabled => Window != null && SDL_GetBooleanProperty(SDL_GetWindowProperties(Window), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
@@ -189,11 +144,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     {
         if (o == Output) return true;
         if (!SupportsOutput(o)) return false;
-        if (Window != null)
-        {
-            SDL_WaitForGPUIdle(Handle);
-            if (!SDL_SetGPUSwapchainParameters(Handle, Window, Composition(o), SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC)) return false;
-        }
+        if (Window != null && !Back.SetOutput(Window, o)) return false;
         Output = o;
         return true;
     }
@@ -218,27 +169,12 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// <paramref name="readback"/>, the picture is also copied for reading later (live capture).</summary>
     public void EndFrame(GpuTexture present, GpuReadback readback = null)
     {
-        var cmd = frame.Cmd;
-        bool reading = readback != null && present != null && readback.Enqueue(cmd, present, FrameIndex);
-        if (Window != null && present != null)
-        {
-            SDL_GPUTexture* swap;
-            uint sw, sh;
-            if (SDL_WaitAndAcquireGPUSwapchainTexture(cmd, Window, &swap, &sw, &sh) && swap != null)
-            {
-                var blit = new SDL_GPUBlitInfo();
-                blit.source.texture = present.Handle; blit.source.w = (uint)present.Width; blit.source.h = (uint)present.Height;
-                blit.destination.texture = swap; blit.destination.w = sw; blit.destination.h = sh;
-                blit.load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_DONT_CARE;
-                blit.filter = SDL_GPUFilter.SDL_GPU_FILTER_LINEAR;
-                SDL_BlitGPUTexture(cmd, &blit);
-            }
-        }
-        if (reading) readback.Submitted(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd));
-        else SDL_SubmitGPUCommandBuffer(cmd);
+        bool reading = readback != null && present != null && readback.Enqueue(present, FrameIndex);
+        nint fence = Back.EndFrame(Window, present, reading);
+        if (reading) readback.Submitted(fence);
         frame.End();
         FrameIndex++;
-        if (Headless && FrameIndex % 3 == 0) SDL_WaitForGPUIdle(Handle);   // a software GPU queues without limit
+        if (Headless && FrameIndex % 3 == 0) Back.WaitIdle();   // a software GPU queues without limit
     }
 
     /// <summary>Ends the frame and reads <paramref name="target"/> back (RGBA8; 8 bytes a pixel for Rgba16F):
@@ -250,51 +186,16 @@ public sealed unsafe partial class GpuDevice : IDisposable
         return pixels;
     }
 
-    SDL_GPUTransferBuffer* readBuffer;
-    uint readSize;
-
     /// <summary>Ends the frame and reads <paramref name="target"/> into <paramref name="into"/> (RGBA8, rows top to
     /// bottom), waiting for it. Keeps one download buffer between calls: offline rendering allocates nothing a frame.</summary>
     public void EndFrameAndRead(GpuTexture target, Span<byte> into)
     {
-        var cmd = frame.Cmd;
-        uint size = (uint)(target.Width * target.Height * GpuTexture.BytesPerPixel(target.Format));
+        int size = target.Width * target.Height * GpuTexture.BytesPerPixel(target.Format);
         if (into.Length < size) throw new ArgumentException($"{into.Length} bytes can't hold a {target.Width}x{target.Height} picture");
-        if (readSize != size)
-        {
-            if (readBuffer != null) SDL_ReleaseGPUTransferBuffer(Handle, readBuffer);
-            var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, size = size };
-            readBuffer = SDL_CreateGPUTransferBuffer(Handle, &tci);
-            readSize = readBuffer == null ? 0 : size;
-            if (readBuffer == null) throw Removed("no read-back buffer");
-        }
-        var tb = readBuffer;
-        var copy = SDL_BeginGPUCopyPass(cmd);
-        var src = new SDL_GPUTextureRegion { texture = target.Handle, w = (uint)target.Width, h = (uint)target.Height, d = 1 };
-        var dst = new SDL_GPUTextureTransferInfo { transfer_buffer = tb };
-        SDL_DownloadFromGPUTexture(copy, &src, &dst);
-        SDL_EndGPUCopyPass(copy);
-        var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-        SDL_WaitForGPUFences(Handle, true, &fence, 1);
-        SDL_ReleaseGPUFence(Handle, fence);
-        byte* p = (byte*)Map(Handle, tb, false);
-        new ReadOnlySpan<byte>(p, (int)size).CopyTo(into);
-        SDL_UnmapGPUTransferBuffer(Handle, tb);
+        Back.EndFrameAndRead(target, into);
         frame.End();
         FrameIndex++;
     }
-
-    /// <summary>Maps a transfer buffer. A lost device (D3D12's "device removed", a GPU reset) maps nothing: that
-    /// throws, naming it, instead of an access violation in the copy that follows.</summary>
-    internal static void* Map(SDL_GPUDevice* device, SDL_GPUTransferBuffer* buffer, bool cycle)
-    {
-        void* p = (void*)SDL_MapGPUTransferBuffer(device, buffer, cycle);
-        if (p == null) throw Removed("a transfer buffer couldn't be mapped");
-        return p;
-    }
-
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    internal static InvalidOperationException Removed(string what) => new($"GPU device removed: {what} ({SDL_GetError()})");
 
     /// <summary>Writes RGBA8 pixels as a PNG.</summary>
     public static void WritePng(string path, byte[] rgba, int width, int height)
@@ -340,7 +241,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         ScaleChanges++;
     }
 
-    public void WaitIdle() => SDL_WaitForGPUIdle(Handle);
+    public void WaitIdle() => Back.WaitIdle();
 
     /// <summary>Turns typing on for the window (the editor's text fields; see <see cref="TextInput"/>).</summary>
     public void StartTextInput() { if (Window != null) SDL_StartTextInput(Window); textAlways = textOn = true; }
@@ -348,28 +249,10 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     public void Dispose()
     {
-        if (Handle == null) return;
-        SDL_WaitForGPUIdle(Handle);
-        if (readBuffer != null) { SDL_ReleaseGPUTransferBuffer(Handle, readBuffer); readBuffer = null; readSize = 0; }
-        frame.Dispose();
-        if (Window != null) { SDL_ReleaseWindowFromGPUDevice(Handle, Window); SDL_DestroyWindow(Window); Window = null; }
-        SDL_DestroyGPUDevice(Handle);
-        Handle = null;
+        if (!Back.Alive) return;
+        Back.Release(Window);
+        if (Window != null) { SDL_DestroyWindow(Window); Window = null; }
+        Back.Dispose();
         SDL_Quit();
     }
-
-    internal static SDL_GPUTextureFormat Native(GpuFormat f) => f switch
-    {
-        GpuFormat.Rgba8Srgb => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB,
-        GpuFormat.Rgba8 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        GpuFormat.Rgba16F => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,
-        GpuFormat.Depth32F => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT,
-        GpuFormat.R8 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8_UNORM,
-        GpuFormat.Bc7Srgb => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB,
-        GpuFormat.Bc7 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM,
-        GpuFormat.Bc5 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM,
-        GpuFormat.Astc4x4Srgb => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM_SRGB,
-        GpuFormat.Astc4x4 => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_ASTC_4x4_UNORM,
-        _ => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID,
-    };
 }

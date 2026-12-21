@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Milestone 15: the direct Vulkan back end (ultra tier). For now, only the capability probe the ultra tier
+       asks once. Kept out of Kettle.Platform so the default player's platform layer doesn't grow. -->
+  <PropertyGroup>
+    <KettleLayer>module</KettleLayer>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../platform/Kettle.Platform/Kettle.Platform.csproj" />
+  </ItemGroup>
+</Project>

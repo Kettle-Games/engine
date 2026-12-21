@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
+    <ProjectReference Include="../Kettle.Gpu.Vulkan/Kettle.Gpu.Vulkan.csproj" />
   </ItemGroup>
 </Project>

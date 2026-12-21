@@ -30,6 +30,44 @@ sealed class Session : IDisposable
         if (Client.Ended != null) throw new InvalidOperationException($"{address}: {Client.Ended}");
         if (Client.Project != null && Project.Name != Client.Project) Log.Warn($"this copy is {Project.Name}, the session holds {Client.Project}");
         Log.Info($"joined {address} as {Client.Name} ({Client.Role.ToString().ToLowerInvariant()}) at edit {Client.Seq}");
+        GoToSessionScene();
+    }
+
+    /// <summary>A joiner ends with just the scene the game is in for the others: the welcome opens every scene the
+    /// session holds (Bards: the Menu beside the Overworld), so once someone already there says where they are (the
+    /// one playing first), their scene opens alone, as picking a scene does. Nobody there yet: as it was.</summary>
+    void GoToSessionScene(double seconds = 1.5)
+    {
+        string scene = null;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.Elapsed.TotalSeconds < seconds)
+        {
+            PumpSession();
+            scene = SessionScene();
+            if (scene != null) break;
+            Thread.Sleep(5);
+        }
+        if (scene == null) return;
+        if (scene != Kernel.ActiveScene && !Run("open " + Kettle.Shells.Lines.Quote(scene), Who.Shell).Ok) return;
+        foreach (var other in Kernel.Workspace.OpenScenes.ToArray())
+            if (other != scene) Run("close " + Kettle.Shells.Lines.Quote(other), Who.Shell);
+        Log.Info($"joined where the others are: {scene}");
+    }
+
+    /// <summary>The scene of someone already in the session (whoever is playing first), if it's one of the project's.</summary>
+    string SessionScene()
+    {
+        string any = null;
+        foreach (var (name, p) in Client.Presence)
+        {
+            if (name == Client.Name || p.Get("scene") is not { Kind: ValueKind.String } sv) continue;
+            string scene = sv.AsString;
+            if (Kernel.Workspace.Files.Get(scene) == null && !Kernel.Workspace.Scenes.ContainsKey(scene)) continue;
+            bool playing = p.Get("mode") is { Kind: ValueKind.String } mode ? mode.AsString == "play" : p.Get("playing") is { Kind: ValueKind.Bool } pl && pl.AsBool;
+            if (playing) return scene;
+            any ??= scene;
+        }
+        return any;
     }
 
     /// <summary>A command line: through the shared session when joined, else straight to the kernel.</summary>

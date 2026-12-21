@@ -1090,12 +1090,38 @@ public sealed partial class StudioShell : IShell
     Rect? ScreenBox(ObjectId id)
     {
         var o = k.Scene.Get(id);
-        if (o == null || o.Children.Count == 0) return ScreenBoxOf(OwnBox(id));
         Rect box = default; bool any = false;
-        if (o.Components.Count > 1) { if (ScreenBoxOf(OwnBox(id)) is not { } own) return null; box = own; any = true; }
-        foreach (var child in o.Children)
-            if (ScreenBox(child) is { } part) { box = any ? Union(box, part) : part; any = true; }
+        // while running, what the game built under it (a horse's rig, made at Start) counts as part of it
+        bool built = Running && LiveNow?.Find(id) is { } e && SpawnedUnder(e, ref box, ref any);
+        if (built)
+        {
+            // its own renderer if it has one (not the unit cube standing in for nothing drawn)
+            if (RendererBox(id) is { } rb && ScreenBoxOf(rb) is { } own) Add(ref box, ref any, own);
+        }
+        else if (o == null || o.Children.Count == 0) return ScreenBoxOf(OwnBox(id));
+        else if (o.Components.Count > 1) { if (ScreenBoxOf(OwnBox(id)) is not { } own) return null; Add(ref box, ref any, own); }
+        if (o != null)
+            foreach (var child in o.Children)
+                if (ScreenBox(child) is { } part) Add(ref box, ref any, part);
         return any ? box : ScreenBoxOf(OwnBox(id));
+    }
+
+    static void Add(ref Rect box, ref bool any, Rect part) { box = any ? Union(box, part) : part; any = true; }
+
+    /// <summary>Adds the screen boxes of what the game spawned under a running object (and under those, all the way
+    /// down) that draws something; whether any did.</summary>
+    bool SpawnedUnder(Entity e, ref Rect box, ref bool any)
+    {
+        bool found = false;
+        foreach (var child in e.children)
+        {
+            if (!child.spawned || child.destroyed || !child.activeSelf || k.Scene.Contains(child.id)) continue;
+            // a part drawn so small it is nothing (a line not drawn yet, its points all at one place) doesn't count
+            if (child.GetComponent<Renderer>() is { enabled: true } && RendererBox(child.id) is { } rb && Vector3.Transform(Vector3.One, rb) - Vector3.Transform(Vector3.Zero, rb) is var d && d.Length() > 0.05f
+                && ScreenBoxOf(rb) is { } part) { Add(ref box, ref any, part); found = true; }
+            if (SpawnedUnder(child, ref box, ref any)) found = true;
+        }
+        return found;
     }
 
     /// <summary>The selected spawned object's dashed box and tag as last drawn in the view (null: none drawn).</summary>
@@ -1683,6 +1709,8 @@ public sealed partial class StudioShell : IShell
         public ObjectId Id;
         public int Depth;
         public bool HasChildren;
+        /// <summary>A spawned object's row: its index in <see cref="RuntimeObjects"/>; -1 for the scene's own.</summary>
+        public int Spawn = -1;
         public string Name, Path, Label, WidgetId;
         public Icon Icon;
     }
@@ -1715,7 +1743,8 @@ public sealed partial class StudioShell : IShell
 
     readonly List<TreeRow> treeRows = new();
     readonly HashSet<ObjectId> expanded = new();
-    int treeSeen = -1, openVersion, treeOpenSeen = -1;
+    int treeSeen = -1, openVersion, treeOpenSeen = -1, treeRuntimeSeen = -1;
+    readonly Dictionary<ObjectId, List<int>> spawnedUnder = new();
     object treeScene;
     string treeSearch, search = "";
     ObjectId revealed;
@@ -1739,26 +1768,43 @@ public sealed partial class StudioShell : IShell
     {
         var scene = k.Scene;
         bool edited = Lines.Edited(k, ref treeSeen);
-        if (ReferenceEquals(scene, treeScene) && !edited && openVersion == treeOpenSeen && search == treeSearch) return;
-        treeScene = scene; treeOpenSeen = openVersion; treeSearch = search;
+        var spawned = RuntimeObjects();
+        if (ReferenceEquals(scene, treeScene) && !edited && openVersion == treeOpenSeen && search == treeSearch && runtimeVersion == treeRuntimeSeen) return;
+        treeScene = scene; treeOpenSeen = openVersion; treeSearch = search; treeRuntimeSeen = runtimeVersion;
         treeRows.Clear();
+        TreeRow SpawnRow(int i, int depth) => new() { Id = spawned[i].id, Depth = depth, Name = spawned[i].name, Label = "  " + spawned[i].name, Icon = Icon.Object, Spawn = i };
         if (search.Length > 0)
         {
-            // search: every object whose name has the text, flat, with where it is
+            // search: every object whose name has the text, flat, with where it is; what the game spawned too
             foreach (var o in scene.DepthFirst())
                 if (o.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
                     treeRows.Add(new TreeRow { Id = o.Id, Depth = 0, Name = o.Name, Label = o.Name, Icon = IconOf(o) });
+            for (int i = 0; i < spawned.Count; i++)
+                if (spawned[i].name.Contains(search, StringComparison.OrdinalIgnoreCase)) treeRows.Add(SpawnRow(i, 0));
             return;
+        }
+        // spawned objects go under their parent, after its own children (R10RunEditor); those with none, after the roots
+        foreach (var list in spawnedUnder.Values) list.Clear();
+        for (int i = 0; i < spawned.Count; i++)
+        {
+            var under = spawned[i].parent is { } parent && scene.Contains(parent.id) ? parent.id : ObjectId.None;
+            if (!spawnedUnder.TryGetValue(under, out var list)) spawnedUnder[under] = list = new List<int>();
+            list.Add(i);
         }
         void Walk(ObjectId id, int depth)
         {
             var o = scene.Get(id);
             bool open = Open(id);
-            treeRows.Add(new TreeRow { Id = id, Depth = depth, HasChildren = o.Children.Count > 0, Name = o.Name, Icon = IconOf(o),
-                Label = (o.Children.Count == 0 ? "  " : open ? "- " : "+ ") + o.Name });
-            if (open) foreach (var child in o.Children) Walk(child, depth + 1);
+            var kids = spawnedUnder.TryGetValue(id, out var l) && l.Count > 0 ? l : null;
+            bool hasChildren = o.Children.Count > 0 || kids != null;
+            treeRows.Add(new TreeRow { Id = id, Depth = depth, HasChildren = hasChildren, Name = o.Name, Icon = IconOf(o),
+                Label = (!hasChildren ? "  " : open ? "- " : "+ ") + o.Name });
+            if (!open) return;
+            foreach (var child in o.Children) Walk(child, depth + 1);
+            if (kids != null) foreach (int i in kids) treeRows.Add(SpawnRow(i, depth + 1));
         }
         foreach (var root in scene.Roots) Walk(root, 0);
+        if (spawnedUnder.TryGetValue(ObjectId.None, out var top)) foreach (int i in top) treeRows.Add(SpawnRow(i, 0));
     }
 
     /// <summary>A newly selected object's parents are opened, and its row scrolled into view.</summary>
@@ -1821,8 +1867,14 @@ public sealed partial class StudioShell : IShell
         for (int i = first; i < last; i++)
         {
             var t = treeRows[i];
-            if (!scene.Contains(t.Id)) continue;
             var row = new Rect(area.X, top + i * 22, area.W - 6, 22);
+            if (t.Spawn >= 0)
+            {
+                if (t.Spawn < runtimeTexts.Count && ui.Row(row, t.Label + "  · spawned", selected.Count == 1 && selected[0] == t.Id, runtimeTexts[t.Spawn].rowId, t.Depth * 14) && (selected.Count != 1 || selected[0] != t.Id))
+                    Commands.Send("select #" + t.Id);
+                continue;
+            }
+            if (!scene.Contains(t.Id)) continue;
             t.WidgetId ??= "hierarchy " + scene.PathOf(t.Id);
             string locked = Lines.LockedBy(k, t.Id);
             var toggle = new Rect(row.X + t.Depth * 14, row.Y, 16, row.H);
@@ -1902,8 +1954,9 @@ public sealed partial class StudioShell : IShell
                 for (int i = first; i < last; i++)
                 {
                     var t = treeRows[i];
-                    if (scene.Get(t.Id) is not { } o) continue;
                     var row = new Rect(area.X, cy + i * rowH, area.W - 4, rowH);
+                    if (t.Spawn >= 0) { RuntimeRow(row, t.Depth + 1, t.Spawn); continue; }
+                    if (scene.Get(t.Id) is not { } o) continue;
                     t.WidgetId ??= "hierarchy " + scene.PathOf(t.Id);
                     bool on = selected.Contains(t.Id);
                     bool open = t.HasChildren && search.Length == 0 && Open(t.Id);
@@ -1924,8 +1977,6 @@ public sealed partial class StudioShell : IShell
                 }
                 cy += treeRows.Count * rowH;
                 if (search.Length > 0 && treeRows.Count == 0) { c.Text(area.X + 10, cy + 4, "Nothing called that.", Theme.Dim); cy += rowH; }
-                // what the game spawned while running, after the scene's own
-                if (search.Length == 0) cy += RuntimeRows(area, cy);
                 cy += gap;
             }
             else if (k.Workspace != null && k.Workspace.Scenes.TryGetValue(path, out var doc))
