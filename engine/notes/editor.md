@@ -5,6 +5,26 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 26: R5/R6 board comparisons: the type's size, value chips, toasts.**
+- Root cause of "our type looks smaller than the boards": `UiFont` baked with `stbtt_ScaleForPixelHeight`, so a size meant ascent to descent (1.16 em in DejaVu, 1.21 in Inter). The spec and the boards mean CSS font-size, the em. All our text was 14–17 % small.
+  - The bake now converts the em to stb's height.
+  - Frost is now the spec's 12 / 14 / 11 (rows, inspector title, labels), with a new theme key `type.small`.
+  - Dark moved from 15 / 22 to 13 / 19, so it looks as before.
+  - Measured against R6Running: a field label's cap height is 8 px, as on the board; rows are 9 px, as on the board.
+- Value chips draw at 11 (Small), per the spec: `TextField` takes a size. "-234.827" no longer clips.
+- Toasts (§4.10, R5StopToast):
+  - Each toast's kind has its icon: Stop's toast the stop square, For this run only the crossed pen.
+  - The toast is 36 high.
+  - Its own action (Keep, Keep them) is the strong button: near-white, dark 11 text, 26 high, radius 8.
+- Still different from the boards:
+  - No bold face (titles and the toast's key words are 700 on the boards).
+  - No mono face for numbers.
+  - Vector chips use coloured boxes, where the spec puts a coloured letter inside the chip.
+  - Transform shows yaw + uniform scale on one row where the board has three XYZ rows (an earlier choice).
+  - The runtime list's names clip earlier at the larger size.
+- Not a bug: Bards' converted project opens running, so ctrl+p in a script stops it.
+- Pictures: docs/status/editor/r6-running-1600.png, r5-stop-toast-1600.png.
+
 **Round 25: editor-icons on Windows.**
 - next was red on Windows only: 6672 B in one frame (frame 36 of 100), with no JIT, exceptions or gen-0 collections on the thread. Linux doesn't reproduce it, even with call counting, PGO and on-stack replacement forced.
 - Drawing icons is lookups and quads, with no cache that grows. So this reads as a one-off inside the runtime.

@@ -48,7 +48,7 @@ public sealed class ThemeData
 
     // type: font files tried in order (then the system's usual UI fonts), sizes in points
     public string[] Fonts = Array.Empty<string>();
-    public float TextNormal = 15, TextLarge = 22;
+    public float TextNormal = 13, TextLarge = 19, TextSmall;   // TextSmall 0: three quarters of normal
 
     // spacing and shape
     public float Row = 26, Pad = 8, Gap = 4;
@@ -141,6 +141,7 @@ public sealed class ThemeData
             if (type["fonts"] is JsonArray fonts) Fonts = fonts.Select(f => f!.GetValue<string>()).ToArray();
             if (type["size"] is JsonValue size) TextNormal = Number(size, source, "type.size", 6, 48);
             if (type["large"] is JsonValue large) TextLarge = Number(large, source, "type.large", 6, 64);
+            if (type["small"] is JsonValue small) TextSmall = Number(small, source, "type.small", 6, 48);
         }
         float Get(string name, float was, float min, float max) => o[name] is JsonValue v ? Number(v, source, name, min, max) : was;
         Row = Get("row", Row, 12, 64);
@@ -231,7 +232,7 @@ public static class Theme
     public static float TextLarge => Current.TextLarge;
 
     /// <summary>Bakes the theme's font (its files first, then the system's) at a UI scale.</summary>
-    public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths), sprites: Icons.Sprites);
+    public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths), Current.TextSmall, Icons.Sprites);
 
     /// <summary>Where a font file named in a theme might be: as given, then in the system's and the user's font folders.</summary>
     static IEnumerable<string> FontPaths(string file)
