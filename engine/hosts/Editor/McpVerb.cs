@@ -205,7 +205,7 @@ static class McpVerb
             if (from > c.NextEdit - 1) return new Ran { Text = a.Text };
             // the server answers "grouped" (to everyone) or refuses; wait for it, briefly
             string said = null;
-            void Heard(string m) { if (m.Contains("are one step, \"" + name) || m.StartsWith("refused: ", StringComparison.Ordinal)) said ??= m; }
+            void Heard(string m) { if ((m.StartsWith(c.Name + ": ", StringComparison.Ordinal) && m.Contains("\"" + name + "\"")) || m.StartsWith("refused: ", StringComparison.Ordinal)) said ??= m; }
             Session.Heard += Heard;
             try
             {

@@ -2024,5 +2024,11 @@ Fixed on the way:
     - `mcp-voice-and-person` (slow): `kettle mcp --attach` driven as a voice tool and a scripted person in
       `kettle share` edit the meadow at the same time, the Oak by both. Their 12 edits interleave, nothing is lost or
       crossed, each undo takes back its own, and the person's saved file has the rest.
+- **A dropped editor loses nothing (goal 6):** `live-sessions-chaos` cuts links at random points in a busy
+  three-person TLS session, with edits and undos made offline. Every object ends up there once, where its maker left
+  it, and every copy matches the server's. It found and fixed two losses:
+  - Edits made on a new link before its welcome made the server skip the older resends.
+  - Undos sent into a link that had just died were lost. Undo and the other session commands are now numbered,
+    kept and resent like edits, and undo waits while offline.
   - Gap for the editor lane: the Studio's "All" panels layout (the headless default) never shares presence. Only the
     focus layout and the Game view do, so `mcp-attach`'s person runs `panels focus`.

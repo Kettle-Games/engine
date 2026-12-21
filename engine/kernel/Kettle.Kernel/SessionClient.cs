@@ -56,7 +56,10 @@ public sealed class SessionClient : IDisposable
 
     // Waits: a file command, which changes the disk; it applies here only once it comes back in its place (so files
     // aren't taken off and put back each time someone else's edit slips in underneath)
-    sealed class Pending { public long Id, Entry = -1; public Command Command, Inverse; public string Label; public bool Applied, Waits; }
+    /// <summary>An edit of this person's the server hasn't answered yet; or (<see cref="Control"/>) an undo, redo,
+    /// checkpoint, back, revert or group: numbered with the edits, kept and sent again the same way, so a link that dies
+    /// under one doesn't lose it, and the server skips one it already took.</summary>
+    sealed class Pending { public long Id, Entry = -1; public Command Command, Inverse; public string Label; public bool Applied, Waits; public Value Control; }
     readonly List<Pending> pending = new();
     long nextId;
 
@@ -121,6 +124,11 @@ public sealed class SessionClient : IDisposable
     }
 
     public bool Connected => wire != null && wire.Open && Ended == null;
+
+    /// <summary>Connected and welcomed on this link: what this person does may go out now. Before the welcome, an edit
+    /// waits (the welcome sends what's pending, in order: one sent ahead would make the server skip the older ones as
+    /// resends), and undo, redo and the like say they're offline.</summary>
+    bool Ready => Connected && Welcomed;
     /// <summary>The link dropped and is being made again (edits made meanwhile wait and go out once back).</summary>
     public bool Offline => Ended == null && !leaving && (wire == null || !wire.Open);
 
@@ -136,22 +144,22 @@ public sealed class SessionClient : IDisposable
             case "play" or "stop" when line.Trim() == verb:
                 // the session's Play and Stop: everyone's game, not just this copy's
                 if (Role == Role.Viewer) return Answer.No("viewers watch: they don't play or stop the session");
-                if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
+                if (!Ready) return Answer.No($"offline: {verb} needs the session (reconnecting)");
                 SendPlay(verb == "play" ? "run" : "halt");
                 return Answer.Yes($"{verb} sent (for everyone)");
             case "undo" or "redo":
                 if (line.Trim() != verb && line.Trim() != verb + " mine") return Answer.No(verb + " takes nothing in a shared session (it is yours only already)");
-                if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
-                wire.Send(SessionServer.Msg(verb));
-                return Answer.Yes($"{verb} sent (yours only)");
+                if (Role == Role.Viewer) return Answer.No("viewers don't edit");
+                SendControl(verb);
+                return Answer.Yes(Ready ? $"{verb} sent (yours only)" : $"{verb} waits for the session, after your edits (yours only)");
             case "checkpoint" or "back":
             {
                 string name = line.TrimStart()[verb.Length..].Trim();
                 if (name.Length >= 2 && name[0] == '"' && name[^1] == '"') name = name[1..^1];
                 if (name.Length == 0) return Answer.No($"{verb} takes a checkpoint's name");
                 if (Role == Role.Viewer) return Answer.No("viewers don't edit");
-                if (!Connected) return Answer.No($"offline: {verb} needs the session (reconnecting)");
-                wire.Send(SessionServer.Msg(verb, ("name", Value.Of(name))));
+                if (!Ready) return Answer.No($"offline: {verb} needs the session (reconnecting)");
+                SendControl(verb, ("name", Value.Of(name)));
                 return Answer.Yes(verb == "back" ? $"back to \"{name}\" sent (your edits since it only)" : $"checkpoint \"{name}\" sent (for everyone)");
             }
             case "file" when line.TrimStart().Split(' ', 3) is [_, "lock" or "unlock", _]:
@@ -161,8 +169,8 @@ public sealed class SessionClient : IDisposable
                 string t = line.TrimStart()[verb.Length..].Trim().TrimStart('#');
                 if (!long.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out long seq)) return Answer.No("revert takes an edit's number in the session (#12)");
                 if (Role == Role.Viewer) return Answer.No("viewers don't edit");
-                if (!Connected) return Answer.No("offline: revert needs the session (reconnecting)");
-                wire.Send(SessionServer.Msg("revert", ("seq", Value.Of(seq))));
+                if (!Ready) return Answer.No("offline: revert needs the session (reconnecting)");
+                SendControl("revert", ("seq", Value.Of(seq)));
                 return Answer.Yes($"revert #{seq} sent");
             }
             case "save":
@@ -189,7 +197,7 @@ public sealed class SessionClient : IDisposable
                 p.Applied = false; p.Waits = true;
             }
             pending.Add(p);
-            Send(p);
+            if (Ready) Send(p);   // else the welcome sends it, after the older ones
         }
         if (verb is "select") PresentSelection();
         return a;
@@ -203,9 +211,9 @@ public sealed class SessionClient : IDisposable
     public Answer Group(long from, string label)
     {
         if (Role == Role.Viewer) return Answer.No("viewers don't edit");
-        if (!Connected) return Answer.No("offline: grouping needs the session (reconnecting)");
+        if (!Ready) return Answer.No("offline: grouping needs the session (reconnecting)");
         if (from > nextId) return Answer.Yes("no edits since the group began: nothing to group");
-        wire.Send(SessionServer.Msg("squash", ("from", Value.Of(from)), ("label", Value.Of(label))));
+        SendControl("squash", ("from", Value.Of(from)), ("label", Value.Of(label)));
         return Answer.Yes($"edits {from}–{nextId} of yours sent to be one step, \"{label}\"");
     }
 
@@ -242,7 +250,25 @@ public sealed class SessionClient : IDisposable
     /// <summary>After a file command: saves, as a kernel does on its own (the index stays in step with the disk).</summary>
     void SaveFiles() => Kernel.SaveFiles();   // a file edit is on disk already: the index follows, the scenes aren't written
 
-    void Send(Pending p) => wire.Send(SessionServer.Msg("op", ("id", Value.Of(p.Id)), ("label", Value.Of(p.Label)), ("cmd", p.Command.ToValue())));
+    void Send(Pending p) => wire.Send(p.Control ?? SessionServer.Msg("op", ("id", Value.Of(p.Id)), ("label", Value.Of(p.Label)), ("cmd", p.Command.ToValue())));
+
+    /// <summary>Sends a session command (undo, redo, checkpoint …) numbered with the edits and kept until it's answered
+    /// (an op, a checkpoint or grouped message, or a refusal, carrying its number).</summary>
+    void SendControl(string verb, params (string, Value)[] fields)
+    {
+        var p = new Pending { Id = ++nextId, Label = verb, Waits = true };
+        p.Control = SessionServer.Msg(verb, fields.Prepend(("id", Value.Of(p.Id))).ToArray());
+        pending.Add(p);
+        if (Ready) Send(p);
+    }
+
+    void Answered(Value m)
+    {
+        if (m.Get("id") is not { Kind: ValueKind.Number } n || SessionServer.S(m, "by") != Name) return;
+        long id = (long)n.AsNumber;
+        int i = pending.FindIndex(p => p.Id == id);
+        if (i >= 0) pending.RemoveAt(i);   // a control: nothing of its own applied here
+    }
 
     /// <summary>Shares what this person has selected, where their camera is and whom they follow; and, if given, their
     /// pointer (a ray or a hit point), the field they're editing (<see cref="Editing"/>) and an agent's working area (a
@@ -421,6 +447,8 @@ public sealed class SessionClient : IDisposable
             lostSaid = true;
             var redial = Redial;
             dialing = Task.Run(redial);
+            // a dial still going when this client is let go fails unseen: its error is read here, not on the finalizer
+            dialing.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             return 0;
         }
         if (!dialing.IsCompleted) return 0;
@@ -522,6 +550,7 @@ public sealed class SessionClient : IDisposable
                 // on this copy's timeline too, so History shows it and restore "name" finds it
                 sessionSeq[Kernel.Checkpoint(m.Get("name").AsString, Who.Peer).Seq] = (long)m.Get("seq").AsNumber;
                 Messages.Add($"{m.Get("by").AsString} set checkpoint \"{m.Get("name").AsString}\"");
+                Answered(m);
                 break;
             case "filelocks":
                 FileLocks.Clear();
@@ -529,8 +558,11 @@ public sealed class SessionClient : IDisposable
                 break;
             case "note": Messages.Add(SessionServer.S(m, "text")); break;
             case "grouped":
-                Messages.Add($"{m.Get("by").AsString}: {(long)m.Get("count").AsNumber} edits are one step, \"{SessionServer.S(m, "label")}\" (#{(long)m.Get("from").AsNumber}–#{(long)m.Get("to").AsNumber})");
+                Messages.Add((long)m.Get("count").AsNumber == 1
+                    ? $"{m.Get("by").AsString}: one edit, already one step, now \"{SessionServer.S(m, "label")}\" (#{(long)m.Get("from").AsNumber})"
+                    : $"{m.Get("by").AsString}: {(long)m.Get("count").AsNumber} edits are one step, \"{SessionServer.S(m, "label")}\" (#{(long)m.Get("from").AsNumber}–#{(long)m.Get("to").AsNumber})");
                 FoldFeed(m);
+                Answered(m);
                 break;
             case "saved": Messages.Add($"{m.Get("by").AsString} saved the shared project"); break;
             case "beat": break;
@@ -574,7 +606,7 @@ public sealed class SessionClient : IDisposable
         {
             // a file edit of ours waiting for its place, which the host took (and wrote) before it stopped: it applies
             // here now, as it would have on coming back in its place
-            foreach (var w in pending.Where(p => p.Id <= lastId && !p.Applied).ToList())
+            foreach (var w in pending.Where(p => p.Id <= lastId && !p.Applied && p.Control == null).ToList())
                 Underneath(() =>
                 {
                     pending.Remove(w);
@@ -582,7 +614,7 @@ public sealed class SessionClient : IDisposable
                     catch (CommandError e) { Messages.Add($"out of step: \"{w.Label}\" didn't apply here ({e.Message})"); }
                     if (SessionServer.TouchesFiles(w.Command)) SaveFiles();
                 });
-            pending.RemoveAll(p => p.Id <= lastId && p.Applied);
+            pending.RemoveAll(p => p.Id <= lastId && (p.Applied || p.Control != null));
         }
         if (m.Get("checkpoints") is { Kind: ValueKind.Object } cps)
         {
