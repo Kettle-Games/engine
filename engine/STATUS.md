@@ -18,23 +18,32 @@ Linux and macOS: `./engine/try-bards.sh`. The steps, what you should see and the
 1. Run the command, press **p**, then **Play Offline**. You're in Swell by the caravan and the horse.
 2. Walk with WASD and the mouse; **E** at the caravan, then take the lute from its Instruments tab; **M** opens the
    map.
-3. Run it again with `-Studio -Reuse` (Linux: `--studio --reuse`): the editor opens on the menu. Pick **Overworld**
-   from the scene name at the top left.
-4. **Ctrl+P** stops the game and starts it again; **F1** hides the editor to look through the game's camera, then
-   brings it back.
-5. **C** opens the console. Type `terrain raise "Overworld Terrain" at (112, -200) radius 26 strength 2.5` to raise a
-   hill by the spawn, then **Ctrl+Z** to take it back out.
+3. Run it again with `-Studio -Reuse` (Linux: `--studio --reuse`): the editor opens on the menu. Click **Scenes ▾**
+   at the top left and pick **Overworld**. It opens running.
+4. The run pill at the top centre: **Pause · Stop/Play · Step** (F2, Ctrl+P, F3), and under them **Editor | Game**
+   (F4). Play puts you in Game (the game's camera, only the pill showing); Editor brings the panels back while it
+   runs.
+5. While it runs, select something (the caravan, say) and move it: by default that's for this run only. **Save play
+   mode edits** at the top of the inspector keeps that object's edits in the scene. At Stop a toast offers **Keep
+   them** for the rest. Objects the game made (your bard) are tagged *spawned*, with "spawned at 00:00 by …" in the
+   inspector; their edits are for the run only.
+6. **Scenes ▾**: **+** opens Menu beside Overworld, **−** takes it out. **C** opens the console: `terrain raise
+   "Overworld Terrain" at (112, -200) radius 26 strength 2.5` raises a hill by the spawn, and **Ctrl+Z** takes it
+   back out.
 
-Re-checked end to end on Linux on 20 Dec (current `next`), exactly as TryBards.md says: convert (74 s), build
-(208 s, 762 files), play (menu, Play Offline, no errors in `player.log`), Studio (scene list, Play/Stop, F1, F2,
-a stroke from the console, Ctrl+Z). What tripped is fixed: the doc still said F1 plays (it's **Ctrl+P**; F1 hides
-the editor), and plain builds warned about a missing Steam library (now only `--steam` builds warn).
+Re-checked end to end on Linux on 21 Dec (current `next`), exactly as TryBards.md says: convert (102 s), build
+(278 s, 762 files), play (menu, Play Offline into Swell, 0 problems), Studio by script on the converted Bards:
+Scenes ▾ → Overworld, Stop and Play, Pause holds the frame and Step moves it by one, Editor | Game and F4, Save play
+mode edits on (the scene changes) and off (the run only, offered at Stop, Keep it kept), the spawned bard selected
+with its inspector, Menu opened beside it, an object moved to Menu and the move undone. On 20 Dec the same steps ran
+on the editor before round 10.
 
 | | |
 |---|---|
 | ![menu](docs/status/bards/try-menu.jpg) | ![Play Offline](docs/status/bards/try-play.jpg) |
+| ![Save play mode edits, running](docs/status/bards/try-studio-save-edits.jpg) | ![the spawned bard's inspector](docs/status/bards/try-studio-spawned.jpg) |
+| ![Stop offers what wasn't kept](docs/status/bards/try-studio-keep.jpg) | ![two scenes open](docs/status/bards/try-studio-scenes.jpg) |
 | ![a hill raised in Studio](docs/status/bards/try-studio-brush.jpg) | ![the console](docs/status/bards/try-studio-console.jpg) |
-| ![F1: the running game in Studio](docs/status/bards/try-studio-f1.jpg) | |
 
 How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow`
 

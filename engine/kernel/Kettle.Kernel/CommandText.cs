@@ -539,7 +539,9 @@ public sealed partial class CommandText
         if (token.StartsWith('#') && ObjectId.TryParse(token.AsSpan(1), out var id))
             return scene.Get(id) ?? (nowFallback != null && nowFallback.Find(id) != null ? LiveObj(nowFallback, token) : null)
                    ?? throw new CommandError($"no object {token} in {k.ActiveScene}");
-        return scene.FindPath(token) ?? throw new CommandError($"no object \"{token}\" in {k.ActiveScene}");
+        // while it runs, what the game spawned (or was made for now) by its path too: `select "NetworkPlayer (Offline)"`
+        return scene.FindPath(token) ?? (nowFallback?.Find(token) is { destroyed: false } ? LiveObj(nowFallback, token) : null)
+               ?? throw new CommandError($"no object \"{token}\" in {k.ActiveScene}");
     }
 
     /// <summary><c>obj[.Type[[i]|["name"]][.field]]</c></summary>
