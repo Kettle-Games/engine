@@ -11,6 +11,7 @@ namespace Kettle.Unity.Import;
 ///   "drop": ["Assets/Scripts/SoundGym/"],
 ///   "replacements": "replacements",
 ///   "shaderMap": "shader-map.json",
+///   "shaders": "shaders",
 ///   "project": { "scatter": { "type": "ScatterField" } }
 /// }</code>
 /// <c>name</c>: the converted project's name. <c>source</c>: where the Unity project is usually found (an environment
@@ -18,7 +19,9 @@ namespace Kettle.Unity.Import;
 /// as <c>kettle try</c>. <c>drop</c>: script paths (or folders, ending in /) left out of the port. <c>replacements</c>:
 /// a folder of hand-written Kettle scripts. One named like a game script (same file name) stands in for it; one that
 /// matches none is added (a package's API the game uses, written for Kettle). <c>shaderMap</c>: the game's shader and
-/// property names → Kettle's (render's ShaderMap), copied to the converted project's root. <c>project</c>: settings
+/// property names → Kettle's (render's ShaderMap), copied to the converted project's root. <c>shaders</c>: a folder of
+/// the game's own shader pieces (details/&lt;Name&gt;.hlsli and .json), copied into the converted project's shaders/
+/// (default: the port's shaders/ folder, if it has one). <c>project</c>: settings
 /// put into the converted kettle.project.json (its prop field, icons). Each choice is noted in QUESTIONS.md.
 /// </summary>
 public sealed class PortPlan
@@ -33,6 +36,12 @@ public sealed class PortPlan
     public readonly List<string> Sources = new();
     /// <summary>The shader map's file in the port folder, or null.</summary>
     public string ShaderMap { get; private set; }
+
+    /// <summary>The shader map's shader names: the game's → Kettle's (empty without a map).</summary>
+    public IReadOnlyDictionary<string, string> ShaderNames { get; private set; } = new Dictionary<string, string>();
+
+    /// <summary>The port's folder of shader pieces, or null.</summary>
+    public string Shaders { get; private set; }
 
     /// <summary>The file a converted project keeps the port's shader map in (render's ShaderMap reads it there).</summary>
     public const string ShaderMapFile = "shader-map.json";
@@ -52,6 +61,16 @@ public sealed class PortPlan
         if (doc.RootElement.TryGetProperty("shaderMap", out var map) && map.GetString() is { } mapFile)
             plan.ShaderMap = File.Exists(Path.Combine(dir, mapFile)) ? Path.Combine(plan.Dir, mapFile)
                 : throw new FileNotFoundException($"{file}: no shader map {mapFile}", Path.Combine(dir, mapFile));
+        if (plan.ShaderMap != null)
+        {
+            using var mapDoc = JsonDocument.Parse(File.ReadAllText(plan.ShaderMap));
+            if (mapDoc.RootElement.TryGetProperty("shaders", out var names))
+                plan.ShaderNames = names.EnumerateObject().ToDictionary(e => e.Name, e => e.Value.GetString(), StringComparer.Ordinal);
+        }
+        if (doc.RootElement.TryGetProperty("shaders", out var shaders) && shaders.GetString() is { } shaderDir)
+            plan.Shaders = Directory.Exists(Path.Combine(dir, shaderDir)) ? Path.Combine(plan.Dir, shaderDir)
+                : throw new DirectoryNotFoundException($"{file}: no shaders folder {shaderDir}");
+        else if (Directory.Exists(Path.Combine(dir, "shaders"))) plan.Shaders = Path.Combine(plan.Dir, "shaders");
         if (doc.RootElement.TryGetProperty("drop", out var drop))
             foreach (var d in drop.EnumerateArray()) plan.Drop.Add(d.GetString());
         if (doc.RootElement.TryGetProperty("replacements", out var rep) && rep.GetString() is { } folder && Directory.Exists(Path.Combine(dir, folder)))
@@ -91,11 +110,19 @@ public sealed class PortPlan
     /// as <c>"scatter"</c>, hierarchy <c>"icons"</c>, …), as JSON text; null for none.</summary>
     public string ProjectSettings { get; private set; }
 
-    /// <summary>Puts the port's files into a converted project: its shader map at the root, and its project settings
+    /// <summary>Puts the port's files into a converted project: its shader map at the root, its shader pieces under
+    /// shaders/ (each file replacing one of the same path), and its project settings
     /// into kettle.project.json (each one replacing the converter's own of that name).</summary>
     public void Install(string projectRoot)
     {
         if (ShaderMap != null) File.Copy(ShaderMap, Path.Combine(projectRoot, ShaderMapFile), overwrite: true);
+        if (Shaders != null)
+            foreach (var f in Directory.EnumerateFiles(Shaders, "*", SearchOption.AllDirectories))
+            {
+                string to = Path.Combine(projectRoot, "shaders", Path.GetRelativePath(Shaders, f));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.Copy(f, to, overwrite: true);
+            }
         string file = Path.Combine(projectRoot, Kettle.Project.FileName);
         if (ProjectSettings == null || !File.Exists(file)) return;
         var project = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();

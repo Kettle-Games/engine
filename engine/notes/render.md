@@ -682,3 +682,146 @@ validation on.
 U0 capability flags and tier choice (`--tier`, fallback logged) · U1 Vulkan back end at parity (biggest step) ·
 U2 BLAS/TLAS from the gather, refits for skinned meshes, CPU-ray agreement check · U3 RT sun shadows ·
 U4 RT AO · U5 water reflections · U6 D3D12 back end · U7 GI probes · U8 bindless + mesh shaders · Metal.
+
+### Where M15 stands
+- U0: capabilities probed once per device (`Kettle.Gpu.Vulkan.GpuCapabilities`). The probe lives outside Kettle.Platform.
+- Feature switch `Kettle.Gpu.Direct`: the default player trims `Kettle.Gpu.Vulkan` (and Vortice.Vulkan) away. An ultra
+  build or `KETTLE_GPU_DIRECT=1` keeps them. The slow check `gpu-direct-trimmed` holds this: 5769 KB without them,
+  about 5786 KB with them.
+- Facade split: the public GPU classes call an internal `GpuBackEnd`. `SdlGpu` holds the SDL3 GPU code, unchanged.
+  Kettle.Gpu.Vulkan sees the internals (InternalsVisibleTo) and registers itself with `VulkanGpu.Register()`
+  (`GpuDevice.Direct`). `KETTLE_GPU_BACKEND=vulkan` then picks it, but only headless and without XR for now.
+- U1a: `VulkanBackEnd` targets Vulkan 1.3 and covers:
+  - dynamic rendering;
+  - a timeline semaphore for frames, read-back fences and one-off uploads;
+  - two frames in flight;
+  - one allocation per resource;
+  - a full barrier around every copy and layout change (simple first, faster later).
+  It does textures, buffers, clear passes and the read-back. Shaders, pipelines, draws and windows throw "not yet".
+  The check `gpu-vulkan-frames` covers pixels up and back, clears, 110 frames read back and 0 B a frame, under the
+  Khronos validation layer where it's installed (Linux CI installs it from apt). A deliberately broken layout
+  produced 112 VUID errors there, so the layer is really listening.
+- Next, U1b: shaders (SPIR-V we already build), samplers, pipelines, binding (descriptor sets that follow SDL3 GPU's
+  set/binding layout so the same SPIR-V runs on both), uniforms, draws. Then a picture match against SDL on a test
+  scene.
+
+## Audit: Bards inside the Render module (Coordinator, Dec 21: Kettle is a general engine)
+
+U1 is paused. U1a stays on `render`, unmerged; the U1b work in progress is stashed.
+
+What was searched: modules/Render, C# and HLSL, for Bards' names and for behaviour only Bards has. The hits are in
+37 files:
+- 18 Unity shader names "Bards/…" or "Hidden/Bards/…";
+- about 40 `_Bards*` property and global names;
+- `bardsfog.hlsli` and its `Bards*` functions;
+- comments.
+
+Outside Render, for the other lanes (counted only, not sorted):
+- modules: GameUI 4 files, Net 4, Terrain 4, Physics 1, Unity.Import 7;
+- kernel: 2;
+- runtime: 3;
+- checks: 10 files use "Bards/" names.
+
+### Where the engine names Bards
+| Unity shader (Bards) | Kettle files | What it really is | Sort |
+|---|---|---|---|
+| Bards/Gradient Sky + Atmosphere's `_BardsFog*` globals (7) | SceneRenderer.Sky.cs, sky.hlsl, bardsfog.hlsli, lit.hlsli | a gradient sky with sun and moon, and atmosphere fog (capped distance fog, height fog, sun halo, fog that matches the sky colour) | (a) |
+| Bards/Ground Fog, Hidden/Bards/Ground Fog Sim | SceneRenderer.GroundFog.cs, groundfog(-sim).hlsl, Graphics.cs (Blit) | ray-marched ground mist with a small 2D fluid for its motion | (a) |
+| Bards/Grass, `_BardsWind`, `_GrassBenders*` | SceneRenderer.Grass.cs, grass.hlsl | instanced grass tufts with wind, gusts and benders | (a) |
+| Bards/Foliage, `_BardsFoliagePush`, `_BardsBenderWake` | SceneRenderer.Foliage.cs, foliage*.hlsl(i) | foliage cards and bark with wind sway and push from benders | (a) |
+| Bards/Flat Lit, `_BardsShadowTint`, `_BardsSunParams` | SceneRenderer.Foliage.cs, foliage.hlsl, lit.hlsli (flat mode) | stylised flat lighting: matte, faceted or smooth, wrapped sun, tinted shade | (a) |
+| Bards/Flat Lit's `_Masonry` | foliage.hlsl `Masonry()` | procedural stone courses | (b), or later an (a) option |
+| Bards/Flat Terrain, `_BardsTerrainShape` | SceneRenderer.Terrain.cs | flat-lit terrain: colour map × brightness, smooth or faceted | (a) |
+| Bards' GroundDetail (`_BardsGroundDetail`, `_BardsRoad*`, `_BardsStone*`, `_BardsMoss*`, about 16) | SceneRenderer.Terrain.cs, terrain.hlsl | roads painted from a mask, with paving, ruts, wear and moss | (b) |
+| Bards/Water | SceneRenderer.Water.cs, water.hlsl | stylised water: depth colour, caustics, waves, river flow on uv1, soft shore | (a) |
+| Bards/Glass Line, Bards/Overlay Line, `_BardsGlass*` (5) | SceneRenderer.GlassLines.cs, glassline.hlsl, Lines.cs, backdrop.hlsl | frosted-glass line wedges over a blurred copy of the picture | (a) |
+| Bards/Inspiration Glow | SceneRenderer.Glow.cs, Components.cs, lit.hlsli (additive 3) | an additive wash and rim glow over a mesh, from an appended material | (a) |
+| Bards/Inspiration Ring | SceneRenderer.Glow.cs, lit.hlsli (additive 4) | an unlit additive line | (a) |
+| Bards/UI Map Circle | ScriptMaterial.cs (list of shaders Kettle draws) | a UI shader; its drawing lives in GameUI | (b) for Render: drop the name |
+
+Also:
+- Defaults taken from Bards' shaders. These are "the defaults are Bards' shader's own" in Grass, Foliage, Sky, Water and
+  Masonry, plus UiStyle.frost's defaults in GlassLines. They are game data: they should come from the material, and the
+  engine should only have neutral fallbacks.
+- `ScriptMaterial` lists the "Bards/…" names it knows. `SceneRenderer.Materials`, `Glow`, `Water` and others choose
+  their code path by testing for a Bards shader name.
+- Comments that cite Bards only as an example ("Bards' caravan screen", "Bards rewrites cloth every frame") can stay
+  where they cite a source, or be made neutral.
+
+(a) means a general feature that has a Bards name. (b) means it is truly specific to Bards. Only two things are (b):
+GroundDetail's roads and paving, and masonry. Each is one game's surface recipe on top of a general lighting model.
+
+### The proposal
+1. **Neutral engine shaders, each with a written contract.** Every (a) feature becomes a "Kettle/…" shader, with
+   neutral property names on materials and neutral engine globals:
+   - shaders: Kettle/Gradient Sky, Kettle/Ground Fog (+ Sim), Kettle/Grass, Kettle/Foliage, Kettle/Flat Lit,
+     Kettle/Flat Terrain, Kettle/Water, Kettle/Frosted Line, Kettle/Additive Line, Kettle/Rim Glow;
+   - globals: `_Wind`, `_Benders*`, `_FoliagePush`, `_BenderWake`, `_ShadowTint`, `_SunWrap`, `_Atmosphere*`
+     (bardsfog.hlsli becomes atmosphere.hlsli), `_Frost*`.
+
+   The contract is listed in one place, docs/Shaders.md: the shader name, its properties and their defaults, and the
+   globals it reads. The engine branches on those names only, and the defaults become neutral. Meadow gets a scene that
+   uses them, so every feature has a check that has nothing to do with Bards.
+2. **Bards maps onto them through data in the game's project, not engine code.** A `shader-map.json`, which the
+   converter reads and writes, maps:
+   - Bards' shader names onto Kettle's ("Bards/Grass" → "Kettle/Grass");
+   - property renames for materials ("_BardsGlassLook" → "_FrostLook");
+   - aliases for globals ("_BardsWind" → "_Wind").
+
+   The converter rewrites materials when it converts them. The Unity compatibility layer resolves `Shader.Find` and
+   `Shader.PropertyToID` through the alias table, so the strings in Bards' scripts reach the neutral IDs unchanged.
+   That costs one dictionary lookup at PropertyToID time and nothing per frame.
+
+   The map holds the Bards defaults that differ from Kettle's neutral ones. It is not Bards content: it is names and
+   numbers we wrote. It lives with the game project's own files, never under engine/. Where it goes is the
+   Coordinator's call; the converter lane owns the reading and rewriting.
+3. **Custom shaders a game brings itself (for the (b) items, and anything later).** A game folder holds `shaders/*.hlsl`
+   (the same binding rules as the engine's shaders) and a small C# `RenderFeature` compiled with its scripts. That
+   feature declares:
+   - which stage it draws in (opaque, after the opaque scene, transparent, overlay), or that it extends a material
+     (a surface hook: the lit or flat shader calls `SurfaceDetail()`, which a custom include supplies);
+   - which material properties and globals become uniforms or textures.
+
+   The pipeline compiles a game's shaders like the engine's, and the content cache caches them. GroundDetail's roads
+   and the masonry go into Bards' port folder as its first custom shaders. The engine keeps only the hook, the stages
+   and the binding contract.
+4. **Order of work, each step pushed with its checks:**
+   - neutral names and the contract, with a check that greps modules/ for "Bards" (comments citing a source excepted);
+   - the alias table in Unity compat and the converter (engine lane), with Bards still rendering the same: the
+     side-by-sides from Dec 21 are the reference;
+   - the custom-shader API, then GroundDetail and masonry moved out;
+   - checks renamed to neutral names (render-glass-line → render-frosted-line, and so on).
+
+   U1 resumes afterwards.
+
+### Step 3 design: a game's own surface details (proposed; not started)
+The two things moving out, roads and paving on the terrain and masonry on Flat Lit, are both a function that changes
+a surface's colour and normal inside one of Kettle's own shaders. So the first custom-shader API is a hook, not a
+whole program.
+
+- **A game's file.** The game supplies `shaders/details/<Name>.hlsli` in its project folder. Bards' lives in
+  `ports/bards/shaders/details/`, and the converter copies it in. It defines:
+
+  ```hlsl
+  void Detail(inout DetailSurface s)
+  ```
+
+  `DetailSurface` is the documented struct: albedo, normal, roughness, emission, world position, uv0, the splat uv,
+  view and light directions. The function gets the game's `DetailValues` cbuffer at (b4, space3): up to 16 float4.
+  It can also use up to 4 textures after the engine's own slots.
+- **Its description.** `<Name>.json` beside it says:
+  - which Kettle shader the detail extends ("Kettle/Flat Terrain", "Kettle/Flat Lit");
+  - what switches it on: a material keyword (`_MASONRY_ON`), a material float, or a global (`_GroundDetail.x`);
+  - which material properties and globals fill which float4 and texture slots.
+- **Cooking.** The pipeline cooks one variant of the extended program per detail: `#define KETTLE_DETAIL`, plus
+  `#include` of the game's file, at the hook (`SurfaceDetail()` in lit.hlsli, foliage.hlsl and terrain.hlsl; empty
+  without a detail). The variant goes through the same DXC/MSL path and content cache as the engine's shaders, kept
+  with the game's build.
+- **At run time.** Render loads the variants when it loads the project's shaders. The property and global ids are
+  resolved once, at load. A draw whose switch is on uses the variant, and its uniforms are gathered from those ids
+  with no allocation.
+- **Afterwards.** terrain.hlsl's `GroundDetail()` and foliage.hlsl's `Masonry()` move into ports/bards as
+  `Roads.hlsli` and `Masonry.hlsli`. The engine keeps only the hook. Their checks move with them: a Meadow detail
+  stands in for the engine's own check of the hook.
+- **Later, if a game needs it.** Whole passes (a C# `RenderFeature` that draws at a named stage) come only when a game
+  needs a pass of its own.

@@ -6,15 +6,15 @@ using Kettle.Platform;
 namespace Kettle.Render;
 
 /// <summary>
-/// Bards' grass: a material on "Bards/Grass" drawn by <see cref="Graphics.RenderMeshInstanced{T}(in RenderParams, Mesh, int, T[], int, int)"/>
+/// Bards' grass: a material on "Kettle/Grass" drawn by <see cref="Graphics.RenderMeshInstanced{T}(in RenderParams, Mesh, int, T[], int, int)"/>
 /// (GrassField) draws with grass.hlsl, Kettle's take on Bards' grass shader, instead of the lit one. The material's
 /// values (the ground's colour map and rectangle, shades, tints, patches, mounds, comb, thinning, wind) become the
-/// draw's uniforms, with Bards' globals: <c>_BardsWind</c> and the GrassBenders (<c>_GrassBenders</c>,
+/// draw's uniforms, with Bards' globals: <c>_Wind</c> and the GrassBenders (<c>_GrassBenders</c>,
 /// <c>_GrassBenderCount</c>). Not yet: the benders' wake and grooving, and the terrain heightmap's normal far off.
 /// </summary>
 public sealed partial class SceneRenderer
 {
-    internal const string GrassShader = "Bards/Grass";
+    internal const string GrassShader = "Kettle/Grass";
 
     [InlineArray(16)] struct Vector4x16 { Vector4 first; }
 
@@ -35,7 +35,7 @@ public sealed partial class SceneRenderer
     int grassLastVersion = -1;
     readonly Dictionary<GpuTexture, GpuMaterial> grassGrounds = new();
 
-    /// <summary>Grass tufts drawn last frame (instances on "Bards/Grass").</summary>
+    /// <summary>Grass tufts drawn last frame (instances on "Kettle/Grass").</summary>
     public int GrassTufts => grassTufts;
     int grassTufts;
 
@@ -50,7 +50,7 @@ public sealed partial class SceneRenderer
         FadeId = Shader.PropertyToID("_Fade"), EdgeId = Shader.PropertyToID("_Edge"), ThinId = Shader.PropertyToID("_Thin"),
         GroundLookId = Shader.PropertyToID("_GroundLook"), WaveId = Shader.PropertyToID("_Wave"), LeanShadeId = Shader.PropertyToID("_LeanShade"),
         SwayId = Shader.PropertyToID("_Sway"),
-        BardsWindId = Shader.PropertyToID("_BardsWind"), BendersId = Shader.PropertyToID("_GrassBenders"), BenderCountId = Shader.PropertyToID("_GrassBenderCount");
+        WindId = Shader.PropertyToID("_Wind"), BendersId = Shader.PropertyToID("_GrassBenders"), BenderCountId = Shader.PropertyToID("_GrassBenderCount");
 
     void CreateGrass(VertexAttribute[] attributes)
     {
@@ -120,7 +120,7 @@ public sealed partial class SceneRenderer
         // as GrassField keeps them: the last tufts start fading before the draw distance (the shader's own defaults don't)
         v.Thin.W = MathF.Min(v.Thin.W, v.Fade.Y - 0.01f);
         v.Motion = new Vector4(V(EdgeId, new Vector4(0.08f, 0, 0, 0)).X, F(WindScaleId, 3), F(PushAmountId, 0.7f), (float)Time.time);
-        v.Wind = Shader.GetGlobalVector(BardsWindId);
+        v.Wind = Shader.GetGlobalVector(WindId);
         v.Wave = V(WaveId, new Vector4(0.11f, 2, 0.25f, 4));
         v.Sway = V(SwayId, new Vector4(0.12f, 0.9f, 2.2f, 0));
         var benders = Shader.GlobalArray(BendersId);

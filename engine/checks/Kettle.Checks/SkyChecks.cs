@@ -4,7 +4,7 @@ using Kettle.Render;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' sky ("Bards/Gradient Sky" as RenderSettings.skybox, drawn where nothing else is) and Bards' fog
+/// <summary>Bards' sky ("Kettle/Gradient Sky" as RenderSettings.skybox, drawn where nothing else is) and Bards' fog
 /// (Atmosphere's globals: capped, coloured like the sky behind it, height fog).</summary>
 static class SkyChecks
 {
@@ -21,11 +21,11 @@ static class SkyChecks
 
     static void Globals(Vector4 limit, Vector4 heightFog, Vector4 sky)
     {
-        Shader.SetGlobalVector("_BardsFogLimit", limit);
-        Shader.SetGlobalVector("_BardsHeightFog", heightFog);
-        Shader.SetGlobalVector("_BardsFogSky", sky);
-        Shader.SetGlobalVector("_BardsFogZenith", new Vector4(0.30f, 0.50f, 0.80f, 1));
-        Shader.SetGlobalVector("_BardsFogSun", Vector4.Zero);
+        Shader.SetGlobalVector("_FogLimit", limit);
+        Shader.SetGlobalVector("_HeightFog", heightFog);
+        Shader.SetGlobalVector("_AtmosphereSky", sky);
+        Shader.SetGlobalVector("_AtmosphereZenith", new Vector4(0.30f, 0.50f, 0.80f, 1));
+        Shader.SetGlobalVector("_AtmosphereSun", Vector4.Zero);
     }
 
     [Check("render-bards-sky", Order = 42)]
@@ -45,7 +45,7 @@ static class SkyChecks
 
         // the sky: blue overhead, paler toward the horizon, in place of the background
         var lighting = SceneLighting.Of(scene);
-        var skyMat = new Material(Shader.Find("Bards/Gradient Sky")) { name = "sky" };
+        var skyMat = new Material(Shader.Find("Kettle/Gradient Sky")) { name = "sky" };
         skyMat.SetFloat("_CloudCoverage", 0);
         lighting.skybox = skyMat;
         var px = Draw();

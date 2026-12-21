@@ -15,6 +15,7 @@ static class BardsAloneChecks
         if (!File.Exists(Path.Combine(root, "kettle.project.json")) || !Directory.Exists(Path.Combine(root, "scripts")))
             throw new SkipCheck("no converted Bards (run bards-convert first)");
         var project = Kettle.Project.Load(root);
+        Kettle.Render.ShaderMap.Load(root);   // Bards' shader names, before its scenes and scripts use them
         var refs = new[]
         {
             typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly,

@@ -4,9 +4,9 @@ using Kettle.Render;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' muse glow: a "Bards/Inspiration Glow" material appended to a renderer's materials draws its mesh
+/// <summary>Bards' muse glow: a "Kettle/Rim Glow" material appended to a renderer's materials draws its mesh
 /// again, added to the picture: a wash plus a rim brightening toward the silhouette, scaled by _Intensity (0: nothing).
-/// And "Bards/Inspiration Ring", the composer's unlit additive circle (a LineRenderer).</summary>
+/// And "Kettle/Additive Line", the composer's unlit additive circle (a LineRenderer).</summary>
 static class GlowChecks
 {
     const int W = 320, H = 180;
@@ -20,10 +20,10 @@ static class GlowChecks
         RenderModule.Register(r.Types);
         // Bards loads both shaders with Resources.Load<Shader>; the converter names them by the names they declare
         r.ReadFile = p => p == "resources.json"
-            ? System.Text.Encoding.UTF8.GetBytes("""{"names":{"InspirationGlow":"shader:Bards/Inspiration Glow","InspirationRing":"shader:Bards/Inspiration Ring"}}""")
+            ? System.Text.Encoding.UTF8.GetBytes("""{"names":{"InspirationGlow":"shader:Kettle/Rim Glow","InspirationRing":"shader:Kettle/Additive Line"}}""")
             : null;
-        Expect.That(ReferenceEquals(r.Resource("InspirationGlow", typeof(Shader)), Shader.Find("Bards/Inspiration Glow"))
-            && ReferenceEquals(r.Resource("InspirationRing", typeof(Shader)), Shader.Find("Bards/Inspiration Ring")), "Resources.Load<Shader> finds both by name");
+        Expect.That(ReferenceEquals(r.Resource("InspirationGlow", typeof(Shader)), Shader.Find("Kettle/Rim Glow"))
+            && ReferenceEquals(r.Resource("InspirationRing", typeof(Shader)), Shader.Find("Kettle/Additive Line")), "Resources.Load<Shader> finds both by name");
         var scene = r.Load(SceneFormat.Read(PostChecks.Valley(false), "valley"), "valley");
         int logged = 0;
         void Count(string level, string line) { if (line.Contains("Inspiration")) logged++; }
@@ -40,7 +40,7 @@ static class GlowChecks
             var plain = Draw();
 
             // as MuseObject does: a glow material made from the shader, appended to the renderer's materials
-            var glow = new Material(Shader.Find("Bards/Inspiration Glow")) { name = "Muse Glow (runtime)" };
+            var glow = new Material(Shader.Find("Kettle/Rim Glow")) { name = "Muse Glow (runtime)" };
             glow.SetColor("_Color", new Color(1, 0.85f, 0.45f));
             glow.SetFloat("_Power", 2.5f);
             glow.SetFloat("_Base", 0.15f);
@@ -106,7 +106,7 @@ static class GlowChecks
                 ring.SetPosition(i, new Vector3(MathF.Cos(a), MathF.Sin(a), 0) * 2.5f);
             }
             ring.widthMultiplier = 0.15f;
-            ring.sharedMaterial = new Material(Shader.Find("Bards/Inspiration Ring")) { name = "Inspiration Ring (runtime)" };
+            ring.sharedMaterial = new Material(Shader.Find("Kettle/Additive Line")) { name = "Inspiration Ring (runtime)" };
             ring.startColor = ring.endColor = new Color(1, 0.9f, 0.6f, 0.6f);
             var ringed = Draw();
             int ringPx = Changed(bare, ringed), ringDarker = Darker(bare, ringed);

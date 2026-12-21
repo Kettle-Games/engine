@@ -4,7 +4,7 @@ using Kettle.Render;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' foliage ("Bards/Foliage": ScatterField's trees, drawn with Graphics.RenderMeshInstanced): leaf
+/// <summary>Bards' foliage ("Kettle/Foliage": ScatterField's trees, drawn with Graphics.RenderMeshInstanced): leaf
 /// cards cut out of a dab atlas and turned to the view, bark, wind, vertex shades and the shadows they cast.</summary>
 static class FoliageChecks
 {
@@ -129,10 +129,10 @@ static class FoliageChecks
         var grove = Grove();
         var dab = Dab(true);
 
-        var bark = new Material(Shader.Find("Bards/Foliage")) { name = "bark", enableInstancing = true };
+        var bark = new Material(Shader.Find("Kettle/Foliage")) { name = "bark", enableInstancing = true };
         bark.SetColor("_BaseColor", new Color(0.45f, 0.3f, 0.2f));
         bark.SetFloat("_MarkAmount", 0);
-        var leaves = new Material(Shader.Find("Bards/Foliage")) { name = "leaves", enableInstancing = true };
+        var leaves = new Material(Shader.Find("Kettle/Foliage")) { name = "leaves", enableInstancing = true };
         leaves.SetFloat("_Leaves", 1); leaves.EnableKeyword("_LEAVES");
         leaves.SetTexture("_BaseMap", dab);
         leaves.SetColor("_LeafColor0", new Color(0.31f, 0.56f, 0.18f));
@@ -141,7 +141,7 @@ static class FoliageChecks
         leaves.SetFloat("_Billboard", 1);
         leaves.SetFloat("_WindSway", 1); leaves.SetFloat("_WindHeight", 4);
         bark.SetFloat("_WindSway", 1); bark.SetFloat("_WindHeight", 4);
-        Shader.SetGlobalVector("_BardsWind", Vector4.Zero);
+        Shader.SetGlobalVector("_Wind", Vector4.Zero);
         Shader.SetGlobalFloat("_GrassBenderCount", 0);
 
         byte[] Draw(Mesh mesh, bool shadows = true, Matrix4x4[] at = null)
@@ -185,11 +185,11 @@ static class FoliageChecks
         // still air without flutter keeps still; a gust moves them
         var still1 = Draw(tree); var still2 = Draw(tree);
         Expect.That(still1.AsSpan().SequenceEqual(still2), "still air: the same picture frame to frame");
-        Shader.SetGlobalVector("_BardsWind", new Vector4(0.3f, 0.1f, 0, 0.3f));
+        Shader.SetGlobalVector("_Wind", new Vector4(0.3f, 0.1f, 0, 0.3f));
         var gust1 = Draw(tree);
-        Shader.SetGlobalVector("_BardsWind", new Vector4(0.3f, 0.1f, 2.5f, 0.3f));
+        Shader.SetGlobalVector("_Wind", new Vector4(0.3f, 0.1f, 2.5f, 0.3f));
         var gust2 = Draw(tree);
-        Shader.SetGlobalVector("_BardsWind", Vector4.Zero);
+        Shader.SetGlobalVector("_Wind", Vector4.Zero);
         int moved = Changed(gust1, gust2);
         Expect.That(moved > W * H / 100, $"a gust sways the trees: {moved} pixels change");
 
