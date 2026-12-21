@@ -48,6 +48,7 @@ public sealed partial class TerrainSystem : ITerrainEditing
         {
             case TerrainTool.Paint: PaintOf(drawingData)?.Dab(drawing, dab, opacity, apply: true); break;
             case TerrainTool.Detail: DetailOf(drawingData, drawing.Kind)?.Dab(drawing, dab, opacity, apply: true); break;
+            case TerrainTool.Road: if (opacity >= 0.5f) MaskOf(drawingData, drawing.Kind)?.Segment(drawing, drawing.Dabs.Count - 1, apply: true); break;
             case TerrainTool.Scatter or TerrainTool.Erase: ScatterDab(drawingData, drawing, dab, drawing.Dabs.Count - 1, opacity); break;
             default: drawingData.DrawDab(drawing, dab, opacity); break;
         }
@@ -115,6 +116,7 @@ public sealed partial class TerrainSystem : ITerrainEditing
         foreach (var k in details.Keys.Where(k => k.data == d && !d.Detail.Any(m => m.Name == k.name)).ToList()) { details[k].PutBack(); runtime.AssetChanged(details[k].Map); details.Remove(k); }
         if (paints.TryGetValue(d, out var paint)) paint.Redo(); else if (Has(d, TerrainTool.Paint)) PaintOf(d, quiet: true)?.Redo();
         foreach (var m in d.Detail) DetailOf(d, m.Name)?.Redo(changed: true);
+        RedoMasks(d, changed: true);
         Shaped(d);
         Scatter();
     }
@@ -134,6 +136,7 @@ public sealed partial class TerrainSystem : ITerrainEditing
         {
             case TerrainTool.Paint: PaintOf(d)?.Redo(); break;
             case TerrainTool.Detail: foreach (var m in d.Detail) DetailOf(d, m.Name)?.Redo(changed: false); break;
+            case TerrainTool.Road: RedoMasks(d, changed: false); break;
             case TerrainTool.Scatter or TerrainTool.Erase: break;   // Settled replays them all
         }
     }
@@ -145,6 +148,7 @@ public sealed partial class TerrainSystem : ITerrainEditing
         {
             case TerrainTool.Paint: break;
             case TerrainTool.Detail: foreach (var m in d.Detail) if (details.TryGetValue((d, m.Name), out var ds)) runtime.AssetChanged(ds.Map); break;   // grass reads its map again
+            case TerrainTool.Road: foreach (var (key, m) in masks) if (key.data == d) runtime.AssetChanged(m.Map); break;
             case TerrainTool.Scatter or TerrainTool.Erase: Scatter(); break;
             default: d.Settle(); Shaped(d); break;
         }
@@ -168,10 +172,11 @@ public sealed partial class TerrainSystem : ITerrainEditing
     /// <summary>A loaded terrain's painted pictures and props, from its strokes (as it loads, and as scenes load).</summary>
     void Strokes(TerrainData d)
     {
-        bool paint = false, detail = false;
+        bool paint = false, detail = false, road = false;
         foreach (var l in d.Layers)
-            foreach (var s in l.Strokes) { paint |= s.Tool == TerrainTool.Paint; detail |= s.Tool == TerrainTool.Detail; }
+            foreach (var s in l.Strokes) { paint |= s.Tool == TerrainTool.Paint; detail |= s.Tool == TerrainTool.Detail; road |= s.Tool == TerrainTool.Road; }
         if (paint) PaintOf(d)?.Redo();
+        if (road) RedoMasks(d, changed: true);
         if (detail) foreach (var m in d.Detail) DetailOf(d, m.Name)?.Redo(changed: true);
     }
 
