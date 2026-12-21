@@ -565,3 +565,23 @@ camera, and the stopped view (no sim) looked hazier than Play. When the thumbnai
 every frame, the reset step ran in time, and the check passed. Each queued blit now keeps its own values from when
 it was asked for (`Graphics.BlitCommand.Values`). A reset in a step dropped from a full queue is carried into the next
 step. render-ground-fog runs three undrawn steps, then draws, and expects the fog to look as it does without the sim.
+
+### The caravan screen's 4.8 GB (Camera.Render slot pictures, 20 Dec)
+
+SlotPreviews draws each instrument and outfit slot once with one studio camera, into its own cached 192² texture.
+Kettle used to make a whole SceneRenderer for each texture, and each one compiled all ~30 pipelines and made its own
+targets and shadow atlas. On lavapipe that was ~120 MB per texture, never given back, so the screen cost 4.8 GB
+(engine's soak: 1317 → 6142 MB).
+
+Now:
+- **Pipelines are shared.** Every renderer on a device with the same shaders uses the same pipelines, counted
+  (`SceneRenderer.Pipeline`/`Release`). A camera's renderer and the editor's thumbnail stage compile none of their own.
+- **One renderer per camera, not per texture.** Each texture keeps its own picture, copied from the camera's output
+  in the same frame (the `copy-out` pass). A renderer drawing a different texture than last time turns TAA off.
+- **Clean-up.** A texture's picture is freed when the texture is released, and a camera's renderer when the camera
+  is destroyed.
+
+Results:
+- The same soak now goes 1298 → 1607 MB, with the screen open and every slot drawn.
+- render-camera-targets: 20 slots from one camera add 40 MB, from 1 renderer, in 0.3 s. Before, they added 2.5 GB
+  and took 18 s.

@@ -39,19 +39,19 @@ public sealed partial class SceneRenderer
         var d = Device;
         using (var vs = d.CreateShader(Shaders("post", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("post", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 4, uniformBuffers: 1))
-            postPipeline = d.CreatePipeline(new PipelineDesc { Name = "post", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb });
+            postPipeline = Pipeline(new PipelineDesc { Name = "post", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb });
         using (var vs = d.CreateShader(Shaders("bloom", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("bloom", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 2, uniformBuffers: 1))
-            bloomPipeline = d.CreatePipeline(new PipelineDesc { Name = "bloom", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
+            bloomPipeline = Pipeline(new PipelineDesc { Name = "bloom", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
         using (var vs = d.CreateShader(Shaders("dof", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("dof", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 2, uniformBuffers: 1))
-            dofPipeline = d.CreatePipeline(new PipelineDesc { Name = "dof", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
+            dofPipeline = Pipeline(new PipelineDesc { Name = "dof", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba16F });
         pointSampler = d.CreateSampler(linear: false);
     }
 
     void DisposePost()
     {
-        postPipeline.Dispose(); bloomPipeline.Dispose(); dofPipeline.Dispose(); pointSampler.Dispose();
+        Release(postPipeline); Release(bloomPipeline); Release(dofPipeline); pointSampler.Dispose();
     }
 
     /// <summary>The frame's passes for these effects: shadows, forward, then bloom and depth of field when on, the

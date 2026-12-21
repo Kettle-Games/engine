@@ -51,7 +51,7 @@ public sealed partial class SceneRenderer
         if (p != null) return p;
         using var vs = Device.CreateShader(Shaders("glassline", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1);
         using var ps = Device.CreateShader(Shaders("glassline", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1);
-        p = Device.CreatePipeline(new PipelineDesc { Name = "glass line", Vertex = vs, Fragment = ps, Color = srgb ? GpuFormat.Rgba8Srgb : GpuFormat.Rgba8, Blend = Platform.BlendMode.Alpha });
+        p = Pipeline(new PipelineDesc { Name = "glass line", Vertex = vs, Fragment = ps, Color = srgb ? GpuFormat.Rgba8Srgb : GpuFormat.Rgba8, Blend = Platform.BlendMode.Alpha });
         return p;
     }
 
@@ -94,5 +94,5 @@ public sealed partial class SceneRenderer
         glassLineCount = 0;
     }
 
-    void DisposeGlassLines() { glassSrgb?.Dispose(); glassUnorm?.Dispose(); }
+    void DisposeGlassLines() { Release(glassSrgb); Release(glassUnorm); }
 }

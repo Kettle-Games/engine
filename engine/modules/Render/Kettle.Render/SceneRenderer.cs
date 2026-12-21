@@ -157,7 +157,7 @@ public sealed partial class SceneRenderer : IDisposable
             for (int i = 0; i < 6; i++)
             {
                 bool blend = i >= 2, twoSided = (i & 1) != 0;
-                lit[i] = device.CreatePipeline(new PipelineDesc
+                lit[i] = Pipeline(new PipelineDesc
                 {
                     Name = (i >= 4 ? "lit-add" : blend ? "lit-blend" : "lit") + (twoSided ? "-2s" : ""), Vertex = vs, Fragment = ps,
                     Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
@@ -183,7 +183,7 @@ public sealed partial class SceneRenderer : IDisposable
         CreateParticles();
         using (var vs = device.CreateShader(shaders("shadow", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1))
         using (var ps = device.CreateShader(shaders("shadow", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain"))
-            shadowCaster = device.CreatePipeline(new PipelineDesc
+            shadowCaster = Pipeline(new PipelineDesc
             {
                 Name = "shadow", Vertex = vs, Fragment = ps, DepthOnly = true,
                 Attributes = new[] { new VertexAttribute(0, VertexFormat.Float3, 0) },
@@ -1022,6 +1022,50 @@ public sealed partial class SceneRenderer : IDisposable
 
     public void UseSceneCamera() { customView = false; shotCamera = false; }
 
+    // Pipelines are the same for every renderer on a device drawing with the same shaders: made once and counted, so a
+    // camera's texture renderer (Camera.Render's slot pictures, mirrors) or the editor's thumbnail stage costs no
+    // pipelines of its own. A driver compiles each one; on lavapipe a renderer's set was ~120 MB that a disposed
+    // renderer never gave back (the caravan screen's slot pictures: 4.8 GB).
+    readonly record struct PipelineKey(object Shaders, string Name, GpuFormat Color, bool HasDepth, DepthTest DepthTest, bool DepthWrite,
+        CullMode Cull, Platform.BlendMode Blend, bool DepthOnly, float DepthBias, float SlopeBias, int Stride, int Attributes);
+    static readonly Dictionary<(GpuDevice, PipelineKey), (GpuPipeline pipeline, int users)> sharedPipelines = new();
+    static readonly Dictionary<GpuPipeline, (GpuDevice, PipelineKey)> sharedKeys = new();
+
+    /// <summary>How many distinct pipelines all renderers hold (checks).</summary>
+    public static int PipelinesMade { get { lock (sharedPipelines) return sharedPipelines.Count; } }
+
+    GpuPipeline Pipeline(in PipelineDesc d)
+    {
+        var key = (Device, new PipelineKey(Shaders, d.Name, d.Color, d.HasDepth, d.DepthTest, d.DepthWrite, d.Cull, d.Blend, d.DepthOnly,
+            d.DepthBias, d.SlopeBias, d.Stride, d.Attributes?.Length ?? 0));
+        lock (sharedPipelines)
+        {
+            if (sharedPipelines.TryGetValue(key, out var had))
+            {
+                sharedPipelines[key] = (had.pipeline, had.users + 1);
+                return had.pipeline;
+            }
+            var p = Device.CreatePipeline(d);
+            sharedPipelines[key] = (p, 1);
+            sharedKeys[p] = key;
+            return p;
+        }
+    }
+
+    static void Release(GpuPipeline p)
+    {
+        if (p == null) return;
+        lock (sharedPipelines)
+        {
+            if (!sharedKeys.TryGetValue(p, out var key)) { p.Dispose(); return; }
+            var had = sharedPipelines[key];
+            if (had.users > 1) { sharedPipelines[key] = (p, had.users - 1); return; }
+            sharedPipelines.Remove(key);
+            sharedKeys.Remove(p);
+        }
+        p.Dispose();
+    }
+
     public void Dispose()
     {
         Device.WaitIdle();
@@ -1033,8 +1077,8 @@ public sealed partial class SceneRenderer : IDisposable
         clusterIndexBuffer.Dispose();
         linear.Dispose();
         shadowSampler.Dispose();
-        shadowCaster.Dispose();
-        foreach (var p in lit) p.Dispose();
+        Release(shadowCaster);
+        foreach (var p in lit) Release(p);
         DisposeMaterials();
         DisposePost();
         DisposeTaa();

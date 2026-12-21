@@ -72,14 +72,14 @@ public sealed partial class SceneRenderer
     {
         using var vs = Device.CreateShader(Shaders("terrain", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain", uniformBuffers: 1);
         using var ps = Device.CreateShader(Shaders("terrain", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 6, uniformBuffers: 3, storageBuffers: 3);
-        groundPipeline = Device.CreatePipeline(new PipelineDesc
+        groundPipeline = Pipeline(new PipelineDesc
         {
             Name = "terrain", Vertex = vs, Fragment = ps, Attributes = attributes, Stride = Vertex.Stride, Color = GpuFormat.Rgba16F,
             HasDepth = true, DepthTest = DepthTest.Less, DepthWrite = true, Cull = CullMode.Back, Blend = Platform.BlendMode.Opaque,
         });
     }
 
-    void DisposeTerrain() => groundPipeline?.Dispose();
+    void DisposeTerrain() => Release(groundPipeline);
 
     /// <summary>GroundDetail's globals into this frame's uniforms, and its road mask (as data); false while it's off.
     /// Read once a terrain draw (a handful of dictionary reads, no allocation once the mask is on the GPU).</summary>

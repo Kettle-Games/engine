@@ -33,18 +33,18 @@ public sealed partial class SceneRenderer
         var d = Device;
         using (var vs = d.CreateShader(Shaders("post", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("post", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 4, uniformBuffers: 1))
-            postLdrPipeline = d.CreatePipeline(new PipelineDesc { Name = "post-ldr", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8 });
+            postLdrPipeline = Pipeline(new PipelineDesc { Name = "post-ldr", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8 });
         using (var vs = d.CreateShader(Shaders("easu", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("easu", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1))
-            easuPipeline = d.CreatePipeline(new PipelineDesc { Name = "easu", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8 });
+            easuPipeline = Pipeline(new PipelineDesc { Name = "easu", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8 });
         using (var vs = d.CreateShader(Shaders("rcas", ShaderStage.Vertex), ShaderStage.Vertex, "VSMain"))
         using (var ps = d.CreateShader(Shaders("rcas", ShaderStage.Fragment), ShaderStage.Fragment, "PSMain", samplers: 1, uniformBuffers: 1))
-            rcasPipeline = d.CreatePipeline(new PipelineDesc { Name = "rcas", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb });
+            rcasPipeline = Pipeline(new PipelineDesc { Name = "rcas", Vertex = vs, Fragment = ps, Color = GpuFormat.Rgba8Srgb });
     }
 
     void DisposeUpscale()
     {
-        postLdrPipeline.Dispose(); easuPipeline.Dispose(); rcasPipeline.Dispose();
+        Release(postLdrPipeline); Release(easuPipeline); Release(rcasPipeline);
     }
 
     void CompileGraph() => graph.Compile(result, Width, Height, RenderWidth, RenderHeight);
