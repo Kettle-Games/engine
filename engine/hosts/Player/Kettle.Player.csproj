@@ -21,6 +21,13 @@
   <ItemGroup Condition="'$(KettleGamePlugins)' != ''">
     <Reference Include="$(KettleGamePlugins)/*.dll" />
   </ItemGroup>
+  <PropertyGroup>
+    <!-- the direct GPU back ends (Kettle.Gpu.Vulkan, milestone 15's ultra tier) are trimmed out unless asked for -->
+    <KettleGpuDirect Condition="'$(KettleGpuDirect)' == ''">false</KettleGpuDirect>
+  </PropertyGroup>
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Kettle.Gpu.Direct" Value="$(KettleGpuDirect)" Trim="true" />
+  </ItemGroup>
   <ItemGroup>
     <!-- the game's behaviours are found by reflection: keep every type and field of this assembly ahead of time -->
     <TrimmerRootAssembly Include="kettle-player" />

@@ -408,6 +408,8 @@ public static class Builder
         if (plugins != null) args.Add("-p:KettleGamePlugins=" + plugins);
         // a build to profile keeps Tracy's client (shipped builds leave it out)
         if (Environment.GetEnvironmentVariable("KETTLE_PROFILE_BUILD") == "1") args.Add("-p:KettleProfile=true");
+        // the direct GPU back ends (ultra tier) only in a player built for them
+        if (target.Quality == "ultra" || Environment.GetEnvironmentVariable("KETTLE_GPU_DIRECT") == "1") args.Add("-p:KettleGpuDirect=true");
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         // each .NET iOS release needs a given Xcode: KETTLE_XCODE names one (an Xcode_N.app) when the Mac's default differs
@@ -562,6 +564,8 @@ public static class Builder
         if (plugins != null) args.Add("-p:KettleGamePlugins=" + plugins);
         // a build to profile keeps Tracy's client (shipped builds leave it out)
         if (Environment.GetEnvironmentVariable("KETTLE_PROFILE_BUILD") == "1") args.Add("-p:KettleProfile=true");
+        // the direct GPU back ends (ultra tier) only in a player built for them
+        if (target.Quality == "ultra" || Environment.GetEnvironmentVariable("KETTLE_GPU_DIRECT") == "1") args.Add("-p:KettleGpuDirect=true");
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;

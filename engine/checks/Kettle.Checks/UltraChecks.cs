@@ -1,3 +1,5 @@
+using System.Text;
+using Kettle.Pipeline;
 using Kettle.Render;
 
 namespace Kettle.Checks;
@@ -11,8 +13,8 @@ static class UltraChecks
     static void Capabilities()
     {
         using var rr = RenderChecks.NewRenderer(64, 36);
-        var caps = rr.Capabilities;
-        Expect.That(ReferenceEquals(caps, rr.Capabilities), "asked once, then kept");
+        var caps = Kettle.Gpu.Vulkan.GpuCapabilities.Of(rr.Device);
+        Expect.That(ReferenceEquals(caps, Kettle.Gpu.Vulkan.GpuCapabilities.Of(rr.Device)), "asked once, then kept");
         Expect.Equal("sdl", caps.BackEnd, "the back end");
         Expect.That(!caps.BackEndHas, "SDL3 GPU can't reach ray queries");
         bool lavapipe = rr.Device.Driver == "vulkan" && rr.Device.Adapter.Contains("llvmpipe", StringComparison.OrdinalIgnoreCase);
@@ -32,5 +34,33 @@ static class UltraChecks
         Expect.That(!rr.RayTracing, "no ray-traced passes on SDL3 GPU");
         Expect.Equal(2048, rr.ShadowResolution, "the ultra settings still apply");
         Note.Add($"{rr.Device.Driver}: {caps}");
+    }
+
+    /// <summary>The direct GPU back ends stay out of the default player: the trimmer drops Kettle.Gpu.Vulkan unless the
+    /// player is built for them (KettleGpuDirect: an ultra target, or KETTLE_GPU_DIRECT=1). Found by the probe's call
+    /// names, which only its code holds.</summary>
+    [Check("gpu-direct-trimmed", Slow = true, Order = 12)]
+    static void DirectTrimmed()
+    {
+        if (Targets.HostOs != "linux") throw new SkipCheck("built on Linux");
+        var meadow = Project.Load(Paths.Of("games/Meadow"));
+        static bool Holds(string file, string text)
+        {
+            var bytes = File.ReadAllBytes(file);
+            return bytes.AsSpan().IndexOf(Encoding.ASCII.GetBytes(text)) >= 0
+                || bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(text)) >= 0;
+        }
+        const string Marker = "vkCreateInstance";   // a call name only the probe holds (a literal, UTF-16 in the binary)
+        var plain = Builder.Build(meadow, "linux", Paths.Scratch("gpu-direct-off"));
+        long plainKb = new FileInfo(plain.Player).Length / 1024;
+        Expect.That(!Holds(plain.Player, Marker), "the default player has no direct GPU back end");
+        string was = Environment.GetEnvironmentVariable("KETTLE_GPU_DIRECT");
+        Environment.SetEnvironmentVariable("KETTLE_GPU_DIRECT", "1");
+        Builder.Result direct;
+        try { direct = Builder.Build(meadow, "linux", Paths.Scratch("gpu-direct-on")); }
+        finally { Environment.SetEnvironmentVariable("KETTLE_GPU_DIRECT", was); }
+        long directKb = new FileInfo(direct.Player).Length / 1024;
+        Expect.That(Holds(direct.Player, Marker), "a player built for the direct back ends has them");
+        Note.Add($"default player {plainKb} KB without them; {directKb} KB with them");
     }
 }

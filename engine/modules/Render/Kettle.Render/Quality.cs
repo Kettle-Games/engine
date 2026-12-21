@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Kettle.Render;
 
 /// <summary>How much the renderer does: a target's profile picks one (build.json "quality"), and a player can be
@@ -44,9 +46,7 @@ public sealed partial class SceneRenderer
                 if (!toldUltra)
                 {
                     toldUltra = true;
-                    var caps = Capabilities;
-                    Log.Info(RayTracing ? $"ultra: ray-traced passes on ({caps})"
-                        : $"ultra: its settings without ray-traced passes: {(caps.RayQuery ? "the GPU has ray queries but this back end can't reach them" : "no ray queries")} ({caps})");
+                    Log.Info(GpuDirect.IsSupported ? TellUltra() : "ultra: its settings without ray-traced passes (this player is built without the direct GPU back ends)");
                 }
                 break;
         }
@@ -54,13 +54,30 @@ public sealed partial class SceneRenderer
 
     bool toldUltra;
 
-    /// <summary>The ultra tier's ray-traced passes can run: the GPU has ray queries and the device's back end reaches
-    /// them (never on SDL3 GPU; milestone 15's direct back ends).</summary>
-    public bool RayTracing => quality == RenderQuality.Ultra && Capabilities is { RayQuery: true, BackEndHas: true };
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    string TellUltra()
+    {
+        var caps = Kettle.Gpu.Vulkan.GpuCapabilities.Of(Device);
+        return caps is { RayQuery: true, BackEndHas: true } ? $"ultra: ray-traced passes on ({caps})"
+            : $"ultra: its settings without ray-traced passes: {(caps.RayQuery ? "the GPU has ray queries but this back end can't reach them" : "no ray queries")} ({caps})";
+    }
 
-    /// <summary>What the GPU can do beyond SDL3 GPU (asked once a device, on first use).</summary>
-    public Kettle.Gpu.Vulkan.GpuCapabilities Capabilities => Kettle.Gpu.Vulkan.GpuCapabilities.Of(Device);
+    /// <summary>The ultra tier's ray-traced passes can run: a player built with the direct back ends, the GPU has ray
+    /// queries and the device's back end reaches them (never on SDL3 GPU; milestone 15's direct back ends).</summary>
+    public bool RayTracing => quality == RenderQuality.Ultra && GpuDirect.IsSupported && DirectRayTracing();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    bool DirectRayTracing() => Kettle.Gpu.Vulkan.GpuCapabilities.Of(Device) is { RayQuery: true, BackEndHas: true };
 
     /// <summary>"low", "medium", "high" or "ultra" (any case).</summary>
     public static bool TryParseQuality(string s, out RenderQuality q) => Enum.TryParse(s, ignoreCase: true, out q) && Enum.IsDefined(q);
+}
+
+/// <summary>Whether the direct GPU back ends (Kettle.Gpu.Vulkan, milestone 15) are in this build. On by default (the
+/// editor, checks); the player is published without them unless it's built for them (KettleGpuDirect: a target at
+/// ultra quality, or KETTLE_GPU_DIRECT=1), and the trimmer then drops every call into them.</summary>
+static class GpuDirect
+{
+    [System.Diagnostics.CodeAnalysis.FeatureSwitchDefinition("Kettle.Gpu.Direct")]
+    internal static bool IsSupported => !AppContext.TryGetSwitch("Kettle.Gpu.Direct", out bool on) || on;
 }
