@@ -470,8 +470,8 @@ public sealed partial class StudioShell
         var c = ui.Canvas;
         var b = brushKind;
         float x = body.X + 14, w = body.W - 28, y = body.Y + 12;
-        c.Text(x, y, b.Name, Theme.Text, TextSize.Large);
-        y += c.LineHeight(TextSize.Large) + 2;
+        c.Text(x, y, b.Name, Theme.Text, TextSize.LargeBold);
+        y += c.LineHeight(TextSize.LargeBold) + 2;
         c.Text(x, y, BrushSubtitle(), Theme.Text with { a = 0.85f }, TextSize.Small);
         y += c.LineHeight(TextSize.Small) + 12;
 
@@ -677,7 +677,7 @@ public sealed partial class StudioShell
         var c = ui.Canvas;
         c.Text(x, y, label, Theme.Text, TextSize.Small);
         y += c.LineHeight(TextSize.Small) + 4;
-        float chipW = MathF.Max(66, MathF.Ceiling(c.Measure(chip, TextSize.Small)) + 16);
+        float chipW = MathF.Max(66, MathF.Ceiling(c.Measure(chip, TextSize.Mono)) + 16);
         var track = new Rect(x, y, w - chipW - 10, 26);
         ui.Place(id, track);
         var input = ui.Input;
@@ -695,7 +695,7 @@ public sealed partial class StudioShell
         c.RoundFill(new Rect(track.X + track.W * t - 6, cy - 6, 12, 12), 6, Color.white);
         var cr = new Rect(track.Right + 10, y, chipW, 26);
         c.RoundFill(cr, 7, FocusChrome.HoverFill);
-        c.Text(cr.Right - 8 - c.Measure(chip, TextSize.Small), ui.TextY(cr, TextSize.Small), chip, Theme.Text, TextSize.Small);
+        c.Text(cr.Right - 8 - c.Measure(chip, TextSize.Mono), ui.TextY(cr, TextSize.Mono), chip, Theme.Text, TextSize.Mono);
         return y + 26 + 10;
     }
     Action<float> setRadius, setPower, setDensity;

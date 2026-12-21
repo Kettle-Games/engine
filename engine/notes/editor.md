@@ -5,6 +5,80 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 28, step 1 (board pass on the converted Bards Overworld):** I shot every board's state on the Overworld and put
+it side by side with its board, the board above and ours below, in `docs/status/editor/pass/*.jpg`. The R10RunTest,
+R10RunEdit, R5StopToast, R3*, R4Solid and R7* pictures are after the fixes below; the rest are from before them.
+
+Fixed in this step, most visible first:
+- **Glass and control fills were about twice too light.** The UI target is sRGB, so the GPU blends in linear light,
+  while the boards blend sRGB values the way CSS does. `ui.hlsl` now does two things:
+  - Glass lays its tint in sRGB, with the blur saturated ×1.4. The tint's alpha goes from .50 to .74 over a bright
+    scene, where the blur is also dimmed ×.8 (spec §2).
+  - A see-through fill's alpha is remapped so it matches the sRGB blend over a Frost panel. Chips, Share, choices and
+    hover fills now measure like the board's.
+- **Solid panels** use `panelSolid` #1E2422 (Frost theme), not the glass tint made opaque.
+- **The world's gizmo and labels no longer draw over the run pill.** The run pill is now drawn after the scene overlay.
+- **Selection in the world** (4.8):
+  - selected: a 2 px rounded (r10) accent outline with a soft glow, and an accent tag 6 px under it (19 high, 700);
+  - hovered: a dashed white outline with a plain label.
+- **Transform's Rotation and Scale are always X/Y/Z chips**, as the spec and R3Both show. Before, a Y-only rotation or a
+  uniform scale was folded into a single field.
+- **Fewer changed-dots.** Transform fields and fields with no known default no longer get the dot. Other fields still
+  get it when they differ from the code default.
+- **Twisties** are small filled triangles (▸ ▾), not chevrons: hierarchy, scene headers and component headers.
+- **Tool pill:**
+  - no divider before ▾, which is now 24 wide;
+  - the pill sits 16 from the bottom (it was 12).
+- **Someone else's field** (4.7): radius 9, a 1.5 px ring over a 20 % fill, and their tab at the top left (12 high).
+  `UiCanvas.RoundOutline` is new.
+- **Stop's toast:**
+  - "**3 changes**" is drawn 700;
+  - the strong button's text is 700;
+  - a toast lasts 4 s.
+- **Brushes:** the brush title is 14/700, and the slider value chips use the mono face.
+
+Still different, most visible first (next steps):
+1. **Kettle menu (R4Menu)** is the old design. The board has a project tile with name and asset count, keys at the
+   right, rules between groups, a Theme › submenu (250 wide, with the theme list and highlight swatches), and is 280 wide.
+2. **Tools in the pill (R4Tools)** is one column 378 wide. The board has two columns 520 wide, `bottom: 112`, small-caps
+   groups, and Reset in the footer.
+3. **Nothing selected (R3NothingSelected):** our scene settings use the field layout. The board has label/value rows
+   (label 88), colour swatches, and wrapped text.
+4. **Console (R4Console):**
+   - entries have no 20×20 icon tiles and no where column;
+   - there is no right pane (exception, buttons, stack);
+   - we have an extra command line.
+5. **Library tiles** are 70 px and square. The board's are 84 px, radius 14, 6 columns, with coloured thumbnails. The
+   scrim behind the library is weak.
+6. **Pause before Play (R10StartPaused):** there is no tooltip "Starts paused · Step to advance a frame · F2".
+7. **Several selected (R4Multi):**
+   - the chips are accent where the board's are grey;
+   - the "on only some" list's links overlap the text.
+8. **People popover:**
+   - "Follow…" is clipped at the right;
+   - the buttons are too wide;
+   - "You" and "Copy invite link" are not 600/700.
+9. **Text weights:**
+   - 600 is missing on row and choice labels, Library, and Save play mode edits (we only have 400 or 700);
+   - the Library, Console and Prefabs titles are not bold.
+10. **Not built yet:**
+    - the brush wheel (R7Wheel, hold Tab);
+    - the error toast's 22×22 danger tile (R4Error, not shot: a script can't raise a game error yet);
+    - R4BrightAdaptive was not shot on its own; the adaptive tint is in.
+11. **Small:**
+    - inspector and hierarchy scrollbars show;
+    - the "spawned" tag cuts names with no ellipsis;
+    - the camera list's current row has no fill and rows are 32 high (spec 30);
+    - Alt key badges are not mono;
+    - the tooltip key cap is not mono 700;
+    - the selection box is the renderer's bounds, which on the converted horse covers only part of it.
+
+Where the spec and the boards disagree:
+- **Play's width:** the boards draw Play about 86 wide; the spec says three equal thirds (72), which is what we draw.
+- **The camera list:** the spec centres it on its button; the board draws it about 65 px right.
+- **Terrain in the pill:** it's in the pill per 4.15; the R10 boards were drawn without it.
+- **Default tool:** the boards show Select; ours starts on Move.
+
 **Round 27, step 3j (module-sizes):** the module-sizes check failed: Kettle.UI was 215 KB, over its 128 KB budget,
 because Go Mono was embedded in it. Go Mono now ships beside the editor as a file, `hosts/Editor/Fonts/GoMono.ttf`, and
 `Theme.GoMono()` reads it. I tried embedding it in Kettle.Shell first, but that went over Kettle.Shell's 192 KB budget.
