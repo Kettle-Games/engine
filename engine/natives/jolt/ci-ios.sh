@@ -10,13 +10,12 @@ rm -rf ~/.nuget/packages/kettle.jolt.native.ios out/feed/Kettle.Jolt.Native.iOS.
 dotnet pack packages/Kettle.Jolt.Native.iOS -c Release -o out/feed --nologo -v quiet
 dotnet run --project probe/Desktop -c Release --nologo -v quiet > out/osx.txt
 
-build_probe() {   # $1 = nativeaot | mono
+build_probe() {   # $1 = mono
   rm -rf probe/Ios/bin probe/Ios/obj
-  # NativeAOT, as the Kettle player on a device. The iOS SDK refuses `dotnet publish` for a simulator; _IsPublishing=true
-  # is what publish sets and what the SDK keys NativeAOT on (Xamarin.Shared.Sdk.props: _UseNativeAot). A plain build
-  # runs Mono, as the engine's own simulator check does.
-  local extra=(); [ "$1" = nativeaot ] && extra=(-p:_IsPublishing=true)
-  dotnet build probe/Ios -c Release -r iossimulator-arm64 --nologo -v quiet "${extra[@]}" -p:EnableCodeSigning=false -p:ValidateXcodeVersion=false || return 1
+  # a simulator app is a Release build, which runs Mono, as the engine's own simulator check does (the iOS SDK publishes,
+  # and so compiles with NativeAOT, for devices only; forcing it with _IsPublishing=true fails in the SDK's
+  # install_name_tool step)
+  dotnet build probe/Ios -c Release -r iossimulator-arm64 --nologo -v quiet -p:EnableCodeSigning=false -p:ValidateXcodeVersion=false || return 1
   APP="$(find probe/Ios/bin/Release -name 'JoltProbe.Ios.app' -type d | head -1)"
   # as engine/pipeline's Builder does: drop each binary's linker signature, sign it ad hoc, then the bundle
   # (re-signing only the bundle over the linker's signature gets the app killed at launch: "Code Signature Invalid")
@@ -37,7 +36,7 @@ for rt in sorted((k for k in d if "iOS" in k), reverse=True):
 echo "simulator: $UDID"
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
-run_probe() {   # $1 = nativeaot | mono
+run_probe() {   # $1 = mono
   xcrun simctl install "$UDID" "$APP"
   xcrun simctl terminate "$UDID" games.kettle.joltprobe 2>/dev/null || true
   DATA="$(xcrun simctl get_app_container "$UDID" games.kettle.joltprobe data)"
@@ -51,7 +50,19 @@ run_probe() {   # $1 = nativeaot | mono
 }
 
 status=0
-for mode in nativeaot mono; do
+# NativeAOT, as the Kettle player ships: publish for a device (unsigned; it can't run here) and check that joltc's
+# functions were linked into the executable directly
+echo "=== iOS device (ios-arm64), NativeAOT: link only ==="
+rm -rf probe/Ios/bin probe/Ios/obj
+if dotnet publish probe/Ios -c Release -r ios-arm64 --nologo -v quiet -p:EnableCodeSigning=false -p:ValidateXcodeVersion=false; then
+  EXE="$(find probe/Ios/bin/Release -path '*ios-arm64*' -name 'JoltProbe.Ios' -type f -perm -u+x | head -1)"
+  n="$(nm "$EXE" 2>/dev/null | grep -c ' [Tt] _JPH_' || true)"
+  echo "NativeAOT device executable: $EXE, $(du -h "$EXE" | cut -f1), $n joltc functions linked in"
+  [ "$n" -gt 100 ] || { echo "FAIL: joltc isn't linked into the NativeAOT executable"; status=1; }
+else
+  echo "FAIL: NativeAOT device publish"; status=1
+fi
+for mode in mono; do
   echo "=== iOS simulator, $mode ==="
   if build_probe "$mode" && run_probe "$mode"; then
     echo "--- iOS simulator, $mode (Kettle.Jolt.Native.iOS) ---"; cat "out/ios-simulator-$mode.txt"
