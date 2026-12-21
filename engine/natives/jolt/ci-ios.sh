@@ -27,8 +27,16 @@ echo "simulator: $UDID"
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
 xcrun simctl install "$UDID" "$APP"
-# --console-pty connects the app's stdout here; the probe exits by itself after 60 steps
-xcrun simctl launch --console-pty --terminate-running-process "$UDID" games.kettle.joltprobe | tr -d '\r' > out/ios-simulator.txt || true
-cat out/ios-simulator.txt
+xcrun simctl terminate "$UDID" games.kettle.joltprobe 2>/dev/null || true
+DATA="$(xcrun simctl get_app_container "$UDID" games.kettle.joltprobe data)"
+rm -f "$DATA/Documents/jolt-probe.txt"
+xcrun simctl launch "$UDID" games.kettle.joltprobe
+# the probe writes its lines into the app's Documents folder and exits; wait for its last line (up to 2 minutes)
+for _ in $(seq 1 60); do grep -q '^jolt-probe exit' "$DATA/Documents/jolt-probe.txt" 2>/dev/null && break; sleep 2; done
+cp "$DATA/Documents/jolt-probe.txt" out/ios-simulator.txt 2>/dev/null || { echo "FAIL: the probe wrote nothing"; \
+  xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "JoltProbe.Ios"' 2>/dev/null | tail -40
+  for f in ~/Library/Logs/DiagnosticReports/JoltProbe*; do [ -f "$f" ] && head -80 "$f"; done; exit 1; }
+echo "--- macOS (official JoltPhysics.Native) ---"; cat out/osx.txt
+echo "--- iOS simulator (Kettle.Jolt.Native.iOS) ---"; cat out/ios-simulator.txt
 "$HERE/probe/compare.sh" out/osx.txt out/ios-simulator.txt
 "$HERE/probe/compare.sh" probe/expected-linux-x64.txt out/ios-simulator.txt || echo "(differs from Linux x64: see above; the Mac reference is the one that must match)"
