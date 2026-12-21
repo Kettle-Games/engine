@@ -149,10 +149,10 @@ public abstract class TMP_Text : Graphic
 
     bool Wraps => textWrappingMode is TextWrappingModes.Normal or TextWrappingModes.PreserveWhitespace;
 
-    /// <summary>Synthetic bold's edge offset in ems per unit of the font's boldStyle. TextMesh Pro dilates its
-    /// distance field by boldStyle / 4 / 2 of its value range (scaled by about 0.9), a range of twice the gradient
-    /// scale (10 texels) on an atlas sampled at 86 px an em (Liberation Sans SDF): 0.75 → ≈ 0.02 em each side.</summary>
-    const float BoldEmPerStyle = 0.0262f;
+    /// <summary>Synthetic bold's edge offset in ems per unit of the font's boldStyle (TextMesh Pro dilates its
+    /// distance field by boldStyle). Matched by eye to Unity's own shot of Bards' journal title: 0.75 → 0.03 em each
+    /// side, about Liberation Sans Bold's stems.</summary>
+    const float BoldEmPerStyle = 0.04f;
 
     internal UiTextStyle Style(CanvasDrawer drawer, float size, float alpha)
     {

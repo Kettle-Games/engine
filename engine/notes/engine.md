@@ -305,10 +305,11 @@ docs/status/unity-vs-kettle-ui.png.
     (diamonds in Unity, squares here before). This also fixes CaptureDots' lines and the compass's turned marker.
   - TMP Italic draws as TMP does, a shear of the font's italicStyle (35: 0.35 of the height above the baseline).
   - Text is in Bards' own font. TMP Settings' default font (Liberation Sans, OFL, its licence beside it) comes over
-    with the settings TMP synthesises bold with. Bold is the regular face thickened (boldStyle, ≈0.02 em each side)
-    and spaced (boldSpacing, 7 hundredths of an em a letter), as TMP draws it, not a bold font. Before, Kettle drew
-    the system's sans (DejaVu on Linux, wider), so "Q" and "M" key chips measured wider than Bards' disc limit and
-    became plates. Now they're discs, as in Unity.
+    with the settings TMP synthesises bold with. Bold is the regular face thickened (boldStyle: 0.03 em each side,
+    matched by eye to Unity's journal title) and spaced (boldSpacing, 7 hundredths of an em a letter), as TMP draws
+    it, not a bold font. Before, Kettle drew the system's sans (DejaVu on Linux, wider), so "Q" and "M" key chips
+    measured wider than Bards' disc limit and became plates. Now they're discs, as in Unity. Small dark regular text
+    (the journal's "First noted…" chip) still looks a little lighter than Unity's distance-field text.
   - Mouse key captions read "Delta" and "Scroll", not the control names.
 - **Not bugs, the harness:**
   - The HUD camera close to the caravan with the player out of view comes from render's `--stand Caravan:-z:1.6`:
@@ -317,6 +318,10 @@ docs/status/unity-vs-kettle-ui.png.
   - "Swell / G major, 4/4" shows for 3.5 s and fades over 0.8 s after a zone change. Render's shot came later.
   - "Night falls." is raised only on a day-to-night change. Unity's run started in the morning (its journal says
     so) and Kettle's at 23:00.
+  - The zone title and the "Open caravan" prompt under an open menu: Bards' own order. Their canvases sort at 50
+    and 5, the map and journal at 90 with a 0.82 backdrop, and nothing hides them. Unity's journal shot shows the
+    same title under the backdrop (docs/status/unity-vs-kettle-ui-title.png). The backdrop's dimming matches when
+    the light does (render's golden panes: 42/30/10 Unity, 45/32/9 Kettle); Kettle's own shots were at midday.
 - **Left:** the map disc's thin light rim. Bards clips the map's content with its own UI shader ("Bards/UI Map
   Circle", a global circle). Kettle's UI doesn't run custom UI shaders, so the round Mask clips instead. That Mask is
   made a few units bigger than the circle (for Unity's hard stencil), and the unshaded band past the edge shade shows
