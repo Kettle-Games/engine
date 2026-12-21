@@ -34,6 +34,7 @@ public sealed unsafe class GpuTexture : IDisposable
         int size = LevelSize(Format, Math.Max(1, Width >> level), Math.Max(1, Height >> level));
         if (pixels.Length < size) throw new ArgumentException($"texture {Name}: {pixels.Length} bytes for {size}");
         back.UploadNow(this, pixels, level);
+        GpuDevice.Sent(size);
     }
 
     /// <summary>Handed back to the device (disposed): checks that a cache frees what it made.</summary>
@@ -67,6 +68,7 @@ public sealed unsafe class GpuBuffer : IDisposable
         if (bytes.Length == 0) return;
         if (bytes.Length > Size) throw new ArgumentException($"{bytes.Length} bytes don't fit a {Size}-byte buffer");
         back.UploadNow(this, bytes);
+        GpuDevice.Sent(bytes.Length);
     }
 
     public void Dispose()

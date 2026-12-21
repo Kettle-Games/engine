@@ -870,3 +870,28 @@ drawn frames: about 80 full-screen marches, 60 of them only to move the sim alon
 every sixth sim step. The blits queue and run in order on the next drawn frame, which the check already relied on,
 so the cleared picture is pixel-identical (0 px off). Locally it takes 4.8 s. If the dropouts still happen, the next
 step is to split the check (picture / motion / late steps) so no single check holds the adapter that long.
+
+## Big terrains: chunks, culling and per-dab uploads (21 Dec, goal 11)
+
+Measured with `terrain-scale` (an Overworld-sized made-up ground, every push) and `bards-terrain-scale` (Bards'
+converted Overworld terrain and ground picture, slow, skipped without bards-convert's output). Both put the terrain at
+(-1200, 0, -1200), look across it from 420 m up, time 20 frames at rest, and count `GpuDevice.BytesUploaded` (new:
+every frame upload and load-time fill) over 20 dabs, less a frame's own 27 KB. Software GPU (lavapipe) here:
+
+| Overworld | frame at rest | draws in view | sculpt dab (26 m) | paint dab (2.5 m) |
+|---|---|---|---|---|
+| before | 316 ms | 2 terrain meshes, never culled | 1396 KB | 123 KB |
+| after  | 98 ms  | 54 of 128 chunk meshes | 178 KB | 1 KB |
+
+Shots at rest are 0 px off the old ones (the chunks repeat the same vertices and triangles; a sample on a chunk's
+edge is a vertex of both chunks, so they meet without seams).
+
+- Terrain.cs (engine's module, agreed with engine): the ground is `ChunkCells` (128) cells a side a chunk, each a flat
+  and a steep mesh with its own bounds, so the renderer's sphere culling drops the ones out of view, for shadows too.
+  `Patch` marks each touched chunk's own vertex span. `ChunkCount`/`ChunkMesh(i, steep)` are for checks and tools.
+- Paint: `Texture2D.ApplyRegion` (Kettle.Core, beside ApplyRows) and `ChangedRegion`. PictureBrush applies the dab's
+  rectangle, and the renderer uploads only that rectangle with `GpuFrame.UploadRegion` (back ends: UploadRows became
+  UploadRegion, in SDL and Vulkan). A partial upload never cycles the texture.
+- Not yet: LODs for far chunks (Unity's heightmapPixelError is kept but unused). A sculpt dab still re-sends whole
+  rows of each chunk it touches (178 KB for Bards' 26 m brush); 64-cell chunks would halve that for 4x the draws.
+  Grass maps: a detail dab uploads its rectangle too, but Bards' GrassField rebuilds from the map at the stroke's end.

@@ -482,15 +482,15 @@ internal sealed unsafe class VulkanBackEnd : GpuBackEnd
 
     public override void Upload(GpuBuffer b, ReadOnlySpan<byte> data, int offset, bool whole) => CopyIn(cmd, B(b.Native), data, offset);
 
-    public override void UploadRows(GpuTexture t, ReadOnlySpan<byte> pixels, int y, int rows)
+    public override void UploadRegion(GpuTexture t, ReadOnlySpan<byte> pixels, int x, int y, int w, int rows)
     {
         var tex = T(t);
         ulong full = (ulong)(t.Width * t.Height * GpuTexture.BytesPerPixel(t.Format));
         tex.Rows ??= MakeBuffer(full * Slots, VkBufferUsageFlags.TransferSrc, host: true);
-        int size = rows * t.Width * GpuTexture.BytesPerPixel(t.Format);
+        int size = rows * w * GpuTexture.BytesPerPixel(t.Format);
         ulong from = (ulong)slot * full;
         pixels[..size].CopyTo(new Span<byte>(tex.Rows.Mapped + from, size));
-        CopyIn(cmd, tex, tex.Rows, from, 0, 0, y, t.Width, rows);
+        CopyIn(cmd, tex, tex.Rows, from, 0, x, y, w, rows);
     }
 
     public override void BeginPass(in ColorTarget color, in DepthTarget depth)
