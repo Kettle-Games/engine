@@ -129,17 +129,19 @@ static class OpenScenesChecks
             KernelChecks.Ok(k, $"open \"{Cave}\" additive");
             rocks = k.Workspace.Scene(Cave).Data.FindPath("Rocks").Id;
             string meadow = k.ActiveScene;
-            KernelChecks.Ok(k, $"open \"{Cave}\"");                // already open: it becomes active, the meadow stays
-            KernelChecks.Ok(k, $"rename #{rocks} Boulders");    // an edit in the scene beside the start scene
-            KernelChecks.Ok(k, $"open \"{meadow}\"");
-            KernelChecks.Ok(k, $"file move \"{k.ActiveScene}\" \"{Field}\"");
+            KernelChecks.Ok(k, "rename Player Hero");            // unsaved, in the scene about to move: the move writes it first
+            KernelChecks.Ok(k, $"file move \"{meadow}\" \"{Field}\"");
             Expect.Equal(Field, k.ActiveScene, "the active scene follows its file");
+            KernelChecks.Ok(k, $"open \"{Cave}\"");                // already open: it becomes active, the field stays
+            KernelChecks.Ok(k, $"rename #{rocks} Boulders");    // an edit in the scene beside the start scene, after the move
+            KernelChecks.Ok(k, $"open \"{Field}\"");
             KernelChecks.Ok(k, "rename World Land");             // still addressed by name: the active scene is the field
             k.Log.Dispose();                                     // killed: nothing saved but the files themselves
         }
         using var k2 = Kernel.Kernel.Open(dir);                  // the start scene's file is gone: opens anyway
         Expect.That(k2.Workspace.Scenes.TryGetValue(Cave, out var cave) && cave.Data.Get(rocks)?.Name == "Boulders", "the cave's change came back (recovery opened the cave)");
         Expect.That(k2.Workspace.Scenes.TryGetValue(Field, out var field) && field.Data.FindPath("Land") != null, "the field's change came back");
+        Expect.That(field.Data.FindPath("Hero") != null && field.Data.FindPath("Player") == null, "and the edit made before its file moved (written at the move, not lost to the old path)");
         Expect.That(k2.ActiveScene != null, "and one of them is active");
         Note.Add($"recovered {k2.Recovered} line(s) into {string.Join(", ", k2.Workspace.OpenScenes)}; a project whose start scene moved still opens");
     }

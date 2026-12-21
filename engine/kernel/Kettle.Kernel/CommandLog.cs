@@ -17,7 +17,7 @@ public sealed class CommandLog : IDisposable
     {
         var list = new List<Value>();
         if (!File.Exists(Path)) return list;
-        foreach (var line in File.ReadAllLines(Path))
+        foreach (var line in SharedLines(Path))
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             try { list.Add(Value.ParseJson(line)); }
@@ -31,9 +31,20 @@ public sealed class CommandLog : IDisposable
         if (writer == null)
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-            writer = new StreamWriter(new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
+            // shared for reading, writing and deleting: another kernel on the project (a recovery, a check) may read it
+            // while this one writes, which Windows refuses unless both sides allow it
+            writer = new StreamWriter(new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
         }
         writer.WriteLine(Value.Object(("who", Value.Of(who.ToString().ToLowerInvariant())), ("label", Value.Of(label)), ("cmd", applied.ToValue())).ToJson());
+    }
+
+    /// <summary>A log's lines, read while another handle may still be writing it (Windows needs the share said).</summary>
+    public static List<string> SharedLines(string path)
+    {
+        var lines = new List<string>();
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        while (reader.ReadLine() is { } line) lines.Add(line);
+        return lines;
     }
 
     public void Clear()
