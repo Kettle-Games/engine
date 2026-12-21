@@ -2464,8 +2464,7 @@ public sealed partial class StudioShell : IShell
         }
     }
 
-    static readonly Color AxisInk = new(1, 1, 1, 1);
-    static readonly Color[] AxisColours = { new(0.93f, 0.36f, 0.36f, 1), new(0.42f, 0.78f, 0.35f, 1), new(0.38f, 0.58f, 1, 1) };
+    static readonly Color[] AxisColours = { ThemeData.ParseColor("#F08A8A", "axisX"), ThemeData.ParseColor("#9BD98A", "axisY"), ThemeData.ParseColor("#8AB8F5", "axisZ") };   // EditorSpec 2: the letters only
     static readonly string[] AxisLetters = { "X", "Y", "Z" };
 
     /// <summary>One field: its label (with the changed dot) and its value under it. While someone else edits it, the
@@ -2524,14 +2523,12 @@ public sealed partial class StudioShell : IShell
             for (int i = 0; i < 3; i++)
             {
                 var chip = new Rect(edit.X + i * (w + 5), edit.Y, w, edit.H);
-                c.RoundFill(new Rect(chip.X, chip.Y + 5, 14, chip.H - 10), 4, AxisColours[i] with { a = 0.9f });
-                var shadow = c.TextShadow;
-                c.TextShadow = default;
-                c.Text(chip.X + 7 - MathF.Round(c.Measure(AxisLetters[i], TextSize.Small) / 2), chip.Y + MathF.Round((chip.H - c.LineHeight(TextSize.Small)) / 2), AxisLetters[i], AxisInk, TextSize.Small);
-                c.TextShadow = shadow;
-                if (ui.TextField(new Rect(chip.X + 17, chip.Y, chip.W - 17, chip.H), f.PartIds[i], f.PartText[i], out var t, size: TextSize.Small)
-                    && float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out float n))
-                    SetVector(f, i, n);
+                // one chip: its axis letter (10/700, the axis colour) inside it, then the number
+                bool typed = ui.TextField(chip, f.PartIds[i], f.PartText[i], out var t, size: TextSize.Small, lead: 12);
+                float axisY = chip.Y + MathF.Round((chip.H - c.LineHeight(TextSize.Small)) / 2);
+                c.Text(chip.X + 7, axisY, AxisLetters[i], AxisColours[i], TextSize.Small);
+                c.Text(chip.X + 7.5f, axisY, AxisLetters[i], AxisColours[i], TextSize.Small);
+                if (typed && float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out float n)) SetVector(f, i, n);
             }
         }
         else Field(edit, f);

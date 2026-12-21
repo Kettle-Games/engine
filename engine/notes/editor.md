@@ -5,6 +5,12 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3d:** each vector field is now three single chips, as in EditorSpec 4.6. The axis letter is drawn
+inside the chip in its spec colour (#F08A8A, #9BD98A, #8AB8F5) with the number after it; it used to sit on a coloured
+badge beside its own field. `Ui.TextField` gained a `lead` (room before the text) for this. Rows no longer light up
+under a dragged row. Picture: `docs/status/editor/r10-axis-chips.png` (board left). Not done yet: monospace numbers in
+the chips.
+
 **Round 27, step 3c:** Kettle menu › Preferences now opens a small panel, 300 wide and under the kettle like its menu.
 It has one setting, Save play mode edits: the switch sets the default each run starts with, and the host saves it as
 `savePlayModeEdits`. The spec has no board for a Preferences window, so I kept it minimal (noted here, not in
