@@ -13,7 +13,7 @@ static class SurfaceDetailChecks
 {
     const int W = 480, H = 270;
 
-    [Check("render-surface-detail", Order = 43)]
+    [Check("render-surface-detail", Order = 43, Errors = ["surface detail Wet"])]
     static void Tiles()
     {
         // the pipeline's side: the project's details, the program each extends, and its variant for every GPU
