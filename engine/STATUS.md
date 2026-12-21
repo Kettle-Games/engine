@@ -2064,3 +2064,23 @@ Fixed on the way:
   that changed. Any other file (a sound, a script, a texture) comes back whole with its file ID; one deleted since comes
   back with the ID and labels it had, so references to it hold. Git LFS files are smudged, so a restored sound is the
   sound, not its pointer.
+
+## Robustness from the Godot study, part A (engine lane, 2026-12-22)
+
+- **Leak report** (L21): `Leaks` (platform Diagnostics) counts native things alive: physics worlds, audio outputs,
+  open command logs, and unloaded script contexts something still holds. A check fails when it ends with more alive
+  than it began, the runner fails on anything alive at exit, and the player logs "leak report: …" as an error at
+  exit. Its first run found real ones, now fixed: two session checks disposed kernels before their sessions (leaving
+  wrote to a closed log, which opened it again), and terrain-scene never disposed its physics. GPU objects are the
+  render lane's to hook.
+- **A game's scripts can be collected when it's done**: a heap dump of a Bards check showed the unloaded scripts held
+  by `Runtime.Current`, `Resources.Loader` and Bards' handlers on static events (`Application.focusChanged`, ...).
+  `Runtime.Dispose` now unloads every scene and lets go of those; `ScriptHandlers` takes a script assembly's handlers
+  out of the engine's static events (Application, SceneManager, Canvas, InputSystem, AudioSettings) when its runtime
+  or script host is disposed (`leak-report`). The last holder, `Graphics.blitRuntime`, is the render lane's.
+  `KETTLE_LEAK_PAUSE=1` makes the check runner wait at exit for `dotnet-dump`.
+- Headless runs work on a copy only for a project inside the engine's own checkout (its games/); a game's own git
+  repository is edited in place, as an agent's script means to (`both-shells` caught the first, wider rule).
+- **A missing script keeps its fields** (A4, `missing-script-write`): a component with no type at all and a field its
+  type no longer has stay byte for byte through edits elsewhere, save, play-mode edits kept, keep, reset, restart, a
+  set on the missing component and its undo, remove and undo, stop, and reopening the project.

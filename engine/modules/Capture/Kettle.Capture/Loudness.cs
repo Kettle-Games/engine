@@ -45,6 +45,70 @@ public static class Loudness
         return n == 0 ? double.NegativeInfinity : L(sum / n);
     }
 
+    /// <summary>A copy of interleaved <paramref name="samples"/> brought from <paramref name="measuredLufs"/> to
+    /// <paramref name="targetLufs"/>: a gain, with a look-ahead limiter keeping every sample at or under
+    /// <paramref name="ceilingDb"/> dBFS (its loudness measured again and the gain nudged, up to eight times, since
+    /// the limiter takes a little off). held: the target couldn't be reached within 0.5 LU.</summary>
+    public static (float[] samples, bool held) Normalize(ReadOnlySpan<float> samples, int channels, int sampleRate, double targetLufs, double measuredLufs, double ceilingDb)
+    {
+        var o = new float[samples.Length];
+        double gainDb = targetLufs - measuredLufs, now = measuredLufs;
+        float ceiling = (float)Math.Pow(10, ceilingDb / 20);
+        for (int pass = 0; pass < 8; pass++)
+        {
+            float gain = (float)Math.Pow(10, gainDb / 20);
+            for (int i = 0; i < o.Length; i++) o[i] = samples[i] * gain;
+            Limit(o, channels, sampleRate, ceiling);
+            now = Integrated(o, channels, sampleRate);
+            if (!double.IsFinite(now) || Math.Abs(now - targetLufs) < 0.05) break;
+            gainDb += targetLufs - now;
+        }
+        return (o, !(Math.Abs(now - targetLufs) < 0.5));
+    }
+
+    /// <summary>A look-ahead peak limiter, in place: each frame's gain is the least any frame within 2.5 ms needs to
+    /// stay at or under <paramref name="ceiling"/>, then averaged over the same span, so the gain moves smoothly and
+    /// is already down when a peak arrives (the average of gains all at or under a peak's own never passes it).</summary>
+    public static void Limit(float[] samples, int channels, int sampleRate, float ceiling)
+    {
+        int frames = samples.Length / channels, half = Math.Max(1, sampleRate / 400), width = 2 * half + 1;
+        var need = new float[frames];
+        bool any = false;
+        for (int f = 0; f < frames; f++)
+        {
+            float peak = 0;
+            for (int c = 0; c < channels; c++) peak = Math.Max(peak, Math.Abs(samples[f * channels + c]));
+            need[f] = peak > ceiling ? ceiling / peak : 1;
+            any |= peak > ceiling;
+        }
+        if (!any) return;
+        // the least over each frame's span (a monotonic queue of frame indices), then its average over the span
+        var least = new float[frames];
+        var queue = new int[frames + width];
+        int head = 0, tail = 0;
+        for (int i = 0; i < frames + half; i++)
+        {
+            if (i < frames)
+            {
+                while (tail > head && need[queue[tail - 1]] >= need[i]) tail--;
+                queue[tail++] = i;
+            }
+            int at = i - half;
+            if (at < 0) continue;
+            while (queue[head] < at - half) head++;
+            least[at] = need[queue[head]];
+        }
+        // sums of the least gains, the end ones repeated past either end (each is at or under the gain any frame
+        // within a span of that end needs): frame i's average is over least[i - half .. i + half]
+        var prefix = new double[frames + 2 * half + 1];
+        for (int j = 0; j < frames + 2 * half; j++) prefix[j + 1] = prefix[j] + least[Math.Clamp(j - half, 0, frames - 1)];
+        for (int i = 0; i < frames; i++)
+        {
+            float g = (float)((prefix[i + width] - prefix[i]) / width);
+            for (int c = 0; c < channels; c++) samples[i * channels + c] *= g;
+        }
+    }
+
     /// <summary>The highest sample magnitude in dBFS.</summary>
     public static double PeakDb(ReadOnlySpan<float> samples)
     {

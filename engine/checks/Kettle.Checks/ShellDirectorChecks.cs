@@ -62,17 +62,20 @@ static partial class EditorChecks
 
         // capture without a host: the kernel has no capture command, so it's refused and the shell says so
         d.Click(shell.Find("Record clip")!.Value.Center);
-        Expect.That(!shell.Recording && shell.CaptureText.StartsWith("Not offered", StringComparison.Ordinal), $"no host capture: refused ({shell.CaptureText})");
-        // with a host that runs capture lines: a clip starts and stops, a screenshot is taken
-        var asked = new List<string>();
-        shell.Commands.Host = line => { asked.Add(line); return new Answer(true, line.StartsWith("capture stop", StringComparison.Ordinal) ? "12 frames written" : line); };
+        Expect.That(!shell.Recording && shell.CaptureText.StartsWith("Not offered", StringComparison.Ordinal), $"no view here: the kernel refuses capture ({shell.CaptureText})");
+        // with a host's view: the kernel's capture and shot commands reach it, a clip starts and stops, a screenshot is taken
+        var views = new FakeViews();
+        var asked = views.Asked;
+        k.Views = views;
         d.Click(shell.Find("Record clip")!.Value.Center);
         Expect.That(shell.Recording && shell.Find("Stop clip") != null, "Record clip starts a clip");
         d.Click(shell.Find("Screenshot")!.Value.Center);
         d.Click(shell.Find("Stop clip")!.Value.Center);
         Expect.That(!shell.Recording, "Stop clip stops it");
-        Expect.That(asked.Count == 3 && asked[0].StartsWith("capture start ", StringComparison.Ordinal) && asked[1].StartsWith("shot ", StringComparison.Ordinal) && asked[2] == "capture stop",
-            "the host was asked: " + string.Join(" | ", asked));
+        Expect.That(asked.Count == 3 && asked[0].StartsWith("capture ", StringComparison.Ordinal) && asked[0].EndsWith("director-1.y4m", StringComparison.Ordinal)
+                    && asked[1].StartsWith("shot ", StringComparison.Ordinal) && asked[1].EndsWith("director-1.png", StringComparison.Ordinal) && asked[2] == "stop",
+            "the view was asked: " + string.Join(" | ", asked));
+        k.Views = null;
 
         // Play and Stop are command lines
         if (k.Live?.Running == true) { d.Click(shell.Find("Stop")!.Value.Center); Run(2); Expect.That(shell.Commands.Sent[^1] == "stop" && k.Live?.Running != true, "Stop sends \"stop\""); }
@@ -83,18 +86,34 @@ static partial class EditorChecks
         Run(2);
         Expect.That(shell.Commands.Sent[^1] == "stop" && k.Live?.Running != true, "Stop sends \"stop\"");
 
-        // at rest it allocates nothing
-        Run(30);
+        // at rest it allocates nothing (after 120 frames' warm-up: a first-use growth seen once in a full run, not
+        // reproduced; the failure says which frames allocated and whether the feed changed)
+        Run(120);
         AllocProbe.Reset();
         long bytes = 0;
-        for (int i = 0; i < 120; i++) { AllocProbe.Start(); d.Frame(rest); bytes += AllocProbe.Stop(); }
-        Expect.Equal(0L, bytes, "a frame at rest allocates nothing; " + AllocProbe.Describe());
+        var which = new long[120];
+        string newestBefore = shell.Newest;
+        for (int i = 0; i < 120; i++) { AllocProbe.Start(); d.Frame(rest); bytes += which[i] = AllocProbe.Stop(); }
+        Expect.Equal(0L, bytes, "a frame at rest allocates nothing; " + AllocProbe.Describe()
+            + "; frames that did (frame:bytes) " + string.Join(" ", which.Select((b, i) => (b, i)).Where(x => x.b > 0).Select(x => $"{x.i}:{x.b}"))
+            + $"; feed {(shell.Newest == newestBefore ? "unchanged" : $"changed: \"{newestBefore}\" → \"{shell.Newest}\"")}; theme {Theme.Current.Name}");
         shell.Dispose();
         Note.Add($"{shell.Commands.Sent.Count} commands sent: {string.Join(" | ", shell.Commands.Sent)}");
     }
 
+    /// <summary>A view that keeps what it was asked (no picture).</summary>
+    sealed class FakeViews : IViews
+    {
+        public readonly List<string> Asked = new();
+        public string Shot(string path) { Asked.Add("shot " + path.Replace('\\', '/')); return path; }
+        public string StartCapture(string path) { Asked.Add("capture " + path.Replace('\\', '/')); return path; }
+        public string StopCapture() { Asked.Add("stop"); return "12 frames written"; }
+        public string Mark(string label) { Asked.Add("mark " + label); return label; }
+    }
+
     /// <summary>In the real editor, Director's Record clip, Stop clip and Screenshot run as the host's lines
-    /// (<see cref="CommandSender.Host"/>): a clip and a PNG land in the project's build/captures.</summary>
+    /// (the kernel's <c>capture</c> and <c>shot</c>, the editor's view): a clip and a PNG land in the project's build/captures
+    /// and build/shots, the shot with the shell's UI whole (taken after its frame).</summary>
     [Check("editor-shell-capture", Slow = true, Order = 58)]
     static void EditorShellCapture()
     {
@@ -114,7 +133,7 @@ static partial class EditorChecks
         p.WaitForExit();
         Expect.Equal(0, p.ExitCode, "the editor ran the script\n" + o);
         string captures = Path.Combine(project, "build", "captures");
-        string clip = Path.Combine(captures, "director-1.y4m"), shot = Path.Combine(captures, "director-1.png");
+        string clip = Path.Combine(captures, "director-1.y4m"), shot = Path.Combine(project, "build", "shots", "director-1.png");
         Expect.That(File.Exists(clip) && new FileInfo(clip).Length > 100_000, "Record clip wrote a clip\n" + o);
         Expect.That(File.Exists(shot) && new FileInfo(shot).Length > 10_000, "Screenshot wrote a picture\n" + o);
         Expect.That(!o.Contains("refused"), "nothing was refused\n" + o);

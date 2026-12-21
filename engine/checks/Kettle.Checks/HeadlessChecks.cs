@@ -2,8 +2,9 @@ using System.Security.Cryptography;
 
 namespace Kettle.Checks;
 
-/// <summary>A headless run on a project in a git checkout works on a copy: a script that edits and takes pictures
-/// leaves the repository's games/ as it was, and --write is how to edit in place.</summary>
+/// <summary>A headless run on a project in the engine's checkout works on a copy: a script that edits and takes
+/// pictures leaves the engine's games/ as it was, and --write is how to edit in place. A game's own repository is
+/// edited in place (both-shells).</summary>
 static class HeadlessChecks
 {
     [Check("headless-leaves-games", Order = 41)]

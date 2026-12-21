@@ -159,10 +159,11 @@ static class SessionSecureChecks
 
         public void Dispose()
         {
-            foreach (var c in People.Values) { c.Leave(); c.Kernel.Dispose(); c.Dispose(); }
+            // the sessions first: leaving writes to their kernels' logs, which a disposed kernel would open again
+            foreach (var c in People.Values) { c.Leave(); c.Dispose(); c.Kernel.Dispose(); }
             Listener.Dispose();
-            Server.Kernel.Dispose();
             Server.Dispose();
+            Server.Kernel.Dispose();
         }
     }
 
@@ -281,6 +282,7 @@ static class SessionSecureChecks
         Expect.Equal("bo", ada.InputOwner, "a viewer watches: bo still drives");
         bo.Leave();
         room.People.Remove("bo");
+        bo.Dispose(); bo.Kernel.Dispose();
         room.Until(() => ada.InputOwner == null, "bo left: nobody drives");
 
         // an owner stops the agent: it's sent away and its invite no longer works

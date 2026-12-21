@@ -137,8 +137,33 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     {
         var scene = Live.Active ?? throw new Kettle.Kernel.CommandError("no scene is running");
         if (Renderer == null) throw new Kettle.Kernel.CommandError("no renderer (run without --no-render)");
+        if (InShellFrame)
+        {
+            // a shell's button sent it while the shell draws: its UI is half drawn, so it's taken once the frame is
+            heldShot = path;
+            return $"shot → {path} (after this frame)";
+        }
         GpuDevice.WritePng(path, Renderer.RenderAndRead(scene), Device.Width, Device.Height);
         return $"shot → {path} (frame {Runtime.Frame})";
+    }
+
+    /// <summary>True while a shell draws its frame (the shell host sets it).</summary>
+    public bool InShellFrame;
+    string heldShot;
+
+    /// <summary>The shot a shell asked for during its frame, taken now that the frame is drawn.</summary>
+    public void TakeHeldShot()
+    {
+        if (heldShot == null) return;
+        string path = heldShot;
+        heldShot = null;
+        if (Live.Active is not { } scene || Renderer == null) return;
+        try
+        {
+            GpuDevice.WritePng(path, Renderer.RenderAndRead(scene), Device.Width, Device.Height);
+            Log.Info($"shot → {path} (frame {Runtime.Frame})");
+        }
+        catch (IOException e) { Log.Warn($"shot not written: {e.Message}"); }
     }
 
     string Kettle.Kernel.IViews.StartCapture(string path)
@@ -172,6 +197,46 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     {
         Project = project; Kernel = kernel; Runtime = runtime; Live = live; ScriptHost = scripts;
         kernel.Views = this;
+    }
+
+    /// <summary>The always-on replay buffer behind <c>capture clip</c> (Kettle.Capture): the run's input and frame steps
+    /// since Play, in memory fixed at start. Kept from the session's first frame (KeepReplay).</summary>
+    public Kettle.Capture.ReplayBuffer Replay { get; private set; }
+
+    /// <summary>Starts the replay buffer (the editor's window and kettle mcp; an offline render plays its own input).</summary>
+    public void KeepReplay() => Replay ??= new Kettle.Capture.ReplayBuffer().Attach(Runtime);
+
+    // `capture clip` and `capture social`: the buffer's run written beside the clip, then rendered offline by another
+    // kettle (the editor keeps running): clip.input, clip.steps, render.log, then the masters and manifest.json
+    string Kettle.Kernel.IViews.Clip(string folder, Kettle.Kernel.ClipOptions o)
+    {
+        var buffer = Replay ?? throw new Kettle.Kernel.CommandError("this session keeps no replay buffer");
+        if (buffer.Frames == 0) throw new Kettle.Kernel.CommandError("nothing has played since Play: the replay buffer is empty");
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string input = Path.Combine(folder, "clip.input"), steps = Path.Combine(folder, "clip.steps");
+        File.WriteAllText(input, buffer.InputText());
+        buffer.Steps().Save(steps);
+        var args = new List<string> { "render", "--project", Project.Root, "--replay", input, "--steps", steps, "--frames", buffer.Frames.ToString(inv), "--out", folder };
+        if (Kernel.ActiveScene != null) { args.Add("--scene"); args.Add(Kernel.ActiveScene); }
+        if (double.IsFinite(o.Seconds)) { args.Add("--seconds"); args.Add(o.Seconds.ToString("R", inv)); }
+        if (o.Social != null) { args.Add("--social"); args.Add(o.Social); }
+        else if (Device != null) { args.Add("--size"); args.Add($"{Device.Width & ~1}x{Device.Height & ~1}"); }
+        if (!o.Ui) { args.Add("--layers"); args.Add("no-ui"); }
+        if (o.Mp4) args.Add("--mp4");
+        string exe = Environment.ProcessPath ?? "kettle";
+        var psi = new System.Diagnostics.ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
+        if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) psi.ArgumentList.Add(typeof(Session).Assembly.Location);
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        var log = new StreamWriter(Path.Combine(folder, "render.log")) { AutoFlush = true };
+        var p = new System.Diagnostics.Process { StartInfo = psi, EnableRaisingEvents = true };
+        p.OutputDataReceived += (_, e) => { if (e.Data != null) lock (log) log.WriteLine(e.Data); };
+        p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (log) log.WriteLine(e.Data); };
+        p.Exited += (_, _) => { lock (log) { log.WriteLine($"exit {p.ExitCode}"); log.Dispose(); } Log.Info($"clip {(p.ExitCode == 0 ? "ready" : "failed (see render.log)")}: {folder}"); };
+        p.Start();
+        p.BeginOutputReadLine(); p.BeginErrorReadLine();
+        string what = o.Social != null ? $"{o.Social} " : "";
+        string length = double.IsFinite(o.Seconds) ? $"the last {o.Seconds.ToString("0.#", inv)} s" : "the preset's longest";
+        return $"{what}clip of {length} of {buffer.Seconds.ToString("0.#", inv)} s played → {folder} (rendering in the background; manifest.json when done)";
     }
 
     /// <summary>Opens the project, compiles its scripts and starts its first scene. Deterministic sessions run every
@@ -300,6 +365,7 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     public void Dispose()
     {
         if (Capture != null) Log.Info("capture: " + StopCapture());
+        Replay?.Detach();
         if (Client != null) { Client.Leave(); Client.Dispose(); }
         Runtime.System<Kettle.Audio.AudioSystem>()?.Dispose();   // before the device, which shuts SDL down
         Renderer?.Dispose();

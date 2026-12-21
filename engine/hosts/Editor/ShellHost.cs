@@ -1,6 +1,5 @@
 using System.Numerics;
 using Kettle;
-using Kettle.Kernel;
 using Kettle.Shells;
 using Kettle.Shells.Level;
 using Kettle.Shells.Studio;
@@ -161,7 +160,7 @@ sealed class ShellHost : IDisposable
             "none" => null,
             _ => ShellCatalog.Make(name, s.Kernel) ?? throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
         };
-        if (Current != null) { Current.Panels = panels; Current.Commands.Host = RunHostLine; }
+        if (Current != null) Current.Panels = panels;
         if (Current is StudioShell shown)
         {
             // the kettle menu's Quit and Theme, and Invite's clipboard, reach the window through the host
@@ -218,63 +217,6 @@ sealed class ShellHost : IDisposable
         Log.Info("shell: " + name);
     }
 
-    string shotAsked;
-
-    /// <summary>A shell's host line (<see cref="CommandSender.Host"/>): <c>shot FILE</c> is taken after this frame's shell
-    /// draws (so it shows the UI too); <c>capture start FILE</c> / <c>capture stop</c> start and stop a clip of the game,
-    /// as F9 does. FILE is under the project; a path out of it is refused.</summary>
-    Answer RunHostLine(string line)
-    {
-        if (s.Renderer == null) return new Answer(false, "no screen here: run with a renderer to take pictures");
-        var w = line.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-        try
-        {
-            if (w.Length == 2 && w[0] == "shot")
-            {
-                if (s.Live.Active == null) return new Answer(false, "no scene is running");
-                shotAsked = UnderProject(w[1]);
-                return new Answer(true, "Screenshot → " + Path.GetRelativePath(s.Project.Root, shotAsked));
-            }
-            if (w.Length == 3 && w[0] == "capture" && w[1] == "start")
-            {
-                string path = UnderProject(w[2]);
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                s.StartCapture(path);
-                return new Answer(true, "Recording → " + Path.GetRelativePath(s.Project.Root, path));
-            }
-            if (w.Length == 2 && w[0] == "capture" && w[1] == "stop")
-                return new Answer(true, s.StopCapture().Replace(Path.GetFullPath(s.Project.Root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, ""));
-        }
-        catch (Exception e) when (e is InvalidOperationException or IOException or ArgumentException or UnauthorizedAccessException)
-        { return new Answer(false, e.Message); }
-        return new Answer(false, "the editor runs `shot FILE`, `capture start FILE` and `capture stop`, not: " + line);
-    }
-
-    string UnderProject(string file)
-    {
-        string root = Path.GetFullPath(s.Project.Root);
-        string path = Path.GetFullPath(Path.Combine(root, file));
-        if (!path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw new ArgumentException("pictures go under the project: " + file);
-        return path;
-    }
-
-    /// <summary>The screenshot a shell asked for, after its frame.</summary>
-    void TakeShot()
-    {
-        string path = shotAsked;
-        shotAsked = null;
-        var scene = s.Live.Active;
-        if (scene == null || s.Renderer == null) return;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            Kettle.Platform.GpuDevice.WritePng(path, s.Renderer.RenderAndRead(scene), s.Device.Width, s.Device.Height);
-            Log.Info("shell screenshot → " + path);
-        }
-        catch (IOException e) { Log.Warn($"screenshot not written: {e.Message}"); }
-    }
-
     /// <summary>The last session's crash report in a toast (its own method: the closure is made only here, not every frame).</summary>
     static void OfferCrash(StudioShell studio)
     {
@@ -309,8 +251,10 @@ sealed class ShellHost : IDisposable
         if (step.Dt <= 0) step.Dt = 1 / 60f;
         step.Down |= Holding;
         Thumbnails?.Pump();
-        Current.Frame(step, canvas, s.Renderer);
-        if (shotAsked != null) TakeShot();
+        s.InShellFrame = true;   // a `shot` a shell sends now is taken once its frame is drawn (the UI whole)
+        try { Current.Frame(step, canvas, s.Renderer); }
+        finally { s.InShellFrame = false; }
+        s.TakeHeldShot();
     }
 
     /// <summary>A click (press and release in one frame) at a screen point, then a quiet frame.</summary>

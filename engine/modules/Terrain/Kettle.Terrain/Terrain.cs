@@ -52,6 +52,8 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         public readonly bool[][] FlatTris = new bool[Levels][];   // each of a level's triangles flat, while it's built
         public float Low, High;                       // its heights' range
         public bool Stale;                            // a stroke moved it: drawn at level 0 until the stroke settles
+        public int TouchedAt;                         // the edit count when a stroke last moved it
+        public int Left;                              // its levels still to build after a stroke (a few a frame)
         public bool Rebuild;                          // being built again (its heights moved)
         public Chunk(int index, int x0, int z0, int cellsX, int cellsZ)
         {
@@ -78,7 +80,11 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     /// <summary>How many chunks the ground is drawn as (none before it is first drawn).</summary>
     public int ChunkCount { get { Built(); return chunks.Length; } }
     /// <summary>Chunk <paramref name="index"/>'s flat or steep mesh (rows of chunks from the terrain's corner).</summary>
-    public MeshData ChunkMesh(int index, bool steep, int level = 0) { Built(); return steep ? chunks[index].Steep[level] : chunks[index].Flat[level]; }
+    public MeshData ChunkMesh(int index, bool steep, int level = 0) { Built(); Settle(); return steep ? chunks[index].Steep[level] : chunks[index].Flat[level]; }
+    /// <summary>A stroke's end is still being built, a few chunk levels a frame (its chunks drawn at every sample till then).</summary>
+    public bool Settling => pendingAt < pendingCount;
+    /// <summary>Builds what a stroke's end left to build, now.</summary>
+    public void Settle() { while (Settling) Continue(int.MaxValue); }
     /// <summary>The level of detail each chunk was last drawn at (0: every sample).</summary>
     public int ChunkLevel(int index) => index < drawnLevel.Length ? drawnLevel[index] : 0;
     int[] drawnLevel = [];
@@ -186,6 +192,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         Built();
         if (meshed != _data.Version || meshedAngle != steepAngle) Mesh();
         else if (patched != _data.EditCount) Patch();
+        if (Settling) { if (renderer.Still) Settle(); else Continue(Environment.ProcessorCount); }   // a picture read: settled
         // the flat terrain look when its material template is "Kettle/Flat Terrain" (the renderer's), with its first layer's picture
         var layer = _data.terrainLayers is { Length: > 0 } layers ? layers[0] : null;
         float tiling = layer != null && layer.tileSize.X > 0 ? _data.Size.X / layer.tileSize.X : 1;
@@ -262,28 +269,46 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
         }
         var all = chunks;
         // only the chunks whose heights (or a neighbour's, which their normals read) changed since they were built,
-        // and those a stroke moved: a stroke's end rebuilds what it touched, not the whole ground
+        // and those a stroke moved or left to build: a stroke's end rebuilds what it touched, not the whole ground
         var h = d.Heights;
         bool every = builtHeights == null || builtHeights.Length != h.Length || builtAngle != steepAngle || builtFresh;
         var was = builtHeights;
         int res = d.Resolution;
-        Parallel.For(0, all.Length, i => all[i].Rebuild = every || all[i].Stale || Moved(all[i], h, was, res));
-        // each level of each chunk to build, side by side
+        Parallel.For(0, all.Length, i => all[i].Rebuild = every || all[i].Stale || all[i].Left > 0 || Moved(all[i], h, was, res));
+        // each level of each chunk to build, every chunk's level 0 first (its steep and flat sides), then the coarser
         if (work.Length < all.Length * Levels) work = new int[all.Length * Levels];
         int jobs = 0;
-        for (int i = 0; i < all.Length; i++)
-        {
-            if (!all[i].Rebuild) continue;
-            all[i].Stale = false;
-            for (int l = 0; l < all[i].LevelCount; l++) work[jobs++] = i * Levels + l;
-        }
-        var todo = work;
-        Parallel.For(0, jobs, j => Build(all[todo[j] / Levels], d, todo[j] % Levels, minY));
+        for (int l = 0; l < Levels; l++)
+            for (int i = 0; i < all.Length; i++)
+                if (all[i].Rebuild && l < all[i].LevelCount) work[jobs++] = i * Levels + l;
+        for (int i = 0; i < all.Length; i++) all[i].Left = all[i].Rebuild ? all[i].LevelCount : 0;
+        pendingAt = 0; pendingCount = jobs; meshEdit = d.EditCount;
+        // a first build (or a new shape) all at once; a stroke's end a core's worth of chunk levels a frame (Continue),
+        // its chunks drawn at every sample, as during the stroke, till theirs are done: no hitch as a stroke ends
+        if (every) Continue(int.MaxValue);
         if (builtHeights == null || builtHeights.Length != h.Length) builtHeights = new float[h.Length];
         Array.Copy(h, builtHeights, h.Length);
         builtAngle = steepAngle; builtFresh = false;
     }
 
+    /// <summary>Builds up to <paramref name="most"/> of the chunk levels left to build, side by side; a chunk whose
+    /// levels are all built (and no stroke has moved since) is drawn at its own level again.</summary>
+    void Continue(int most)
+    {
+        var all = chunks; var d = _data; var todo = work;
+        int from = pendingAt, n = Math.Min(most, pendingCount - pendingAt);
+        if (n <= 0) return;
+        float minY = MathF.Cos(steepAngle * MathF.PI / 180);
+        using (meshZone.Begin()) Parallel.For(from, from + n, j => Build(all[todo[j] / Levels], d, todo[j] % Levels, minY));
+        pendingAt += n;
+        for (int j = from; j < from + n; j++)
+        {
+            var c = all[todo[j] / Levels];
+            if (--c.Left == 0 && c.TouchedAt <= meshEdit) c.Stale = false;
+        }
+    }
+
+    int pendingAt, pendingCount, meshEdit;   // the chunk levels in work[] built so far, and how many there are
     int[] work = [];        // the chunk levels a build makes (chunk * Levels + level)
     float[] builtHeights;   // the heights the chunks were built from
     float builtAngle;
@@ -453,7 +478,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
                 var c = chunks[cz * chunksX + cx];
                 // it and the chunks round it draw at every sample until the stroke settles (no crack against its new edge)
                 for (int nz = Math.Max(0, cz - 1); nz <= Math.Min(chunksX - 1, cz + 1); nz++)
-                    for (int nx = Math.Max(0, cx - 1); nx <= Math.Min(chunksX - 1, cx + 1); nx++) chunks[nz * chunksX + nx].Stale = true;
+                    for (int nx = Math.Max(0, cx - 1); nx <= Math.Min(chunksX - 1, cx + 1); nx++) { var n = chunks[nz * chunksX + nx]; n.Stale = true; n.TouchedAt = patched; }
                 int lx0 = Math.Max(x0, c.X0) - c.X0, lx1 = Math.Min(x1, c.X0 + c.CellsX) - c.X0;
                 int lz0 = Math.Max(z0, c.Z0) - c.Z0, lz1 = Math.Min(z1, c.Z0 + c.CellsZ) - c.Z0;
                 if (lx1 < lx0 || lz1 < lz0) continue;

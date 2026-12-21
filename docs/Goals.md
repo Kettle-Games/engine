@@ -86,12 +86,15 @@ be re-rendered offline, perfectly, at any size and framing, with sound in lockst
 
 - **Have:** live capture (F9, 0 B a frame), marks (F8), offline render of a recorded run at any size with
   supersampling, camera paths and shot lists, every output checked for dropped or black frames, A/V sync and
-  loudness (`capture-measures`, `capture-sync`, `capture-replay`).
+  loudness (`capture-measures`, `capture-sync`, `capture-replay`). Capture as kernel commands (`shot`, `capture
+  start|stop|mark`), so shells and agents use it too.
+  - **Clip the last 30 s:** `capture clip`, from an always-on replay buffer (0 B a frame), re-run offline in full
+    quality in the background (`capture-clip`).
+  - **Social presets:** `capture social vertical|square|wide`, with the camera reframed to keep what was seen, not
+    cropped, the UI on or off, length limits, and −14 LUFS loudness (`capture-social`).
 - **Gap:**
-  - **Clip the last 30 s:** an always-on replay buffer of the input recording, so a great moment can be saved after
-    it happens and rendered offline in full quality.
-  - **Social presets:** one command for vertical 9:16, square and 16:9, with the camera reframed (not cropped
-    blindly), the UI on or off, a length limit, and loudness for streaming platforms (about −14 LUFS).
+  - A clip after a long session is slow to save (about 45 s after 10 minutes of play, 4.5 min after an hour),
+    because it re-runs from the start; periodic snapshots would fix it.
   - **Share-ready MP4 without installing anything:** today `--mp4` needs the user's own ffmpeg. **Blocked** on a
     decision: no encoder has a NuGet package (open question: our own NuGet build of an encoder, or the platform's
     own encoder APIs, Media Foundation on Windows and VideoToolbox on Mac).
@@ -171,6 +174,8 @@ enough to follow speech.
   - A grouped burst is one feed line in every copy of a session.
   - A scripted "voice tool" and a person edit the same scene at once through the entry; nothing is lost or crossed
     and each undoes their own (`mcp-voice-and-person`).
+  - `kettle mcp --http` (loopback, per-run token) for tools that only take a URL; `kettle install-cli`; Windows
+    setup snippets for Claude Code and Codex in `engine/docs/Agents.md` (picks in `engine/docs/research/voice-tools.md`).
 - **Gap:** none known; the real test is the user's own voice tool on their PC.
 
 ## 8. One project, every platform
@@ -192,8 +197,11 @@ and then it comes back as data with both values to pick from.
 
 - **Have:** the merge driver, registered by `kettle new`; conflicts as data, resolved as undoable edits
   (`scene-merge`, `changes-git`); terrain strokes merge like text.
-- **Gap:** sibling order moved on both sides; restore for files that aren't open; `share`/`get latest` checked
-  against a real remote; pictures of what changed in the Changes panel.
+  - Children reordered on both sides merge as both meant (`scene-merge-order`).
+  - `share` and `get latest` checked against a real remote with two clones, during a live session too
+    (`changes-remote`).
+  - Restore for files that aren't open, one undoable step, IDs kept, Git LFS files whole (`changes-restore-closed`).
+- **Gap:** pictures of what changed in the Changes panel.
 
 ## 10. Lean, fast, and yours
 

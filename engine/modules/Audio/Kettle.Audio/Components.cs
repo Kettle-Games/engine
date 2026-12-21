@@ -289,6 +289,7 @@ public static class AudioSettings
 
     public delegate void AudioConfigurationChangeHandler(bool deviceWasChanged);
     public static event AudioConfigurationChangeHandler OnAudioConfigurationChanged;
+    static AudioSettings() => ScriptHandlers.Owner(a => OnAudioConfigurationChanged = ScriptHandlers.Without(OnAudioConfigurationChanged, a));
 
     /// <summary>The mixer's rate in Hz (48000 when no audio is running).</summary>
     public static int outputSampleRate => System?.SampleRate ?? 48000;

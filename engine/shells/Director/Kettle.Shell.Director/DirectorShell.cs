@@ -13,9 +13,9 @@ using Rect = Kettle.UI.Rect;
 /// The world fills the screen; a finger dragged across it orbits, + and − come closer or go back, and three camera
 /// spots are kept to jump between (Keep, then a spot, keeps the view there). Below: Play or Stop, a clip to start and
 /// stop and a screenshot, and the latest changes with who made them. There is no Save: Kettle has no Save step.
-/// <para>Every change goes to the kernel as a command line (play, stop, select). Capture isn't a kernel command: its
-/// lines (<c>capture start FILE</c>, <c>capture stop</c>, <c>shot FILE</c>) go to the host when it offers them
-/// (<see cref="CommandSender.Host"/>: the editor does), and otherwise to the kernel, which refuses them, and the shell says so.
+/// <para>Every change goes to the kernel as a command line (play, stop, select), and so do pictures: <c>capture start
+/// NAME</c>, <c>capture stop</c> and <c>shot NAME.png</c> (under the project's build/captures and build/shots), which a
+/// host with no view refuses, and the shell says so.
 /// What it keeps of its own is only how it looks: the camera, its spots, and whether a clip is running.</para>
 /// It allocates nothing per frame: text is made when something changes (the feed, a clip), not while drawing.</summary>
 public sealed class DirectorShell : IShell
@@ -237,11 +237,11 @@ public sealed class DirectorShell : IShell
         {
             if (Run("capture stop")) { recording = false; }
         }
-        else if (Run($"capture start build/captures/director-{++clips}.y4m")) recording = true;
+        else if (Run($"capture start director-{clips + 1}.y4m")) { recording = true; clips++; }
     }
 
     /// <summary>Takes a screenshot.</summary>
-    public void Shot() => Run($"shot build/captures/director-{++shots}.png");
+    public void Shot() { if (Run($"shot director-{shots + 1}.png")) shots++; }
 
     bool Run(string line)
     {

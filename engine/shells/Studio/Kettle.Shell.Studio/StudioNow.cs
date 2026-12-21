@@ -56,30 +56,29 @@ public sealed partial class StudioShell
         var next = nowSpare;
         next.Clear();
         int forNowCount = 0;
-        var e = running ? live?.Find(id) : null;
+        var lv = k.Live;
+        bool runningHere = running && lv != null && lv.Exists(id);
         var o = k.ActiveScene != null && k.Scene.Contains(id) ? k.Scene.Get(id) : null;
-        if (e != null && o != null)
+        if (runningHere && o != null)
             foreach (var c in o.Components)
             {
-                var b = e.GetComponent(c.Id);
-                if (b == null || b.isDestroyed) continue;
-                foreach (var (name, saved) in StartValuesOf(c, b, seen))
+                if (!lv.HasComponent(id, c.Id)) continue;
+                foreach (var (name, saved) in StartValuesOf(id, c, seen, live))
                 {
                     // a long list (a ScatterField's 17,736 trees) isn't read back from the game four times a second: the game
                     // doesn't move those, and reading it would make thousands of values each time
                     if (saved is { Kind: ValueKind.Array, Count: > LongList }) continue;
-                    if (Unchanged(b, name, (c.Id, name)))
+                    if (Unchanged(id, c.Id, name))
                     {
                         if (NowFields.TryGetValue((c.Id, name), out var kept)) { next[(c.Id, name)] = kept; if (kept.ForNow) forNowCount++; }
                         continue;
                     }
-                    Value now;
-                    try { now = live.Read(b, name); } catch (KeyNotFoundException) { continue; }
-                    if (now == null || saved != null && (Value.Same(saved, now) || FieldBinding.Same(saved, now) || SameSwitch(saved, now) || SameAsFloats(saved, now))) continue;
-                    bool forNow = k.Live.NowEdits.Has(live, id, c.Id, name);
+                    var now = lv.Read(id, c.Id, name);
+                    if (now == null || saved != null && (Value.Same(saved, now) || LiveBridge.SameAsHeld(saved, now) || SameSwitch(saved, now) || SameAsFloats(saved, now))) continue;
+                    bool forNow = lv.EditedForNow(id, c.Id, name);
                     if (forNow) forNowCount++;
                     next[(c.Id, name)] = NowFields.TryGetValue((c.Id, name), out var was) && was.ForNow == forNow && Value.Same(was.Live, now) ? was
-                        : new NowField { Live = now, ForNow = forNow, Driver = forNow ? null : Driver(e, c.Type, name) };
+                        : new NowField { Live = now, ForNow = forNow, Driver = forNow ? null : Driver(id, c.Type) };
                 }
             }
         ForNowCount = forNowCount;
@@ -95,22 +94,12 @@ public sealed partial class StudioShell
     // the last raw read of each field that reads as its own type (a float, a vector, a colour …), as four floats
     readonly Dictionary<(ObjectId comp, string field), Vector4> rawSeen = new();
 
-    /// <summary>True when the field reads as its own type with no boxing (FieldBinding.TryRead) and is what it was at
-    /// the last read: then nothing about it changed, and no <see cref="Value"/> is made for it.</summary>
-    bool Unchanged(Behaviour b, string name, (ObjectId, string) key)
+    /// <summary>True when the field reads as its own plain type with no boxing (<see cref="LiveBridge.TryRaw"/>) and is
+    /// what it was at the last read: then nothing about it changed, and no <see cref="Value"/> is made for it.</summary>
+    bool Unchanged(ObjectId obj, ObjectId comp, string name)
     {
-        if (b is DataComponent || b.componentType?.Field(name) is not { } f) return false;
-        Vector4 raw;
-        var t = f.FieldType;
-        if (t == typeof(float)) { f.TryRead(b, out float v); raw = new Vector4(v, 0, 0, 0); }
-        else if (t == typeof(int)) { f.TryRead(b, out int v); raw = new Vector4(BitConverter.Int32BitsToSingle(v), 0, 0, 0); }
-        else if (t == typeof(bool)) { f.TryRead(b, out bool v); raw = new Vector4(v ? 1 : 0, 0, 0, 0); }
-        else if (t == typeof(Vector2)) { f.TryRead(b, out Vector2 v); raw = new Vector4(v, 0, 0); }
-        else if (t == typeof(Vector3)) { f.TryRead(b, out Vector3 v); raw = new Vector4(v, 0); }
-        else if (t == typeof(Vector4)) f.TryRead(b, out raw);
-        else if (t == typeof(Quaternion)) { f.TryRead(b, out Quaternion v); raw = new Vector4(v.X, v.Y, v.Z, v.W); }
-        else if (t == typeof(Color)) { f.TryRead(b, out Color v); raw = new Vector4(v.r, v.g, v.b, v.a); }
-        else return false;
+        if (k.Live?.TryRaw(obj, comp, name, out var raw) != true) return false;
+        var key = (comp, name);
         if (rawSeen.TryGetValue(key, out var was) && was.Equals(raw)) return true;
         rawSeen[key] = raw;
         return false;
@@ -133,17 +122,16 @@ public sealed partial class StudioShell
         if (id == spawnedNowOf && version == spawnedNowVersion && nowOf == ObjectId.None) return;
         if (id != spawnedNowOf || nowOf != ObjectId.None) { spawnedWas.Clear(); NowFields.Clear(); ForNowCount = 0; nowOf = ObjectId.None; nowSeen = -1; }
         spawnedNowOf = id; spawnedNowVersion = version;
-        var e = LiveNow?.Find(id);
-        if (e == null) return;
+        if (k.Live?.Exists(id) != true) return;
         foreach (var c in lo.Components)
         {
             if (c.Type != "Transform") continue;
             foreach (var (name, v) in c.Fields)
             {
                 var key = (c.Id, name);
-                bool forNow = k.Live.NowEdits.Has(LiveNow, id, c.Id, name);
+                bool forNow = k.Live.EditedForNow(id, c.Id, name);
                 if (spawnedWas.TryGetValue(key, out var was) && !forNow && !Value.Same(was, v) && !SameAsFloats(was, v) && !NowFields.ContainsKey(key))
-                    NowFields[key] = new NowField { Live = v, Driver = Driver(e, c.Type, name) };
+                    NowFields[key] = new NowField { Live = v, Driver = Driver(id, c.Type) };
                 spawnedWas[key] = v;
             }
         }
@@ -176,81 +164,43 @@ public sealed partial class StudioShell
     static bool SameSwitch(Value saved, Value now) => saved.Kind == ValueKind.Number && now.Kind == ValueKind.Bool && (saved.AsNumber != 0) == now.AsBool
                                                        || saved.Kind == ValueKind.Bool && now.Kind == ValueKind.Number && (now.AsNumber != 0) == saved.AsBool;
 
-    /// <summary>A component's authorable fields with their Start (the saved value, else the code's default).</summary>
-    /// <summary><see cref="StartValues"/>, kept per component until the scene's history moves (the refresh four times a
-    /// second makes nothing for them).</summary>
-    List<(string name, Value saved)> StartValuesOf(ComponentData c, Behaviour b, int seen)
+    /// <summary>A component's authorable fields with their Start (the saved value, else the code's default), kept per
+    /// component until the scene's history moves or the run restarts (the refresh four times a second makes nothing for them).</summary>
+    List<(string name, Value saved)> StartValuesOf(ObjectId obj, ComponentData c, int seen, object run)
     {
-        if (startValuesSeen != seen || startValues.Count > 64) { startValuesSeen = seen; startValues.Clear(); }
-        if (startValues.TryGetValue(c, out var list) && list.b == b) return list.values;
-        var values = new List<(string name, Value saved)>(StartValues(c, b));
-        startValues[c] = (b, values);
+        if (startValuesSeen != seen || !ReferenceEquals(startValuesRun, run) || startValues.Count > 64) { startValuesSeen = seen; startValuesRun = run; startValues.Clear(); }
+        if (startValues.TryGetValue(c, out var list)) return list;
+        var values = new List<(string name, Value saved)>();
+        if (c.Type == "Transform")
+            foreach (var (name, d) in TransformDefaults) values.Add((name, c.Get(name) ?? d));
+        else if (k.Live?.StartFields(obj, c.Id, codeFields) == true)
+            foreach (var (name, code) in codeFields) values.Add((name, c.Get(name) ?? code));
+        startValues[c] = values;
         return values;
     }
-    readonly Dictionary<ComponentData, (Behaviour b, List<(string name, Value saved)> values)> startValues = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<ComponentData, List<(string name, Value saved)>> startValues = new(ReferenceEqualityComparer.Instance);
+    readonly List<(string name, Value code)> codeFields = new();
     int startValuesSeen = -1;
-
-    IEnumerable<(string name, Value saved)> StartValues(ComponentData c, Behaviour b)
-    {
-        if (c.Type == "Transform")
-        {
-            foreach (var (name, d) in TransformDefaults) yield return (name, c.Get(name) ?? d);
-            yield break;
-        }
-        if (b is DataComponent d2)
-        {
-            foreach (var (name, v) in d2.fields) if (name != LiveScene.EnabledKey) yield return (name, c.Get(name));
-            yield break;
-        }
-        if (b.componentType == null) yield break;
-        foreach (var f in b.componentType.Fields)
-        {
-            if (f.Hidden || f.Name == LiveScene.EnabledKey) continue;
-            Value d = null;
-            try { d = FieldBinding.ToValue(b.componentType.Default(f.Name), f.FieldType); }
-            catch (Exception ex) when (ex is InvalidCastException or ArgumentException or NotSupportedException) { }
-            yield return (f.Name, c.Get(f.Name) ?? d);
-        }
-    }
-
+    object startValuesRun;
 
     /// <summary>What has taken a value over: a script's own field is that script; an object's place is Physics with a
-    /// rigidbody, the Animator with one, else its first script ("Player Controller").</summary>
-    static string Driver(Entity e, string type, string field)
+    /// rigidbody, the Animator with one, else its first script that runs each frame ("Player Controller").</summary>
+    string Driver(ObjectId id, string type)
     {
         if (type != "Transform") return Words(type, true);
-        string script = null;
-        foreach (var b in e.components)
+        return k.Live?.MovedBy(id) switch
         {
-            if (b.isDestroyed) continue;
-            string t = b.TypeName;
-            if (t is "Rigidbody" or "Rigidbody2D" or "CharacterController") return "Physics";
-            if (t == "Animator") return "Animator";
-            if (script == null && b is not DataComponent && Moves(b.GetType())) script = t;
-        }
-        return script != null ? Words(script, true) : "the game";
-    }
-
-    static readonly Dictionary<Type, bool> moves = new();
-
-    /// <summary>Whether a behaviour runs each frame (its own Update, FixedUpdate or LateUpdate): a script that can move
-    /// things, not a renderer or a collider.</summary>
-    static bool Moves(Type t)
-    {
-        if (moves.TryGetValue(t, out bool m)) return m;
-        const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
-            | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
-        for (var x = t; x != null && x != typeof(Behaviour) && !m; x = x.BaseType)
-            m = x.GetMethod("Update", own, Type.EmptyTypes) != null || x.GetMethod("FixedUpdate", own, Type.EmptyTypes) != null
-                || x.GetMethod("LateUpdate", own, Type.EmptyTypes) != null;
-        return moves[t] = m;
+            null => "the game",
+            "Physics" => "Physics",
+            "Animator" => "Animator",
+            var script => Words(script, true),
+        };
     }
 
     /// <summary>A copy of the object with the running game's values, for the inspector while running.</summary>
     ObjectData LiveCopy(ObjectId id)
     {
-        var e = LiveNow?.Find(id);
-        if (e == null) return null;
+        if (k.Live?.Exists(id) != true) return null;
         var o = k.Scene.Get(id);
         var copy = new ObjectData { Id = o.Id, Name = o.Name, Parent = o.Parent, Active = o.Active };
         copy.Extra.AddRange(o.Extra);
@@ -398,14 +348,14 @@ public sealed partial class StudioShell
     // ---- running, the handles are on the running object, and a drag moves it there only ----
 
     /// <summary>The running object the handles hold: while running, the selection's live copy; stopped, null (the base).</summary>
-    Entity HandleLive(ObjectId id) => Running && !ItemOf(id) && LiveNow?.Find(id) is { transform: not null } e ? e : null;
+    bool HandleLive(ObjectId id) => Running && !ItemOf(id) && k.Live?.TryWorld(id, out _) == true;
     /// <summary>Where the selected object's handles are on screen (their centre: the move tool's ground square), or null.</summary>
     public Vector2? HandleOnScreen() => Selected() is { IsNone: false } id ? ScreenOf(HandleWorld(id).Translation) : null;
 
-    Matrix4x4 HandleWorld(ObjectId id) => ItemOf(id) ? ItemWorld() : HandleLive(id) is { } e ? e.transform.localToWorldMatrix : Placement.World(k.Scene, id);
-    Matrix4x4 HandleParentWorld(ObjectId id) => ItemOf(id) ? Placement.World(k.Scene, id) : HandleLive(id) is { } e
-        ? e.parent?.transform?.localToWorldMatrix ?? Matrix4x4.Identity
-        : Placement.ParentWorld(k.Scene, id);
+    Matrix4x4 HandleWorld(ObjectId id) => ItemOf(id) ? ItemWorld()
+        : HandleLive(id) && k.Live.TryWorld(id, out var w) ? w : Placement.World(k.Scene, id);
+    Matrix4x4 HandleParentWorld(ObjectId id) => ItemOf(id) ? Placement.World(k.Scene, id)
+        : HandleLive(id) && k.Live.TryParentWorld(id, out var w) ? w : Placement.ParentWorld(k.Scene, id);
 
     // ---- runtime objects: what the game spawned, in the hierarchy with Keep ----
 

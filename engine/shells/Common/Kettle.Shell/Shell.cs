@@ -120,15 +120,6 @@ public sealed class CommandSender
     /// shows it as an amber toast.</summary>
     public event Action<string> Refused;
 
-    /// <summary>The host's own lines, which aren't kernel commands: <c>shot FILE</c> and <c>capture start FILE</c> /
-    /// <c>capture stop</c> (a PNG of the window, a clip of the game). The editor sets this; null (a check, a host with no
-    /// screen) sends them to the kernel like any line, which refuses them. FILE is relative to the project.</summary>
-    public Func<string, Answer> Host;
-
-    /// <summary>True for a line <see cref="Host"/> runs: <c>shot …</c> or <c>capture …</c>.</summary>
-    public static bool IsHostLine(string line) =>
-        line.StartsWith("shot ", StringComparison.Ordinal) || line.StartsWith("capture ", StringComparison.Ordinal);
-
     /// <summary>When it answers true (running with Live edit off), structure edits (create, place, delete, rename,
     /// active, reparent, add, remove) go as <c>now …</c>: the running game only.</summary>
     public Func<bool> ForNow;
@@ -144,15 +135,6 @@ public sealed class CommandSender
     public bool Send(string line, Who who)
     {
         LastForNow = false;
-        if (Host != null && IsHostLine(line))
-        {
-            var h = Host(line);
-            LastAnswer = h.Text;
-            LastOk = h.Ok;
-            if (h.Ok) Sent.Add(line);
-            else { Log.Warn($"shell: `{line}` refused: {h.Text}"); Refused?.Invoke(h.Text); }
-            return h.Ok;
-        }
         if (ForNow != null && who != Who.Bar && ForNow())
             foreach (var v in StructureVerbs)
                 if (line.StartsWith(v, StringComparison.Ordinal)) { line = "now " + line; LastForNow = true; break; }
