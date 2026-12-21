@@ -1099,7 +1099,7 @@ public sealed partial class StudioShell : IShell
         var o = k.Scene.Get(id);
         Rect box = default; bool any = false;
         // while running, what the game built under it (a horse's rig, made at Start) counts as part of it
-        bool built = Running && LiveNow?.Find(id) is { } e && SpawnedUnder(e, ref box, ref any);
+        bool built = Running && k.Live is { } lv0 && lv0.Exists(id) && SpawnedUnder(id, ref box, ref any);
         if (built)
         {
             // its own renderer if it has one (not the unit cube standing in for nothing drawn)
@@ -1117,19 +1117,25 @@ public sealed partial class StudioShell : IShell
 
     /// <summary>Adds the screen boxes of what the game spawned under a running object (and under those, all the way
     /// down) that draws something; whether any did.</summary>
-    bool SpawnedUnder(Entity e, ref Rect box, ref bool any)
+    bool SpawnedUnder(ObjectId id, ref Rect box, ref bool any, int depth = 0)
     {
+        if (depth >= 32) return false;
+        while (spawnedKids.Count <= depth) spawnedKids.Add(new List<ObjectId>());
+        var kids = spawnedKids[depth];
+        k.Live.SpawnedChildren(id, kids);
         bool found = false;
-        foreach (var child in e.children)
+        foreach (var child in kids)
         {
-            if (!child.spawned || child.destroyed || !child.activeSelf || k.Scene.Contains(child.id)) continue;
+            if (!k.Live.ActiveSelf(child)) continue;
             // a part drawn so small it is nothing (a line not drawn yet, its points all at one place) doesn't count
-            if (child.GetComponent<Renderer>() is { enabled: true } && RendererBox(child.id) is { } rb && Vector3.Transform(Vector3.One, rb) - Vector3.Transform(Vector3.Zero, rb) is var d && d.Length() > 0.05f
+            if (RendererBox(child, enabledOnly: true) is { } rb && Vector3.Transform(Vector3.One, rb) - Vector3.Transform(Vector3.Zero, rb) is var d && d.Length() > 0.05f
                 && ScreenBoxOf(rb) is { } part) { Add(ref box, ref any, part); found = true; }
-            if (SpawnedUnder(child, ref box, ref any)) found = true;
+            if (SpawnedUnder(child, ref box, ref any, depth + 1)) found = true;
         }
         return found;
     }
+    /// <summary>Each depth's spawned children while <see cref="SpawnedUnder"/> walks (no allocation once grown).</summary>
+    readonly List<List<ObjectId>> spawnedKids = new();
 
     /// <summary>The selected spawned object's dashed box and tag as last drawn in the view (null: none drawn).</summary>
     public (Rect box, string tag)? SpawnedShown { get; private set; }
@@ -1183,9 +1189,10 @@ public sealed partial class StudioShell : IShell
 
     /// <summary>The unit cube's matrix onto the box its renderer draws, in the world; null without a renderer with
     /// bounds (an empty, a light, the game not built yet).</summary>
-    Matrix4x4? RendererBox(ObjectId id)
+    Matrix4x4? RendererBox(ObjectId id) => RendererBox(id, false);
+    Matrix4x4? RendererBox(ObjectId id, bool enabledOnly)
     {
-        if (LiveNow?.Find(id) is not { } e || e.GetComponent<Renderer>() is not { } r) return null;
+        if (LiveNow?.Find(id) is not { } e || e.GetComponent<Renderer>() is not { } r || enabledOnly && !r.enabled) return null;
         var b = r.localBounds;
         if (b.size.X <= 0 && b.size.Y <= 0 && b.size.Z <= 0) return null;
         // a flat thing (a plane, a quad) still gets a thin box
@@ -1806,7 +1813,7 @@ public sealed partial class StudioShell : IShell
         foreach (var list in spawnedUnder.Values) list.Clear();
         for (int i = 0; i < spawned.Count; i++)
         {
-            var under = spawned[i].parent is { } parent && scene.Contains(parent.id) ? parent.id : ObjectId.None;
+            var under = spawned[i].parent is var parent && parent != ObjectId.None && scene.Contains(parent) ? parent : ObjectId.None;
             if (!spawnedUnder.TryGetValue(under, out var list)) spawnedUnder[under] = list = new List<int>();
             list.Add(i);
         }
@@ -2990,6 +2997,7 @@ public sealed partial class StudioShell : IShell
     /// <summary>A card's fields: every field its type has (in the code's order, with the code's default where the file
     /// doesn't set one), then any the file has that the type doesn't know. Transform always shows position, rotation
     /// and scale.</summary>
+    readonly List<LiveBridge.TypeField> typeFields = new();
     List<CardField> CardFields(ComponentData comp)
     {
         var list = new List<CardField>();
@@ -3001,18 +3009,17 @@ public sealed partial class StudioShell : IShell
                 list.Add(new CardField(name, v, d, false, null, false, 0, 0));   // where it sits is never "changed" (R3Both)
             }
         }
-        else if (k.Live?.Types.Get(comp.Type) is { } type)
+        else if (k.Live is { } lv && lv.FieldsOf(comp.Type, typeFields))
         {
-            foreach (var b in type.Fields)
+            foreach (var b in typeFields)
             {
-                if (b.Hidden || b.Name == LiveScene.EnabledKey) continue;
                 var v = comp.Get(b.Name);
                 // a switch Unity saved as 0 or 1 (the converter keeps the file's numbers): shown and set as a switch
-                if (v is { Kind: ValueKind.Number } && b.FieldType == typeof(bool)) v = Value.Of(v.AsNumber != 0);
+                if (v is { Kind: ValueKind.Number } && b.Switch) v = Value.Of(v.AsNumber != 0);
                 // the engine's base classes' Unity-compatible settings (a renderer's sorting layers, probes...) only
                 // when the file sets them: they are rarely what a card is about
-                if (v == null && k.Live.FromEngine(comp.Type, b.Name, RenderAssembly)) continue;
-                var d = k.Live.DefaultOf(comp.Type, b.Name);
+                if (v == null && lv.FromEngine(comp.Type, b.Name, RenderAssembly)) continue;
+                var d = lv.DefaultOf(comp.Type, b.Name);
                 bool changed = v != null && (d == null || !Value.Same(v, d) && !LiveBridge.SameAsHeld(v, d));
                 list.Add(new CardField(b.Name, v, d, changed, b.Tooltip, b.Min is not null && b.Max is not null, b.Min ?? 0, b.Max ?? 0));
             }
