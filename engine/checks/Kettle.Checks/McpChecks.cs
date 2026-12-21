@@ -290,7 +290,10 @@ static partial class McpChecks
         {
             var r = joined.Tool("run", new JsonObject { ["lines"] = "place prefabs/pine.prefab.json at (4, 0, 1) as \"Joined Pine\"\nsync\nsave" });
             Expect.That(!Refused(r) && TextOf(r).Contains("in sync at edit 1") && TextOf(r).Contains("the shared project too"), "placed through the session and saved there: " + TextOf(r));
-            Expect.That(TextOf(joined.Tool("feed")).Contains("claude saved the shared project"), "the feed shows the session's save");
+            // the save is sent, not waited for: the host's "saved" comes back on a later pump (slow CI machines: a moment later)
+            string jf = "";
+            for (int i = 0; i < 50 && !(jf = TextOf(joined.Tool("feed"))).Contains("claude saved the shared project"); i++) Thread.Sleep(100);
+            Expect.That(jf.Contains("claude saved the shared project"), "the feed shows the session's save: " + jf);
             Expect.Equal(0, joined.Close(), "the joined server ends when the agent goes");
         }
         Expect.That(host.WaitForExit(30_000), "the host ends when the last one leaves");
