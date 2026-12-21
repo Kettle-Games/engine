@@ -398,8 +398,10 @@ public sealed class ComponentType
     public Behaviour Create() => make();
     public FieldBinding Field(string name)
     {
-        foreach (var f in Fields) if (f.Name == name) return f;
-        foreach (var f in Fields) if (Array.IndexOf(f.FormerNames, name) >= 0) return f;   // [FormerlySerializedAs]
+        // indexed, not foreach: Fields is an IReadOnlyList, whose enumerator would be boxed (40 B a call)
+        var fields = Fields;
+        for (int i = 0; i < fields.Count; i++) if (fields[i].Name == name) return fields[i];
+        for (int i = 0; i < fields.Count; i++) if (Array.IndexOf(fields[i].FormerNames, name) >= 0) return fields[i];   // [FormerlySerializedAs]
         return null;
     }
     public object Default(string field) => defaults.TryGetValue(field, out var d) ? d : null;
