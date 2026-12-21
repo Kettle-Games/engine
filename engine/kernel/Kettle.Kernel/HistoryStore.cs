@@ -24,7 +24,7 @@ public sealed class HistoryStore : IDisposable
     public readonly string Path;
     readonly string savedDir;
     int lines, sinceSave;
-    bool loading;
+    bool loading, disposed;
 
     public HistoryStore(string kettleDir)
     {
@@ -38,7 +38,7 @@ public sealed class HistoryStore : IDisposable
     /// another kernel on the project can read the file at once).</summary>
     void Write(Value v)
     {
-        if (loading) return;
+        if (loading || disposed) return;   // after the kernel is closed, a late write (a session's last message) goes nowhere
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
         using (var f = new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
         using (var w = new StreamWriter(f))
@@ -249,5 +249,5 @@ public sealed class HistoryStore : IDisposable
 
     void Reset() { if (File.Exists(Path)) File.Delete(Path); lines = 0; }
 
-    public void Dispose() { }
+    public void Dispose() => disposed = true;
 }
