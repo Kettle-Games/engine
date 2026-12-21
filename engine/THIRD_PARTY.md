@@ -19,11 +19,12 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | LiteNetLib | 2.1.5 | MIT | UDP rooms for networked games: reliable-ordered and unreliable messages (the Net module; in the player) | 12b |
 | Steamworks.NET | 2024.8.0 | MIT | C# bindings to Steam for the Net module's optional Steam transport (`modules/Net/Kettle.Net.Steam`; in the player). Ships no native code: Valve's `steam_api` library is under the Steamworks SDK agreement, not a permissive licence, so it is never in this repository; a game that uses Steam ships its own, and the player loads it only with `--steam` | 12b |
 | Tracy-CSharp (native TracyClient only) + Tracy | 0.13.1 | MIT (package) / BSD-3-Clause (Tracy) | the profiler: zones, frame marks and plots, loaded only with `--profile` or `KETTLE_PROFILE=1` (Windows and Linux x64; the engine's own bindings in `platform/Kettle.Platform/Diagnostics/Profiler.cs`) | 4 |
+| Vortice.Vulkan (C# bindings to the system's Vulkan loader) | 3.4.0 | MIT | the direct Vulkan back end for the ultra tier (`modules/Render/Kettle.Gpu.Vulkan`); trimmed out of the default player, in it only when built for ultra (`KettleGpuDirect`). Ships no native code. Linux CI also installs Khronos' validation layer from apt (`vulkan-validationlayers`, Apache-2.0) to check it; never shipped | 15 |
 | Newtonsoft.Json | 13.0.3 | MIT | carried into a converted Unity game's plugins when it uses Unity's `com.unity.nuget.newtonsoft-json` package (the Unity converter; in that game's player) | 13 |
 | BCnEncoder.Net + CommunityToolkit.HighPerformance + Microsoft.Bcl.Numerics | 2.3.0 / 8.4.0 / (its dependency) | MIT or Unlicense (BCnEncoder.Net), MIT (the others) | encoding BC7 and BC5 textures when cooking for desktop targets (the Render module's import part; build and editor only, never in the player) | render |
 
 Copied from main (this repository, not third-party): `pipeline/Kettle.Pipeline/Shaders/DxcNative.cs` (DXC's
-`wchar_t` workaround on Linux/macOS), the headless Vulkan path in `platform/Kettle.Platform/Gpu/GpuDevice.cs`, the Jolt
+`wchar_t` workaround on Linux/macOS), the headless Vulkan path in `platform/Kettle.Platform/Gpu/GpuDevice.cs` (now in `SdlGpu.cs`), the Jolt
 wrapper (`modules/Physics/Kettle.Physics/PhysicsWorld*.cs`, `Shapes.cs`) and the audio mixer (`modules/Audio/Kettle.Audio/Mixer.cs`).
 
 Fonts: one is shipped, **Go Mono** (Bigelow & Holmes for the Go project; BSD-3-Clause, the Go project's licence,

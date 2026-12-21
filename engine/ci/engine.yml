@@ -34,7 +34,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - name: Native tools (NativeAOT linker, software Vulkan for screenshots)
-        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev mesa-vulkan-drivers monado-service libopenxr-loader1
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev mesa-vulkan-drivers monado-service libopenxr-loader1 vulkan-validationlayers
       - run: dotnet build engine/Kettle.slnx
       - name: Checks (all, slow included)
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow

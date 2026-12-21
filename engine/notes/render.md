@@ -682,3 +682,25 @@ validation on.
 U0 capability flags and tier choice (`--tier`, fallback logged) · U1 Vulkan back end at parity (biggest step) ·
 U2 BLAS/TLAS from the gather, refits for skinned meshes, CPU-ray agreement check · U3 RT sun shadows ·
 U4 RT AO · U5 water reflections · U6 D3D12 back end · U7 GI probes · U8 bindless + mesh shaders · Metal.
+
+### Where M15 stands
+- U0: capabilities probed once per device (`Kettle.Gpu.Vulkan.GpuCapabilities`). The probe lives outside Kettle.Platform.
+- Feature switch `Kettle.Gpu.Direct`: the default player trims `Kettle.Gpu.Vulkan` (and Vortice.Vulkan) away. An ultra
+  build or `KETTLE_GPU_DIRECT=1` keeps them. The slow check `gpu-direct-trimmed` holds this: 5769 KB without them,
+  about 5786 KB with them.
+- Facade split: the public GPU classes call an internal `GpuBackEnd`. `SdlGpu` holds the SDL3 GPU code, unchanged.
+  Kettle.Gpu.Vulkan sees the internals (InternalsVisibleTo) and registers itself with `VulkanGpu.Register()`
+  (`GpuDevice.Direct`). `KETTLE_GPU_BACKEND=vulkan` then picks it, but only headless and without XR for now.
+- U1a: `VulkanBackEnd` targets Vulkan 1.3 and covers:
+  - dynamic rendering;
+  - a timeline semaphore for frames, read-back fences and one-off uploads;
+  - two frames in flight;
+  - one allocation per resource;
+  - a full barrier around every copy and layout change (simple first, faster later).
+  It does textures, buffers, clear passes and the read-back. Shaders, pipelines, draws and windows throw "not yet".
+  The check `gpu-vulkan-frames` covers pixels up and back, clears, 110 frames read back and 0 B a frame, under the
+  Khronos validation layer where it's installed (Linux CI installs it from apt). A deliberately broken layout
+  produced 112 VUID errors there, so the layer is really listening.
+- Next, U1b: shaders (SPIR-V we already build), samplers, pipelines, binding (descriptor sets that follow SDL3 GPU's
+  set/binding layout so the same SPIR-V runs on both), uniforms, draws. Then a picture match against SDL on a test
+  scene.
