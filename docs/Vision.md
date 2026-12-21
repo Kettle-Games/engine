@@ -2,7 +2,7 @@
 
 Written 2026-12-18 from a conversation with the user. This is the "why"; `PLAN.md` is the "what
 and in what order", `docs/Core.md` the parts list. When a design choice is unclear, choose the
-option that serves the points below. The five starting goals, with how each is met and checked, are in
+option that serves the points below. The flagship goals, with how each is met and checked, are in
 `docs/Goals.md`.
 
 ## What we get
