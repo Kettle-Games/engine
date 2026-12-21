@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Kettle.Render;
 
@@ -43,6 +44,67 @@ public sealed class Mesh : Object, ITriangleSource
     Color[] subColors = [Color.white];
 
     public Mesh() { data = new MeshData("mesh"); }
+    Mesh(MeshData adopted) { data = adopted; }
+
+    /// <summary>A mesh asset's Mesh, made from the <see cref="MeshData"/> just read from its file and kept as what the
+    /// renderer draws (UVs and tangents turned into Unity's convention in place, as <see cref="Data"/> would build
+    /// them): the script's arrays are filled once, and nothing is rebuilt until a script changes the mesh.</summary>
+    internal static Mesh Loaded(MeshData d, string name)
+    {
+        int n = d.Vertices.Count;
+        foreach (var i in d.Indices) if (i >= (uint)n) throw new FormatException($"{name}: an index past its {n} vertices");
+        d.Skin.Clear(); d.BindPoses.Clear();   // a mesh asset as a script's mesh: rigid (as MeshAsset.From made it)
+        var m = new Mesh(d) { name = name };
+        m.positions = new Vector3[n]; m.normalArray = new Vector3[n]; m.uv0 = new Vector2[n];
+        var tangents = new Vector4[n];
+        bool hasTangents = false;
+        var verts = CollectionsMarshal.AsSpan(d.Vertices);
+        for (int i = 0; i < n; i++)
+        {
+            ref var v = ref verts[i];
+            v.UV.Y = 1 - v.UV.Y;            // V flipped back
+            v.Tangent.W = -v.Tangent.W;
+            m.positions[i] = v.Position; m.normalArray[i] = v.Normal; m.uv0[i] = v.UV; tangents[i] = v.Tangent;
+            hasTangents |= v.Tangent != default;
+        }
+        if (hasTangents) m.tangentArray = tangents;
+        bool hasColours = d.Extras.Count == n && n > 0;
+        if (hasColours)
+        {
+            m.colorArray = new Color[n]; m.channel1 = new Vector4[n]; m.channel2 = new Vector4[n];
+            for (int i = 0; i < n; i++)
+            {
+                var e = d.Extras[i];
+                m.colorArray[i] = new Color(e.Color.X, e.Color.Y, e.Color.Z, e.Color.W); m.channel1[i] = e.Uv1; m.channel2[i] = e.Uv2;
+            }
+        }
+        else d.Extras.Clear();
+        if (d.SubMeshes.Count == 0) d.SubMeshes.Add(new SubMesh { FirstIndex = 0, IndexCount = d.Indices.Count });
+        m.subs = new List<int>[d.SubMeshes.Count];
+        m.subColors = new Color[d.SubMeshes.Count];
+        for (int s = 0; s < d.SubMeshes.Count; s++)
+        {
+            var sm = d.SubMeshes[s];
+            var list = new List<int>(sm.IndexCount);
+            Vector4 sum = default;
+            for (int i = 0; i < sm.IndexCount; i++)
+            {
+                int k = (int)d.Indices[sm.FirstIndex + i];
+                list.Add(k);
+                if (hasColours) sum += (Vector4)m.colorArray[k];
+            }
+            m.subs[s] = list;
+            m.subColors[s] = hasColours && sm.IndexCount > 0 ? (Color)(sum / sm.IndexCount) : Color.white;
+            sm.Material = s;
+            d.SubMeshes[s] = sm;
+        }
+        m.RecalculateBounds();
+        if (!hasTangents && n > 0) d.ComputeTangents();
+        d.Version++;
+        m.dirty = false;
+        m.changes = 1;
+        return m;
+    }
 
     protected override Object Copy()
     {
