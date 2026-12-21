@@ -206,9 +206,9 @@ public sealed class OfflineRender
                 r.MixedLufs = Loudness.Integrated(part, ch, audio.SampleRate);
                 if (double.IsFinite(s.TargetLufs) && double.IsFinite(r.MixedLufs))
                 {
-                    var (level, held) = Loudness.Normalize(part, s.TargetLufs, r.MixedLufs, -1);
+                    var (level, held) = Loudness.Normalize(part, ch, audio.SampleRate, s.TargetLufs, r.MixedLufs, -1);
                     part = level;
-                    if (held) r.Notes.Add($"held at a −1 dBFS peak: {Loudness.Integrated(part, ch, audio.SampleRate):F1} LUFS, not {s.TargetLufs:F1}");
+                    if (held) r.Notes.Add($"limited at a −1 dBFS peak: {Loudness.Integrated(part, ch, audio.SampleRate):F1} LUFS, not {s.TargetLufs:F1}");
                 }
                 Wav.Write(Path.Combine(outDir, r.Sound), part, ch, audio.SampleRate, 32);
                 r.LoudnessLufs = Loudness.Integrated(part, ch, audio.SampleRate);

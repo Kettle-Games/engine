@@ -595,7 +595,7 @@ static class Cli
             capture.Capture = true;
         string output = Arg(args, "--out") ?? Path.Combine(project, "build", "script", script == null ? "window" : Path.GetFileNameWithoutExtension(script));
         var (w, h) = Size(Arg(args, "--size") ?? (headless ? "1280x720" : "1600x900"));
-        if (!args.Contains("--no-render")) session.OpenRenderer(headless, w, h);
+        if (!args.Contains("--no-render")) { session.OpenRenderer(headless, w, h); session.KeepReplay(); }   // KeepReplay: `capture clip`
         // the editor in a window without a script opens stopped (Play, Ctrl P, runs the scene from its base); a script
         // or a headless run keeps the game running from the start, as scripts written before the fifth round expect
         if (script == null && !headless) session.Live.HoldAtStart();

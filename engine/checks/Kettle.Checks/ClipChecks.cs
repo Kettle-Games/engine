@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json;
 using Kettle.Audio;
 using Kettle.Capture;
+using Kettle.Kernel;
 using Kettle.Render;
 
 namespace Kettle.Checks;
@@ -167,8 +168,109 @@ static class ClipChecks
         Expect.That(Math.Abs(ratio - expect) < 0.25, $"vertical sees {ratio:F2}x as high (keeping 16:9's area: {expect:F2})");
         Expect.That(vrep.Ok, "vertical's checks pass: " + string.Join("; ", vrep.Problems));
         Expect.That(Math.Abs(vrep.LoudnessLufs - SocialPreset.TargetLufs) < 0.1 && vrep.PeakDb <= -1, $"at {vrep.LoudnessLufs:F2} LUFS (mixed at {vrep.MixedLufs:F1}), peak {vrep.PeakDb:F1} dBFS");
+        // a quiet bed with loud clicks: a gain alone would clip them; the limiter holds them at -1 dBFS and reaches -14
+        var spiky = new float[48000 * 2 * 6];
+        for (int i = 0; i < spiky.Length / 2; i++)
+            spiky[i * 2] = spiky[i * 2 + 1] = 0.02f * MathF.Sin(2 * MathF.PI * 300 * i / 48000f) + (i % 24000 < 240 ? 0.9f * MathF.Sin(2 * MathF.PI * 2000 * i / 48000f) : 0);
+        double mixed = Loudness.Integrated(spiky, 2, 48000);
+        var (loud, held) = Loudness.Normalize(spiky, 2, 48000, -14, mixed, -1);
+        double reached = Loudness.Integrated(loud, 2, 48000), peak = Loudness.PeakDb(loud);
+        Expect.That(!held && Math.Abs(reached + 14) < 0.1 && peak <= -0.999, $"clicks limited: {mixed:F1} → {reached:F2} LUFS, peak {peak:F2} dBFS");
         int square = BoxRows(SocialPreset.Find("square"), 16 / 9f, out var srep);
         Expect.That(srep.Ok && square > 0, "square too");
-        Note.Add($"vertical 90x160: the box {reframed} rows reframed against {plain} cropped ({ratio:F2}x, {expect:F2} expected); square {square} rows; −14 LUFS from {vrep.MixedLufs:F1}");
+        Note.Add($"vertical 90x160: the box {reframed} rows reframed against {plain} cropped ({ratio:F2}x, {expect:F2} expected); square {square} rows; −14 LUFS from {vrep.MixedLufs:F1}; clicks limited to {peak:F1} dBFS at {reached:F1} LUFS");
+    }
+
+    sealed class ClipViews : IViews
+    {
+        public readonly List<string> Calls = new();
+        public string Shot(string path) => path;
+        public string StartCapture(string path) => path;
+        public string StopCapture() => "";
+        public string Mark(string label) => label;
+        public string Clip(string folder, ClipOptions o)
+        {
+            Calls.Add($"{Path.GetFileName(folder)} {o.Seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)} {o.Social ?? "-"} {(o.Ui ? "ui" : "no-ui")} {(o.Mp4 ? "mp4" : "-")}");
+            return folder;
+        }
+    }
+
+    sealed class NoClipViews : IViews
+    {
+        public string Shot(string path) => path;
+        public string StartCapture(string path) => path;
+        public string StopCapture() => "";
+        public string Mark(string label) => label;
+    }
+
+    [Check("capture-clip-lines", Order = 24)]
+    static void ClipLines()
+    {
+        string dir = Paths.Scratch("capture-clip-lines");
+        KernelChecks.CopyMeadow(dir);
+        using var k = Kettle.Kernel.Kernel.Open(dir);
+        var views = new ClipViews();
+        k.Views = views;
+        Expect.That(k.Run("capture clip as best", Who.Script).Ok, "a clip");
+        Expect.That(k.Run("capture clip 12.5 no-ui mp4 as short", Who.Script).Ok, "a clip with choices");
+        Expect.That(k.Run("capture social vertical as tall", Who.Script).Ok, "a social clip");
+        Expect.That(k.Run("capture social 1:1 20 as feed", Who.Script).Ok, "by its shape");
+        Expect.Equal("best 30 - ui - | short 12.5 - no-ui mp4 | tall Infinity vertical ui - | feed 20 1:1 ui -", string.Join(" | ", views.Calls), "what the host was asked");
+        Expect.That(Directory.Exists(Path.Combine(dir, "build", "clips", "tall")), "into build/clips");
+        foreach (var bad in new[] { "capture social round", "capture clip forever", "capture clip as ../out", "capture social" })
+        {
+            var a = k.Run(bad, Who.Script);
+            Expect.That(!a.Ok, $"{bad}: refused ({a.Text})");
+        }
+        k.Views = new NoClipViews();
+        var none = k.Run("capture clip", Who.Script);
+        Expect.That(!none.Ok && none.Text.Contains("replay buffer"), "a host with no replay buffer refuses: " + none.Text);
+        Note.Add("capture clip / capture social through the kernel into build/clips; bad lines and hosts without a buffer refused");
+    }
+
+    [Check("capture-clip-command", Slow = true, Order = 79)]
+    static void ClipCommand()
+    {
+        _ = RenderChecks.Device;   // skip without a GPU
+        string dir = Paths.Scratch("capture-clip-command");
+        KernelChecks.CopyMeadow(dir);
+        var (made, said) = MeadowChecks.Kettle("do", "--project", dir,
+            "create Hero with Shape mesh=capsule color=#D04A3A Hero speed=4 AudioSource playOnAwake=false",
+            "set Hero.Transform.localPosition (-1, 1, -3)");
+        Expect.Equal(0, made, "a hero in the scene\n" + said);
+        // a played run, then its last second as a clip and as a vertical social clip without the UI
+        File.WriteAllText(Path.Combine(dir, "checks", "clip.kcmd"),
+            "hold Horizontal\nframes 90\nrelease all\npress Jump\nframes 60\ncapture clip 1 as last\ncapture social vertical 1 no-ui as tall\nframes 1\n");
+        var (code, text) = MeadowChecks.Kettle("--headless", "--project", dir, "--script", "checks/clip.kcmd", "--size", "320x180", "--out", Path.Combine(dir, "script"));
+        Expect.Equal(0, code, "the script\n" + text);
+        Expect.That(text.Contains("rendering in the background"), "the clips start rendering\n" + text);
+        // the script's session ends before the renders do (they're other programs): their manifests say when
+        JsonElement Wait(string name)
+        {
+            string manifest = Path.Combine(dir, "build", "clips", name, "manifest.json");
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
+            {
+                if (File.Exists(manifest))
+                    try { return JsonDocument.Parse(File.ReadAllText(manifest)).RootElement; } catch (JsonException) { }   // still being written
+                if (clock.Elapsed.TotalSeconds > 600) throw new CheckFailed($"{name}: no manifest in 10 minutes");
+                Thread.Sleep(250);
+            }
+        }
+        var last = Wait("last");
+        var o = last.GetProperty("outputs")[0];
+        Expect.That(o.GetProperty("checks").GetProperty("ok").GetBoolean(), "the clip's checks pass: " + o.GetProperty("checks"));
+        Expect.Equal(60, o.GetProperty("checks").GetProperty("frames").GetInt32(), "its last second");
+        Expect.Equal("320x180", last.GetProperty("settings").GetProperty("size").GetString(), "at the view's size");
+        Expect.Equal(150, last.GetProperty("outputs")[0].GetProperty("to").GetInt32(), "from a run of 150 frames");
+        var tall = Wait("tall");
+        var t = tall.GetProperty("outputs")[0];
+        Expect.That(t.GetProperty("checks").GetProperty("ok").GetBoolean(), "the social clip's checks pass: " + t.GetProperty("checks"));
+        Expect.Equal("1080x1920", tall.GetProperty("settings").GetProperty("size").GetString(), "vertical");
+        Expect.Equal("no-ui", tall.GetProperty("settings").GetProperty("layers").GetString(), "without the UI");
+        Expect.That(Math.Abs(tall.GetProperty("settings").GetProperty("framedAspect").GetDouble() - 16 / 9.0) < 1e-3, "reframed from 16:9");
+        var y = Y4mWriter.ReadLuma(Path.Combine(dir, "build", "clips", "last", "render.y4m")).luma;
+        Expect.That(y.Count == 60 && !y[0].AsSpan().SequenceEqual(y[59]), "moving pictures");
+        Note.Add("capture clip and capture social from a headless editor's script: rendered in the background from the replay buffer");
     }
 }

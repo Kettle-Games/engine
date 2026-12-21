@@ -35,6 +35,7 @@ using Kettle.Platform;
 /// await N                (shared session) wait until the shared order reaches edit N
 /// capture start FILE     capture the view from now on (async readback; FILE.y4m in the output folder)
 /// capture stop           finish the capture
+/// capture clip|social …  the kernel's: the replay buffer's last seconds rendered offline in the background
 /// render replay FILE [frames N] [size WxH] [supersample N] [camera FILE] [layers no-ui] [mp4] [to DIR]
 ///                        render a recorded run offline (`kettle render`, a separate program) into DIR
 /// build TARGET|all [pack] [to DIR]
@@ -473,6 +474,8 @@ sealed class ScriptRunner
                 s.Await(upTo, w.Length == 3 ? double.Parse(w[2], CultureInfo.InvariantCulture) : 60);
                 Console.WriteLine($"      at edit {s.Client.Seq}");
                 return 0;
+            case "capture" when w.Length >= 2 && w[1] is "clip" or "social":
+                return -1;   // the kernel's (the session's replay buffer)
             case "capture":
             {
                 if (w.Length == 3 && w[1] == "start") { Console.WriteLine("      capture → " + s.StartCapture(Out(w[2]))); return 0; }

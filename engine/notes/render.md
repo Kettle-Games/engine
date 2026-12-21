@@ -948,10 +948,20 @@ by id; 0 B a frame).
 - Social presets (`SocialPreset`): vertical 1080x1920 (60 s), square 1080x1080 (60 s), wide 1920x1080 (140 s). Scene
   cameras are reframed, not cropped: `SceneRenderer.FramedAspect` (the shape the game was framed for, 16:9 by
   default) makes Camera.Projection keep the area seen (tan of the vertical half-angle times sqrt(framed / shape)),
-  centred where the camera looks. Sound is brought to -14 LUFS by one gain, held at a -1 dBFS peak (noted).
+  centred where the camera looks. Sound is brought to -14 LUFS: a gain and a look-ahead limiter (each frame's gain the
+  least any frame within 2.5 ms needs, averaged over the same span, so it's down before a peak and never past it),
+  measured again and nudged (up to 8 passes); a note when it can't get within 0.5 LU.
+- Kernel commands (engine's IViews route, Kettle.Kernel/Views.cs): `capture clip [seconds] [no-ui] [mp4] [as NAME]`
+  (30 s) and `capture social vertical|square|wide [seconds] [no-ui] [mp4] [as NAME]` (the preset's longest), into
+  build/clips/NAME. IViews.Clip has a default that refuses (a host without a buffer). The editor's Session keeps the
+  buffer (KeepReplay: the window, scripts with a renderer, kettle mcp), writes clip.input and clip.steps and starts
+  `kettle render` for them in the background (render.log while the editor runs; manifest.json when done). The render
+  refuses a run from a scene other than the project's start (`--scene`): clips are of the start scene for now.
 - Cost of a clip (Bards' Overworld, lavapipe box, idle player): opening the session 17 s, then 1.2 ms a frame of
   play re-run undrawn: about 45 s after 10 minutes of play, about 4.5 minutes after an hour, then the drawn
   seconds. Follow-up, not built: periodic full snapshots off the frame path, so a clip re-runs from the last one.
-- Checks: `capture-clip` (a live run at uneven steps with a speed change; the clip ends exactly where the live run did;
+- Checks: `capture-clip-lines` (the kernel lines, a fake host), `capture-clip-command` (slow: a headless editor's
+  script plays, then `capture clip 1` and `capture social vertical 1 no-ui`; both renders pass their checks),
+  `capture-clip` (a live run at uneven steps with a speed change; the clip ends exactly where the live run did;
   180 pictures and 144000 samples for 3 s; 0 B a frame), `capture-social` (vertical sees 1.86x as high as a crop,
   1.78 expected; -14.0 LUFS from -32.9; square).
