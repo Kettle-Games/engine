@@ -1262,3 +1262,21 @@ kill the editor (rejoin, carry on), kill the server (reopen from a copy of its f
 confirmed, restart, rejoin), again, then run to the end with `--until-empty`. It found that a rejoining client's edits
 were dropped. The server kept the killed instance's `LastId` and treated the new program's ids 1, 2, … as resends. A
 different instance now resets it.
+
+### Goal 6: assets edited outside Kettle (Dec 22)
+
+- `FileVersions` (kernel): content-addressed copies at `.kettle/history/files/<sha256>`, `files.json` maps each path
+  to the hash Kettle last knew, a 2 GB budget pruned oldest first. `Watch()` starts a FileSystemWatcher whose events go
+  on a queue; `Kernel.CheckOutside()` drains it once a frame (allocates nothing while empty) and reads the files only
+  after 250 ms without a new report.
+- `Outside(path)`: stat shortcut, then the full sha256 against the known one. With nothing known, git HEAD's bytes
+  are the version before (if HEAD's equal the current, it was only touched). Then a `SetFileBytes` step (`file-bytes`
+  op, path + hash) with a content delta; LiveBridge sends that to `Runtime.ChangedOnDisk`, which forgets the cached
+  asset and raises `Runtime.FileChanged`.
+- Kettle's own writes: `Kernel.AfterFiles` records the new hash of every non-scene file a command touched (apply,
+  shared, undo, redo, cancel), so they're never taken for outside changes.
+- At open, the file index's `Touched` list (size or time changed since the cache) is checked the same way.
+- Choices: scenes aren't handled here (the seam step does). No step while a group is open. No outside steps in a
+  shared session (the server's disk is the one that counts). The editor GUI loop watches; MCP and headless runs use
+  the `outside` command.
+

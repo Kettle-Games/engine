@@ -20,6 +20,8 @@ public sealed class Workspace
     /// <summary>Goes up when a scene opens or closes (shells cache on it).</summary>
     public int OpenVersion { get; private set; }
     public readonly FileIndex Files;
+    /// <summary>Versions of project files kept for undo across changes made outside Kettle (null: in memory).</summary>
+    public FileVersions Versions;
 
     public Workspace(string root)
     {

@@ -108,7 +108,7 @@ public sealed class HistoryStore : IDisposable
     }
 
     /// <summary>The project files a command's file parts change (a label changes only the index: none).</summary>
-    static void Touched(Value v, List<string> into)
+    internal static void Touched(Value v, List<string> into)
     {
         if (v == null) return;
         if (v.Kind == ValueKind.Array) { foreach (var x in v.Items) Touched(x, into); return; }

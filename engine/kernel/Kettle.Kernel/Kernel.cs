@@ -46,6 +46,8 @@ public sealed partial class Kernel : IDisposable
         foreach (var r in removed) Kettle.Log.Info($"file {r} is gone from disk; dropped from the index");
         foreach (var (from, to) in w.Files.Moved) Kettle.Log.Info($"file {from} was moved to {to} outside the editor; it keeps its ID");
         k.LoadHistory();   // and the unsaved changes of a session that was killed
+        w.Versions = new FileVersions(project.Root);
+        k.OutsideSinceLastOpen();   // files changed while Kettle was closed: a step each
         if (k.ActiveScene == null && w.OpenScenes.Count > 0) k.ActiveScene = w.OpenScenes[0];   // no start scene, but recovery opened some
         return k;
     }
@@ -222,8 +224,23 @@ public sealed partial class Kernel : IDisposable
         var g = group ?? throw new CommandError("no group to cancel");
         group = null;
         var discard = new List<Delta>();
-        for (int i = g.Inverse.Count - 1; i >= 0; i--) g.Inverse[i].Apply(Workspace, discard);
+        for (int i = g.Inverse.Count - 1; i >= 0; i--) { g.Inverse[i].Apply(Workspace, discard); AfterFiles(g.Inverse[i]); }
         History.Store?.Cancelled();
+    }
+
+    /// <summary>Files a command of Kettle's own just wrote: their versions are known, so the watcher doesn't take the
+    /// writes for changes made outside (FileVersions).</summary>
+    void AfterFiles(Command c)
+    {
+        if (Workspace.Versions is not { } v || !HasFileCommand(c)) return;
+        var touched = new List<string>();
+        HistoryStore.Touched(c.ToValue(), touched);
+        foreach (var path in touched)
+        {
+            if (FileIndex.TypeOf(path) == "scene" || !File.Exists(Workspace.Abs(path))) { v.Saw(path); continue; }
+            try { v.Wrote(path, FileVersions.Hash(File.ReadAllBytes(Workspace.Abs(path)))); }
+            catch (IOException) { }
+        }
     }
 
     /// <summary>A command about to change files: the history keeps copies of them first (HistoryStore.Doing).</summary>
@@ -240,6 +257,7 @@ public sealed partial class Kernel : IDisposable
         BeforeFiles(command);
         try { inverse = command.Apply(Workspace, deltas); }
         catch (CommandError) when (group != null) { CancelGroup(); throw; }
+        AfterFiles(command);
         if (group != null && kind == EntryKind.Do)
         {
             group.Forward.Add(command); group.Inverse.Add(inverse); group.Deltas.AddRange(deltas);
@@ -266,6 +284,7 @@ public sealed partial class Kernel : IDisposable
         var deltas = new List<Delta>();
         BeforeFiles(command);
         var inverse = command.Apply(Workspace, deltas);
+        AfterFiles(command);
         var e = History.NewEntry(EntryKind.Shared, who, label);
         e.Forward = command; e.Inverse = inverse; e.Reverse = inverse; e.Deltas = deltas; e.Frame = Frame;
         e.Keys = deltas.Select(d => d.Key).ToHashSet();
@@ -343,6 +362,7 @@ public sealed partial class Kernel : IDisposable
         var deltas = new List<Delta>();
         BeforeFiles(target.Inverse);
         var redoCommand = target.Inverse.Apply(Workspace, deltas);
+        AfterFiles(target.Inverse);
         History.PopUndo();
         target.Forward = redoCommand;    // the same edit, re-captured against the data as it is now
         var e = History.NewEntry(EntryKind.Undo, who, "undo " + target.Label);
@@ -364,6 +384,7 @@ public sealed partial class Kernel : IDisposable
         var deltas = new List<Delta>();
         BeforeFiles(target.Forward);
         target.Inverse = target.Forward.Apply(Workspace, deltas);
+        AfterFiles(target.Forward);
         History.PopRedo();
         var e = History.NewEntry(EntryKind.Redo, who, "redo " + target.Label);
         e.Reverse = target.Inverse;
@@ -504,7 +525,7 @@ public sealed partial class Kernel : IDisposable
     /// <summary>Runs a line on this kernel alone, whatever <see cref="Through"/> says.</summary>
     public Answer RunHere(string line, Who who) => (text ??= new CommandText(this)).Run(line, who);
 
-    public void Dispose() { Log?.Dispose(); Recorder?.Dispose(); History.Store?.Dispose(); }
+    public void Dispose() { Log?.Dispose(); Recorder?.Dispose(); History.Store?.Dispose(); Workspace.Versions?.Dispose(); }
 }
 
 /// <summary>The kernel's one-line answer to a command line.</summary>

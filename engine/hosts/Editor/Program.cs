@@ -697,6 +697,7 @@ static class Cli
             int waiting = 0;
             // scripts saved from the IDE reload under the running game (a moment after the last change)
             long changedAt = 0;
+            session.Kernel.Workspace.Versions?.Watch();   // project files saved by other programs (KernelOutside.cs)
             using var watcher = session.Project.Scripts == null ? null : new FileSystemWatcher(session.Project.PathOf(session.Project.Scripts), "*.cs")
             {
                 IncludeSubdirectories = true, EnableRaisingEvents = true,
@@ -753,7 +754,11 @@ static class Cli
                 if (at != 0 && Environment.TickCount64 - at > 250 && Interlocked.CompareExchange(ref changedAt, 0, at) == at)
                     session.ReloadScripts();
                 session.PumpSession();
-                if (session.Kernel.Session == null) session.Kernel.Changes.Idle(DateTime.UtcNow);   // a checkpoint by itself once idle (goal 6)
+                if (session.Kernel.Session == null)
+                {
+                    session.Kernel.Changes.Idle(DateTime.UtcNow);   // a checkpoint by itself once idle (goal 6)
+                    session.Kernel.CheckOutside();   // a texture saved in another program: a step on the history (goal 6)
+                }
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
                 if (runner == null || runner.Done) InputDevices.Read();   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;

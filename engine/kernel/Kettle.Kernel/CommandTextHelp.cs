@@ -17,7 +17,7 @@ public sealed partial class CommandText
         "stop", "pause", "resume", "step", "speed", "reset", "now", "terrain", "keep", "restart", "bookmark", "jump", "clear",
         "begin", "end", "file", "undo", "redo", "checkpoint", "back", "restore", "revert", "select", "lock", "unlock", "hover",
         "point", "changes", "save", "share", "help", "expect", "get", "find", "children", "with", "count", "files", "uses",
-        "history", "feed", "selection", "live", "diff", "frame", "memory", "scene", "scenes", "shot", "capture",
+        "history", "outside", "feed", "selection", "live", "diff", "frame", "memory", "scene", "scenes", "shot", "capture",
     };
 
     /// <summary>The game's types, when they include a module's (not only Core's Transform).</summary>

@@ -2064,6 +2064,16 @@ Fixed on the way:
   on a background thread; the edit never waits (`KETTLE_FSYNC=batched`, the default). A save flushes its scenes
   before renaming them in, and its history line before writing them. Flushing every line (`KETTLE_FSYNC=every`) costs
   about 0.3 ms an edit on the Linux runner, against 0.05 ms batched.
+- **Assets edited outside Kettle** (`outside-assets`). A texture, sound or data file saved in another program is one
+  undoable step, "textures/grass.png changed outside Kettle", and the game loads the new one. It's picked up while the
+  editor runs (a file watcher, quiet for 0.25 s first, so a save by rename or in several writes counts once), when
+  the project opens (changed while closed), and by the `outside` command. Undo puts back the version before: the last
+  checkpoint's the first time, then copies Kettle keeps by content (`.kettle/history/files/`, pruned past 2 GB).
+  Changes are told by the whole content, so a repaint of the middle of a picture is caught. Kettle's own file edits
+  (terrain, `file set`, undo and redo) don't count. With no checkpoint and no kept copy the feed says so and the
+  next change is undoable.
+  - Not yet: in a shared session (outside changes there are the server's to take); the renderer and audio dropping
+    a reloaded texture or clip need their lanes to listen to `Runtime.FileChanged`.
 
 ## Voice and AI tools on Windows (net lane, 2026-12-21)
 
