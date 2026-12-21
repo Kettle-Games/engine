@@ -5,6 +5,29 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3c:** Kettle menu › Preferences now opens a small panel, 300 wide and under the kettle like its menu.
+It has one setting, Save play mode edits: the switch sets the default each run starts with, and the host saves it as
+`savePlayModeEdits`. The spec has no board for a Preferences window, so I kept it minimal (noted here, not in
+QUESTIONS). Picture: `docs/status/editor/r10-preferences.png`.
+
+**Round 27, step 3b:** selecting a spawned object while the game runs opens an inspector for it (R10Spawned), built
+on engine's `LiveBridge.LiveObject` (c5e44fc). It shows the object's live components and reads them again as the game
+moves. The subtitle is "Prefab · spawned", or just "spawned". There's no Save play mode edits box and no Keep. Fields
+send `now`. Each component's switch sends `now … enabled`, and there's no remove ×. The name can't be renamed. Still
+missing from the subtitle: the time it spawned and who spawned it (the kernel doesn't record them yet). Picture:
+`docs/status/editor/r10-spawned-inspector.png` (board above, ours below).
+
+**Round 27, step 3a:** the hierarchy uses the kernel's open scenes (2feb302). + sends `open "p" additive`; − sends
+`close "p"`, and if the scene is active it first makes another one active; picking a scene sends `open "p"` and closes
+the rest. Every open scene shows its whole tree, and the other scenes' rows fold on their own. A row dragged onto another
+scene's row or header sends `move #id to scene "p" [under #id] [at i]`, which undoes in one step. While it drags, the row
+dims to .45, a dark chip follows the pointer and a 2 px accent line shows where it will land. A drop inside the same
+scene does nothing yet. The check covers the move and its Ctrl Z. Picture: `docs/status/editor/r10-scenes-drag.png`
+(board left, ours right). Still missing: the hover highlight isn't hidden during a drag.
+
+**Round 27, step 2f:** nothing beside the inspector's title now (the × is gone too; the Delete key still deletes). The
+drag-companion filter is gone, since engine's d519fc8 doesn't record a `now` on an object that saves its edits.
+
 **Round 27, step 2e: the tool pill's camera (EditorSpec 4.9, R10Cameras).** Picture: `docs/status/editor/r10-cameras.png`
 (board, ours, then looking through Bards' Main Camera in the Editor view).
 - An optional tool (off by default; *Tools in the pill* › Always › Camera). It shows camera 17 + chevron 11 between

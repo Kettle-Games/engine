@@ -52,7 +52,7 @@ static partial class EditorChecks
         // ---- a selection: the session corner grows into the inspector, Local/World and Snap join the tools ----
         k.Run("select World/Oak", Who.Script);
         Run(30);
-        Expect.That(Shown("inspector delete") && Shown("tool local") && Shown("tool snap"), "a selection: the inspector, and the selection's tools");
+        Expect.That(Shown("inspector name") && Shown("tool local") && Shown("tool snap"), "a selection: the inspector, and the selection's tools");
         Expect.That(At("add component button").X > 1280 - m - FocusChrome.Corner && At("add component button").Bottom > 680 && At("session panel").Y < m + 10,
             "the inspector runs down from the session corner, its toggle still at the top");
         // round 4: labels above values; two short fields share a line; a vector is three chips across the width
@@ -64,9 +64,9 @@ static partial class EditorChecks
         Expect.That(pz.Right > 1280 - m - 20 && px.X < 1280 - m - FocusChrome.Corner + 40 && rot.Y > px.Bottom + 12,
             $"Position's three chips across the width, Rotation's label and value under them ({px}, {pz}, {rot})");
         Click("session panel");
-        Expect.That(!Shown("inspector delete") && Shown("stop"), "its toggle puts the inspector away for this selection; the corner stays");
+        Expect.That(!Shown("inspector name") && Shown("stop"), "its toggle puts the inspector away for this selection; the corner stays");
         Key(ViewKeys.I);
-        Expect.That(Shown("inspector delete"), "I brings it back");
+        Expect.That(Shown("inspector name"), "I brings it back");
 
         // ---- the inspector, round 3: name and switch, Transform as Position / Rotation / Scale, cards, + Add component ----
         var oakData = k.Scene.FindPath("World/Oak");
@@ -197,7 +197,7 @@ static partial class EditorChecks
         Run(5);
         Key(ViewKeys.P);
         Expect.That(Shown("library search") && At("library search").X > 1280 * 0.1f && At("library search").Y > m, "P opens the library over the middle");
-        Expect.That(Shown("tool more") && Shown("hierarchy World") && Shown("inspector delete"), "the corners and the tool pill stay");
+        Expect.That(Shown("tool more") && Shown("hierarchy World") && Shown("inspector name"), "the corners and the tool pill stay");
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
         Run(30);
         Expect.That(!Shown("library search") && k.Selection.Selected.Count == 1, "Esc closes the library (and keeps the selection)");
@@ -320,6 +320,22 @@ static partial class EditorChecks
         Click("scenes add meadow");
         Expect.That(studio.OpenScenes.Count == 2 && studio.OpenScenes[1] == "scenes/meadow.scene.json" && k.ActiveScene == "scenes/New scene.scene.json" && Shown("scenes remove meadow"),
             "+ adds meadow alongside");
+        // dragging a row from meadow onto the new scene's header moves it there (one undoable step)
+        Click("scene selector");
+        Key(ViewKeys.H);
+        var meadowDoc = k.Workspace.Scenes["scenes/meadow.scene.json"].Data;
+        int meadowCount = meadowDoc.Count;
+        string firstRoot = meadowDoc.Get(meadowDoc.Roots[0]).Name;
+        Expect.That(Shown("scene New scene") && Shown("scene meadow"), "the hierarchy has a header per open scene");
+        var firstRow = new Vector2(At("scene meadow").Center.X, At("scene meadow").Bottom + 2 + StudioShell.PanelRowH / 2);
+        DragTo(firstRow, At("scene New scene").Center, true);
+        Expect.That(k.Scene.Count > 0 && k.Scene.Get(k.Scene.Roots[0]).Name == firstRoot && meadowDoc.Count < meadowCount,
+            $"dragging meadow's {firstRoot} onto New scene's header moves it there ({k.Scene.Count} in New scene)");
+        studio.Frame(rest with { Keys = ShellKeys.Ctrl | ShellKeys.Z }, c, null);
+        Run(5);
+        Expect.That(k.Scene.Count == 0 && meadowDoc.Count == meadowCount && meadowDoc.Get(meadowDoc.Roots[0]).Name == firstRoot, "Ctrl Z puts it back");
+        Key(ViewKeys.H);
+        Click("scene selector");
         Click("scenes remove meadow");
         Expect.That(studio.OpenScenes.Count == 1 && Shown("scenes add meadow"), "− takes it out again");
         Click("scenes remove New scene");
@@ -445,7 +461,7 @@ static partial class EditorChecks
         Expect.That(k.Run("place \"prefabs/lamp.prefab.json\" in World at (-4, 0, 4)", Who.Script).Ok && k.Run("place \"prefabs/lamp.prefab.json\" in World at (-6, 0, 4)", Who.Script).Ok, "two lamps");
         k.Run("select World/Lamp World/Lamp2 World/Oak", Who.Script);
         Run(30);
-        Expect.That(Shown("only World/Lamp") && Shown("only World/Lamp2") && Shown("only World/Oak") && !Shown("inspector delete"),
+        Expect.That(Shown("only World/Lamp") && Shown("only World/Lamp2") && Shown("only World/Oak") && !Shown("inspector name"),
             "several selected: a chip per object in the inspector's header");
         Expect.That(Shown("field Transform.localPosition.y") && !Shown("card Shape") && Shown("select only Shape"),
             "only the components they all have; Shape (the Oak's alone) named at the bottom");
@@ -521,6 +537,16 @@ static partial class EditorChecks
         studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
         Run(5);
         Expect.That(!studio.ShortcutsOpen && !Shown("shortcuts"), "Esc closes it");
+        Click("kettle menu");
+        Click("kettle preferences");
+        bool wasDefault = studio.SaveEditsByDefault, toldHost = !wasDefault;
+        studio.SaveEditsChosen += on => toldHost = on;
+        Expect.That(studio.Showing == StudioShell.Menu.Preferences && Shown("preferences save edits"), "Preferences opens with Save play mode edits");
+        Click("preferences save edits");
+        Expect.That(studio.SaveEditsByDefault == !wasDefault && toldHost == !wasDefault, "its switch flips the default, and the host is told to keep it");
+        Click("preferences save edits");
+        studio.Frame(rest with { Keys = ShellKeys.Escape }, c, null);
+        Run(5);
         bool quit = false;
         studio.Quit = () => quit = true;
         Click("kettle menu");
