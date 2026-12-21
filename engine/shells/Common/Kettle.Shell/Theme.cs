@@ -232,7 +232,20 @@ public static class Theme
     public static float TextLarge => Current.TextLarge;
 
     /// <summary>Bakes the theme's font (its files first, then the system's) at a UI scale.</summary>
-    public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths), Current.TextSmall, Icons.Sprites);
+    public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths), Current.TextSmall, Icons.Sprites,
+                                                                    editorFaces: true, mono: GoMono());
+
+    static byte[] goMono;
+
+    /// <summary>Go Mono (BSD-3-Clause), shipped beside the editor (Fonts/GoMono.ttf): the editor's values, the same on
+    /// every machine. Null without it (the regular face stands in).</summary>
+    public static byte[] GoMono()
+    {
+        if (goMono != null) return goMono;
+        string path = Path.Combine(AppContext.BaseDirectory, "Fonts", "GoMono.ttf");
+        try { return goMono = File.Exists(path) ? File.ReadAllBytes(path) : null; }
+        catch (IOException) { return null; }
+    }
 
     /// <summary>Where a font file named in a theme might be: as given, then in the system's and the user's font folders.</summary>
     static IEnumerable<string> FontPaths(string file)

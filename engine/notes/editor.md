@@ -5,6 +5,13 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 27, step 3j (module-sizes):** the module-sizes check failed: Kettle.UI was 215 KB, over its 128 KB budget,
+because Go Mono was embedded in it. Go Mono now ships beside the editor as a file, `hosts/Editor/Fonts/GoMono.ttf`, and
+`Theme.GoMono()` reads it. I tried embedding it in Kettle.Shell first, but that went over Kettle.Shell's 192 KB budget.
+`UiFont` bakes the bold and mono faces only when asked (`LoadSystem(editorFaces: true, mono)`, which only the editor's
+Theme does). Without them, Bold, LargeBold and Mono reuse the regular faces with no second bake, so a game's player
+atlas is as before. Fast suite: 204 passed, 0 failed.
+
 **Round 27, step 3i (engine's Bards re-check):**
 - **Stop's toast:** after Keep it or Keep them, the toast goes away. A toast whose button was used now expires, and
   `Toasts.Latest` skips expired toasts. The editor-live-edit check covers this.
