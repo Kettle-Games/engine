@@ -7,8 +7,8 @@ project at `C:\Projects\bards` on the user's PC) is the first game being brought
 
 ## Rules
 
-- **Work on `main`** (or your lane's branch, merged into `main` by the Coordinator). Kettle is under `engine/`;
-  the root's `src/`, `hosts/`, `projects/`, `tests/` and `tools/` are the old engine, kept for history.
+- **Work on `main`** (or your lane's branch, merged into `main` by the Coordinator). Kettle is under `engine/`,
+  the shared documents under `docs/`.
 - **Never modify `C:\Projects\bards`.** Kettle reads Bards' scripts and assets in place. If something can't be
   solved in Kettle, write it under "Waiting on you" in `engine/QUESTIONS.md`.
 - **No Bards-specific code or names in the engine** (runtime, kernel, platform, modules, hosts, pipeline). Bards-only

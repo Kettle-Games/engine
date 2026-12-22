@@ -7,8 +7,8 @@ in [CLAUDE.md](../CLAUDE.md); every other document is listed in [README.md](../R
 ## 1. Get the right branch
 
 **Kettle is `main`** (since 22 Dec 2026; it was developed on `next`, which was merged into `main` and removed). The
-old engine's folders (`src/`, `hosts/`, `projects/`, `tests/`, `tools/` at the root) are still there for history and
-aren't used by Kettle; everything Kettle is under `engine/` and `docs/`.
+old engine was removed the same day (it stays in the git history). Kettle is under `engine/`; the shared documents
+are under `docs/`.
 
 ```
 git clone https://github.com/Kettle-Games/engine.git

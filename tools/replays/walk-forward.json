@@ -1,5 +1,0 @@
-{ "kettleInput": 1, "events": [
-  { "f": 60,  "type": "key", "key": "w", "down": true },
-  { "f": 150, "type": "key", "key": "space", "frames": 3 },
-  { "f": 240, "type": "key", "key": "w", "down": false },
-  { "f": 300, "type": "end" } ] }

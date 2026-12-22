@@ -1,8 +1,0 @@
-{ "commands": [
-  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
-  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
-  { "f": 30, "do": "editor", "mode": "edit" },
-  { "f": 40, "do": "editor", "fly": "0,7,-9,0,22" },
-  { "f": 100, "do": "editor", "orbit": "70,0" },
-  { "f": 150, "do": "editor", "mode": "play" }
-] }

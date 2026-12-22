@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <PackageReference Include="ppy.SDL3-CS" Version="2026.1217.0" />
-  </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\Kettle.Core\Kettle.Core.csproj" />
-  </ItemGroup>
-</Project>
