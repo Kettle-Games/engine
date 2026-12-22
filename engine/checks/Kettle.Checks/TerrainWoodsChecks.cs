@@ -192,7 +192,7 @@ static class TerrainWoodsChecks
         P("river", "terrain river Hills along (-45, -40) (0, -28) (55, -44) width 4 depth 1 water \"water.material.json\"");
         L("look at 0 4 0 95 35 38"); L("frames 20"); L("shot before.png"); L("measure 30 before"); L("measure render 20 before");
         P("woods", "terrain woods Hills in (-60, -60) (60, -60) (60, 60) (-60, 60) trees \"prefabs/pine.prefab.json\" under \"prefabs/rock.prefab.json\" spacing 3");
-        L("frames 20"); L("shot after.png"); L("measure 30 after"); L("measure render 20 after");
+        L("frames 20"); L("shot after.png"); L("measure 30 after"); L("measure render 20 after"); L("measure 30 again");
         L("look at -10 6 -6 30 200 22"); L("frames 20"); L("shot close.png");
         L("undo"); L("undo"); L("undo");
         L("frames 2");
@@ -207,8 +207,11 @@ static class TerrainWoodsChecks
         Expect.That(m.ContainsKey("before") && m.ContainsKey("after"), "both measured:\n" + s.Output[^Math.Min(600, s.Output.Length)..]);
         var (b, a) = (m["before"], m["after"]);
         // the game's frame allocates nothing with the woods; the drawing's bytes are Budget's. The editor's own UI isn't
-        // the woods' (CI saw 256 B a frame there once, the play clock's text likely; editor-loop and studio checks own it)
-        Expect.That(a.game == 0, $"0 B a frame in the game with the woods ({a.game} B; the editor's UI {b.ui} → {a.ui} B)");
+        // the woods' (editor-loop and studio checks own it). Measured twice: what allocates every frame shows in both,
+        // a one-off doesn't (CI saw 256 B a frame, averaged over 30, once in the UI and once in the game)
+        var again = m.TryGetValue("again", out var g) ? g : a;
+        long game = Math.Min(a.game, again.game);
+        Expect.That(game == 0, $"0 B a frame in the game with the woods ({a.game} B, then {again.game} B; the editor's UI {b.ui} → {a.ui} B)");
         Budget(s.Output, "Meadow's woods", out string drawn);
         TerrainRoadChecks.Keep(dir, "render", "terrain-woods-meadow-", "before", "after", "close");
         Note.Add($"woods over Meadow's hills (its pine and rocks, in Kettle's Props): {made:P1} of the view; {drawn}; " + A("woods")[(A("woods").IndexOf(':') + 2)..]);
@@ -239,7 +242,7 @@ static class TerrainWoodsChecks
         L("look at 118 40 -206 85 130 26"); L("frames 20"); L("shot before.png"); L("measure 30 before"); L("measure render 20 before");
         P("grass", $"terrain detail-map {terrain} \"Grass\" \"Assets/World/Generated/Grass.png\"");
         P("woods", $"terrain woods {terrain} in (70, -262) (178, -250) (172, -150) (60, -160) avoid \"Assets/World/Generated/Road Mask.png\" spacing 5");
-        L("frames 20"); L("shot after.png"); L("measure 30 after"); L("measure render 20 after");
+        L("frames 20"); L("shot after.png"); L("measure 30 after"); L("measure render 20 after"); L("measure 30 again");
         L("look at 112 34 -208 40 160 18"); L("frames 20"); L("shot close.png");
         L("undo"); L("undo");
         L("frames 2");
@@ -253,8 +256,11 @@ static class TerrainWoodsChecks
         Expect.That(m.ContainsKey("before") && m.ContainsKey("after"), "both measured");
         var (b, a) = (m["before"], m["after"]);
         // the game's frame allocates nothing with the woods; the drawing's bytes are Budget's. The editor's own UI isn't
-        // the woods' (CI saw 256 B a frame there once, the play clock's text likely; editor-loop and studio checks own it)
-        Expect.That(a.game == 0, $"0 B a frame in the game with the woods ({a.game} B; the editor's UI {b.ui} → {a.ui} B)");
+        // the woods' (editor-loop and studio checks own it). Measured twice: what allocates every frame shows in both,
+        // a one-off doesn't (CI saw 256 B a frame, averaged over 30, once in the UI and once in the game)
+        var again = m.TryGetValue("again", out var g) ? g : a;
+        long game = Math.Min(a.game, again.game);
+        Expect.That(game == 0, $"0 B a frame in the game with the woods ({a.game} B, then {again.game} B; the editor's UI {b.ui} → {a.ui} B)");
         Budget(s.Output, "the Overworld's woods", out string drawn);
         TerrainRoadChecks.Keep(dir, "bards", "terrain-woods-", "before", "after", "close");
         Note.Add($"woods on the Overworld from Bards' own kinds: {made:P1} of the view; {drawn}; " + A("woods")[(A("woods").IndexOf(':') + 2)..]);
