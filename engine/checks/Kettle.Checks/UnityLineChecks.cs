@@ -27,7 +27,7 @@ static class UnityLineChecks
         using var rr = RenderChecks.NewRenderer(W, H);
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         rr.RenderAndRead(scene);
         int before = rr.Draws;
         var red = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = Color.red };

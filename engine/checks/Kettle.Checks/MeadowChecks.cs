@@ -37,7 +37,7 @@ static class MeadowChecks
         int commands = 0;
         using (var k = Kernel.Kernel.Open(replayDir))
         {
-            foreach (var raw in File.ReadAllLines(Paths.Of("games/Meadow/checks/shape.kcmd")))
+            foreach (var raw in File.ReadAllLines(Paths.InMeadow("checks/shape.kcmd")))
             {
                 string line = raw.Trim();
                 if (line.Length == 0 || line[0] == '#') continue;

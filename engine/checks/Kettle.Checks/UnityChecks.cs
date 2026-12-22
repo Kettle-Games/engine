@@ -778,7 +778,8 @@ static class UnityChecks
         string core = Path.GetFullPath(Path.Combine(bards, "..", "core"));
         bool coreBeside = Directory.Exists(Path.Combine(core, "com.kettle.inputicons"));
         var project = new UnityProject(bards, coreBeside ? [core] : null);
-        var plan = PortPlan.Load(Paths.Of("ports/bards"));
+        var plan = PortPlan.Load(Paths.Game("KETTLE_BARDS_PORT", "bards-kettle")
+            ?? throw new SkipCheck("no Bards port (KETTLE_BARDS_PORT, or Kettle-Games/bards-kettle beside the engine)"));
         Kettle.Render.ShaderMap.Load(plan.Dir);   // Bards' shader names, as its project's map gives them once installed
         var conv = new UnityConverter(project, building) { Port = plan };
         var written = new List<string>();

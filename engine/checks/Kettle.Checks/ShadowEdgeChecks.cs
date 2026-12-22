@@ -16,7 +16,7 @@ static class ShadowEdgeChecks
         using var rr = RenderChecks.NewRenderer(W, H);
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         // open ground to the horizon with nothing on it: any darkening by the sun's shadows is wrong
         scene.Find("World/Ground").transform.localScale = new Vector3(400, 1, 400);
         foreach (var e in scene.Entities)

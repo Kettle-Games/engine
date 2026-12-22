@@ -15,11 +15,11 @@ static class PipelineChecks
     static void Warm()
     {
         int beforeNew = SceneRenderer.PipelinesBuiltWhileDrawing;
-        using var rr = RenderChecks.NewRenderer(W, H, "games/Meadow");
+        using var rr = RenderChecks.NewRenderer(W, H, Paths.Meadow);
         Expect.Equal(beforeNew, SceneRenderer.PipelinesBuiltWhileDrawing, "making a renderer isn't drawing");
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         var mat = new Material(Shader.Find("Kettle/Flat Lit")) { name = "floor" };
         mat.SetColor("_BaseColor", new Color(0.8f, 0.75f, 0.65f));
         var wall = scene.Spawn("Wall");

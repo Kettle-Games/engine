@@ -2,13 +2,19 @@
 # Bards on Kettle in one command (Linux and macOS; on Windows use try-bards.ps1): finds the Bards Unity project (only
 # read, never changed) and hands it to `kettle try` with Bards' name and port, which converts it, builds the game for
 # this machine, then plays it or opens it in the Studio editor.
-#   ./engine/ports/bards/try-bards.sh [<bards folder>] [--out <folder>] [--play | --studio | --build-only | --share | --join <link>] [--reuse]
+#   ./try-bards.sh [<bards folder>] [--out <folder>] [--play | --studio | --build-only | --share | --join <link>] [--reuse]
 # The converted project and the built game go in ~/.local/share/Kettle/bards (or --out), never in Bards or in this
-# repository. See engine/ports/bards/TryBards.md.
+# repository. See TryBards.md. Kettle's engine: KETTLE_ENGINE (its engine folder, holding Kettle.slnx), else the
+# engine repository beside this one.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-engine="$(cd "$here/../.." && pwd)"
 fail() { printf 'error: %s\n' "$1" >&2; exit 1; }
+engine=""
+for c in "${KETTLE_ENGINE:-}" "$here/../engine/engine" "$here/../.."; do
+  if [ -n "$c" ] && [ -f "$c/Kettle.slnx" ]; then engine="$(cd "$c" && pwd)"; break; fi
+done
+[ -n "$engine" ] || fail "couldn't find Kettle's engine (KETTLE_ENGINE, or $here/../engine/engine).
+  Clone https://github.com/Kettle-Games/engine beside this folder, or set KETTLE_ENGINE to its engine folder."
 
 command -v dotnet >/dev/null 2>&1 || fail "the .NET 10 SDK isn't installed (there's no 'dotnet' command).
   Install it from https://dotnet.microsoft.com/download/dotnet/10.0, then run this again."
@@ -26,16 +32,16 @@ fi
 bards=""
 if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then bards="$1"; shift; fi
 if [ -z "$bards" ]; then
-  for c in "${KETTLE_BARDS:-}" "$engine/../../bards"; do
+  for c in "${KETTLE_BARDS:-}" "$here/../bards"; do
     if [ -n "$c" ] && [ -d "$c/Assets" ] && [ -d "$c/ProjectSettings" ]; then bards="$c"; break; fi
   done
-  [ -n "$bards" ] || fail "couldn't find Bards. Looked in: ${KETTLE_BARDS:-(KETTLE_BARDS unset)}, $engine/../../bards
-  Give its folder: ./engine/ports/bards/try-bards.sh <folder>   (or set KETTLE_BARDS)"
+  [ -n "$bards" ] || fail "couldn't find Bards. Looked in: ${KETTLE_BARDS:-(KETTLE_BARDS unset)}, $here/../bards
+  Give its folder: ./try-bards.sh <folder>   (or set KETTLE_BARDS)"
 fi
 
 # Bards' port is this folder (port.json, its replacements)
 port="$here"
 
 echo "compiling the Kettle editor (a minute or two the first time)..."
-KETTLE_TRY_COMMAND=./engine/ports/bards/try-bards.sh KETTLE_JOIN_COMMAND=./engine/ports/bards/try-bards.sh \
+KETTLE_TRY_COMMAND="$here/try-bards.sh" KETTLE_JOIN_COMMAND="$here/try-bards.sh" \
   exec dotnet run --project "$engine/hosts/Editor" -c Release -- try "$bards" --name Bards --port "$port" "$@"

@@ -7,7 +7,7 @@ using Kettle.Render;
 namespace Kettle.Checks;
 
 /// <summary>A game's own surface detail (docs/Shaders.md, "Surface details"): Meadow's tiles
-/// (games/Meadow/shaders/details/Tiles) on "Kettle/Flat Lit", cooked into a variant of the foliage program and drawn
+/// (Meadow's shaders/details/Tiles) on "Kettle/Flat Lit", cooked into a variant of the foliage program and drawn
 /// where a material switches it on.</summary>
 static class SurfaceDetailChecks
 {
@@ -17,11 +17,11 @@ static class SurfaceDetailChecks
     static void Tiles()
     {
         // the pipeline's side: the project's details, the program each extends, and its variant for every GPU
-        var found = ShaderCompiler.Details(Paths.Of("games/Meadow"));
+        var found = ShaderCompiler.Details(Paths.Meadow);
         Expect.That(found.TryGetValue("Tiles", out var tiles) && tiles.Program == "foliage" && tiles.Variant == "foliage+Tiles",
             $"Meadow's details: {string.Join(", ", found.Values.Select(d => d.Variant))}");
         var cache = new ContentCache(Paths.Scratch("detail-shader-cache"));
-        string msl = System.Text.Encoding.UTF8.GetString(ShaderCompiler.Library(Paths.Engine, ShaderBytecode.Msl, cache, keptSpirv: true, projectRoot: Paths.Of("games/Meadow"))("foliage+Tiles", ShaderStage.Fragment));
+        string msl = System.Text.Encoding.UTF8.GetString(ShaderCompiler.Library(Paths.Engine, ShaderBytecode.Msl, cache, keptSpirv: true, projectRoot: Paths.Meadow)("foliage+Tiles", ShaderStage.Fragment));
         Expect.That(msl.Contains("fragment ") && msl.Contains("PSMain("), "the variant in MSL (from its kept SPIR-V, as a Mac reads it)");
         Expect.Throws<FileNotFoundException>(() => ShaderCompiler.Library(Paths.Engine, ShaderBytecode.Spirv, cache, keptSpirv: true)("foliage+Tiles", ShaderStage.Fragment),
             "without the project, no variant", "foliage+Tiles");
@@ -49,7 +49,7 @@ static class SurfaceDetailChecks
         Expect.Equal(1, errors, "the one extending Water is named");
 
         // the renderer's side: a wall on Flat Lit, its material switching Meadow's tiles on
-        using var rr = RenderChecks.NewRenderer(W, H, "games/Meadow");
+        using var rr = RenderChecks.NewRenderer(W, H, Paths.Meadow);
         rr.TemporalAntialiasing = false;
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);

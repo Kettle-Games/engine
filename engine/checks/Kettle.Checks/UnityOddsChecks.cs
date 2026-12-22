@@ -21,7 +21,7 @@ static class UnityOddsChecks
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
         r.Types.Register<FindMe>();
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         var eye = new Vector3(0, 12, -6);
         rr.SetCamera(eye, RenderChecks.Look(eye, new Vector3(0, 0, 6)), 50);
         var plain = rr.RenderAndRead(scene);

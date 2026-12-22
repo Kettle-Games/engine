@@ -1,6 +1,6 @@
 namespace Kettle.Checks;
 
-/// <summary>Bards' own wrapper, ports/bards/try-bards.ps1 (ports/bards/TryBards.md): it finds Bards and hands it to
+/// <summary>Bards' own wrapper, try-bards.ps1 (TryBards.md): it finds Bards and hands it to
 /// `kettle try` with Bards' name and port. Its own checks run before anything is compiled (Windows CI has pwsh, and
 /// so may Linux).</summary>
 static partial class TryChecks
@@ -17,7 +17,7 @@ static partial class TryChecks
         // the PowerShell script: its own checks run before anything is compiled (Windows CI has pwsh, and so may Linux)
         string pwsh = FindOnPath(OperatingSystem.IsWindows() ? "pwsh.exe" : "pwsh") ?? (OperatingSystem.IsWindows() ? FindOnPath("powershell.exe") : null);
         if (pwsh == null) throw new SkipCheck("no PowerShell here");
-        string script = Paths.Of("ports/bards/try-bards.ps1");
+        string script = BardsPort.Of("try-bards.ps1");
         (int, string) Ps(params string[] args) => MeadowChecks.Run(pwsh, new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script }.Concat(args).ToArray());
         var (c1, o1) = Ps(missing);
         Expect.That(c1 == 1 && o1.Contains("no folder at"), $"try-bards.ps1 with a missing Bards folder: exit 1, saying so (exit {c1})\n{o1}");

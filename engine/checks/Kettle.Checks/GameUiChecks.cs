@@ -173,7 +173,7 @@ static class GameUiChecks
         var ui = GameUiModule.Register(r, Text);
         ui.Width = W; ui.Height = H;
         ui.Input.NavDevice = true;   // so Play shows its focus colour
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         var menu = new Menu();
         void Frame() { menu.Declare(GameUi.ui); r.Step(); }
         for (int i = 0; i < 3; i++) Frame();

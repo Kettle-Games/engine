@@ -40,7 +40,7 @@ static class AppleChecks
         if (Environment.GetEnvironmentVariable("KETTLE_XCODE") is not { Length: > 0 } && xcodes.Count > 0)
             Environment.SetEnvironmentVariable("KETTLE_XCODE", xcodes[0].path);
 
-        var meadow = Project.Load(Paths.Of("games/Meadow"));
+        var meadow = Project.Load(Paths.Meadow);
         string root = Paths.Scratch("ios");
         Builder.Result r;
         try { r = Builder.Build(meadow, "ios", Path.Combine(root, "ios"), pack: true, simulator: true); }

@@ -138,7 +138,7 @@ static class Cli
                                                  convert-report.md and scripts-report.md (Unity APIs the scripts
                                                  use, and which Kettle has) beside it. The Unity project is only read.
                                                  --port <dir> applies the port plan in <dir>/port.json (scripts left
-                                                 out, hand-written replacements), e.g. ports/bards
+                                                 out, hand-written replacements), e.g. ../my-game-port
         kettle merge-driver %O %A %B %P          git's merge driver for scenes, prefabs and data (`kettle do "changes setup"`)
         kettle --version
         """);
@@ -864,7 +864,7 @@ static class Cli
         for (int i = 1; i < args.Length - 1; i++) if (args[i] == "--scene") scenes.Add(args[i + 1]);
         if (scenes.Count == 0) scenes = project.BuildScenes();
         if (scenes.Count == 0) throw new ArgumentException("convert-unity: no scenes named and none in the build settings");
-        // --port <dir>: the game's port plan (ports/<game>/port.json: shader map, scripts dropped, hand-written replacements)
+        // --port <dir>: the game's port plan (<port>/port.json, in the port's own repository: shader map, scripts dropped, hand-written replacements)
         var plan = Arg(args, "--port") is { } portDir ? Kettle.Unity.Import.PortPlan.Load(Path.GetFullPath(portDir)) : null;
         var conv = new Kettle.Unity.Import.UnityConverter(project, outDir) { Port = plan };
         var written = new List<string>();

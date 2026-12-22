@@ -44,7 +44,7 @@ static class UltraChecks
     static void DirectTrimmed()
     {
         if (Targets.HostOs != "linux") throw new SkipCheck("built on Linux");
-        var meadow = Project.Load(Paths.Of("games/Meadow"));
+        var meadow = Project.Load(Paths.Meadow);
         static bool Holds(string file, string text)
         {
             var bytes = File.ReadAllBytes(file);

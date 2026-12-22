@@ -122,7 +122,7 @@ static class TryUnity
         // a port names its game and where its Unity project is usually found (port.json's name and source)
         var plan = port != null ? Kettle.Unity.Import.PortPlan.Load(port) : null;
         string unity = o.Unity != null ? FindUnity(o.Unity)
-            : plan?.FindSource(engine) ?? throw new ArgumentException($"couldn't find the Unity project for the port {port}" +
+            : plan?.FindSource() ?? throw new ArgumentException($"couldn't find the Unity project for the port {port}" +
                 (plan?.Sources.Count > 0 ? ". Looked in: " + string.Join(", ", plan.Sources) : " (its port.json names no source)") + ". Give its folder: " + Usage);
         string name = o.Name ?? plan?.Name ?? Path.GetFileName(unity.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         string outDir = CheckOut(o.Out ?? DefaultOut(name), unity, RepoOf(engine));

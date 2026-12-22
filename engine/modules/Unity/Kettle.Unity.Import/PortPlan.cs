@@ -3,11 +3,11 @@ using System.Text.Json;
 namespace Kettle.Unity.Import;
 
 /// <summary>
-/// One game's port: what it needs beyond the converter's general rules, kept in the engine repository in a port folder
-/// (ports/&lt;game&gt;/port.json), never in the game's own project. Every field is optional:
+/// One game's port: what it needs beyond the converter's general rules, kept in a port folder (port.json, in the port's
+/// own repository beside the engine's), never in the game's own Unity project. Every field is optional:
 /// <code>{
 ///   "name": "Bards",
-///   "source": ["$KETTLE_BARDS", "../../bards", "C:/Projects/bards"],
+///   "source": ["$KETTLE_BARDS", "../bards", "C:/Projects/bards"],
 ///   "drop": ["Assets/Scripts/SoundGym/"],
 ///   "replacements": "replacements",
 ///   "shaderMap": "shader-map.json",
@@ -15,7 +15,7 @@ namespace Kettle.Unity.Import;
 ///   "project": { "scatter": { "type": "ScatterField" } }
 /// }</code>
 /// <c>name</c>: the converted project's name. <c>source</c>: where the Unity project is usually found (an environment
-/// variable as <c>$NAME</c>; a relative path from the engine folder, Kettle.slnx's), first one there wins; for tools such
+/// variable as <c>$NAME</c>; a relative path from the port folder), first one there wins; for tools such
 /// as <c>kettle try</c>. <c>drop</c>: script paths (or folders, ending in /) left out of the port. <c>replacements</c>:
 /// a folder of hand-written Kettle scripts. One named like a game script (same file name) stands in for it; one that
 /// matches none is added (a package's API the game uses, written for Kettle). <c>shaderMap</c>: the game's shader and
@@ -94,13 +94,13 @@ public sealed class PortPlan
         }
     }
 
-    /// <summary>The first of <see cref="Sources"/> that is a Unity project (has an Assets folder), or null.
-    /// <paramref name="engine"/> (the folder of Kettle.slnx) is what relative ones are taken from.</summary>
-    public string FindSource(string engine)
+    /// <summary>The first of <see cref="Sources"/> that is a Unity project (has an Assets folder), or null. Relative
+    /// ones are taken from the port folder.</summary>
+    public string FindSource()
     {
         foreach (var s in Sources)
         {
-            string path = s.StartsWith('$') ? Environment.GetEnvironmentVariable(s[1..]) : Path.IsPathRooted(s) ? s : Path.Combine(engine, s);
+            string path = s.StartsWith('$') ? Environment.GetEnvironmentVariable(s[1..]) : Path.IsPathRooted(s) ? s : Path.Combine(Dir ?? "", s);
             if (!string.IsNullOrEmpty(path) && Directory.Exists(Path.Combine(path, "Assets"))) return Path.GetFullPath(path);
         }
         return null;

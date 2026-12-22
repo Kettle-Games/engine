@@ -348,7 +348,7 @@ static class LiveChecks
     {
         // Unity's meanings: local* relative to the parent (and saved); position/rotation/lossyScale in world space
         var r = new Runtime();
-        var data = SceneFormat.Read(File.ReadAllText(Paths.Of("games/Meadow/" + MeadowScene)), "meadow");
+        var data = SceneFormat.Read(File.ReadAllText(Paths.InMeadow(MeadowScene)), "meadow");
         var s = r.Load(data, "meadow");
         var world = s.Find("World").transform;
         var oak = s.Find("World/Oak").transform;
@@ -376,7 +376,7 @@ static class LiveChecks
         {
             var r = new Runtime { Deterministic = true };
             r.Types.Register(typeof(LiveChecks).Assembly);
-            var data = SceneFormat.Load(Paths.Of("games/Meadow/" + MeadowScene));
+            var data = SceneFormat.Load(Paths.InMeadow(MeadowScene));
             data.FindPath("World/Oak").Components.Add(new ComponentData { Id = new ObjectId(0x5350494e4e4552), Type = "Spinner" });
             var s = r.Load(data, MeadowScene);
             foreach (var d in realSteps) r.Tick(d);

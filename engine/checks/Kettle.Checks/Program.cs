@@ -134,6 +134,32 @@ namespace Kettle.Checks
     {
         public static readonly string Engine = Kettle.Pipeline.Builder.EngineRoot();
         public static string Of(string rel) => Path.Combine(Engine, rel);
+
+        /// <summary>The folder that holds the engine's repository and the games' repositories beside it
+        /// (C:\Projects: engine, meadow, …).</summary>
+        public static readonly string Beside = Path.GetFullPath(Path.Combine(Engine, "..", ".."));
+
+        /// <summary>A game kept in its own repository: the folder <paramref name="variable"/> names, else the one a
+        /// game's checks were built from (its checks/kettle-checks.props), else <paramref name="folder"/> beside the
+        /// engine's repository; null when none is there.</summary>
+        public static string Game(string variable, string folder)
+        {
+            string env = Environment.GetEnvironmentVariable(variable);
+            if (!string.IsNullOrEmpty(env)) return Directory.Exists(env) ? Path.GetFullPath(env) : null;
+            foreach (var m in typeof(Paths).Assembly.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>())
+                if (m.Key == "kettle-game:" + folder && Directory.Exists(m.Value)) return Path.GetFullPath(m.Value);
+            string beside = Path.Combine(Beside, folder);
+            return Directory.Exists(beside) ? beside : null;
+        }
+
+        /// <summary>Meadow, the engine's test game (Kettle-Games/meadow): KETTLE_MEADOW, else ../meadow beside the
+        /// engine's repository (CI checks it out there at engine/checks/meadow.ref). A check that needs it skips without.</summary>
+        public static string Meadow => meadow ??= (Game("KETTLE_MEADOW", "meadow") ?? Of("games/Meadow")) is { } m && File.Exists(Path.Combine(m, Kettle.Project.FileName)) ? m
+            : throw new SkipCheck($"no Meadow: set KETTLE_MEADOW or clone Kettle-Games/meadow beside the engine ({Path.Combine(Beside, "meadow")})");
+        static string meadow;
+
+        /// <summary>A file in Meadow (<see cref="Meadow"/>).</summary>
+        public static string InMeadow(string rel) => Path.Combine(Meadow, rel);
         public static string Scratch(string name)
         {
             string d = Path.Combine(Path.GetTempPath(), "kettle-checks", name);

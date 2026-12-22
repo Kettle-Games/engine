@@ -65,7 +65,7 @@ static class SteamContentChecks
             catch (InvalidOperationException e) { Expect.That(e.Message.Contains("both go into Steam depot 481"), "two targets in one depot are refused: " + e.Message); }
         }
         // no app id: refused before the build starts
-        File.WriteAllText(file, File.ReadAllText(Path.Combine(Paths.Of("games/Meadow"), "kettle.project.json")));
+        File.WriteAllText(file, File.ReadAllText(Path.Combine(Paths.Meadow, "kettle.project.json")));
         try { Builder.Build(Kettle.Project.Load(game), targets[0], Path.Combine(builds, "none"), publishPlayer: false, steam: true); throw new CheckFailed("laid out with no app id"); }
         catch (InvalidOperationException e) { Expect.That(e.Message.Contains("no Steam app id"), "no app id is refused: " + e.Message); }
         Expect.That(!Directory.Exists(Path.Combine(builds, "none")), "before building anything");

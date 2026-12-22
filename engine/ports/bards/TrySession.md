@@ -11,7 +11,7 @@ Both start from [TryBards.md](TryBards.md), so set up the first machine that way
 ## What each machine needs
 
 - **Everything in [TryBards.md](TryBards.md)**: the .NET 10 SDK, this repository and Bards. A Steam Deck or a Linux
-  machine runs `./engine/ports/bards/try-bards.sh` with the same options as below, spelt with two dashes (`--share`,
+  machine runs `./try-bards.sh` with the same options as below, spelt with two dashes (`--share`,
   `--join`).
 - **The same commits on both.** Use the same engine commit (`git pull` on both) and the same Bards commit.
   - Each machine converts Bards for itself. Matching commits give byte-identical copies, so a joiner starts at once.
@@ -22,7 +22,7 @@ Both start from [TryBards.md](TryBards.md), so set up the first machine that way
 
 ## Play together (the game)
 
-1. On both machines: `.\engine\ports\bards\try-bards.ps1 -Play`. You can also build once with `-BuildOnly` and then run
+1. On both machines: `.\try-bards.ps1 -Play`. You can also build once with `-BuildOnly` and then run
    `Bards.exe` from `%LOCALAPPDATA%\Kettle\bards\project\build\windows`.
 2. On the host: press **Host Game**. It shows the room code, six letters such as `4F2 K9A`; the Esc menu's Game page
    shows it again later.
@@ -50,7 +50,7 @@ characters, which is too short for a public address. Forwarding the port doesn't
 
   ```powershell
   $env:KETTLE_ROOM_ADDRESS = "10.147.17.5"
-  .\engine\ports\bards\try-bards.ps1 -Play -Reuse
+  .\try-bards.ps1 -Play -Reuse
   ```
 
   Tailscale's 100.x addresses don't fit the six-letter field.
@@ -63,7 +63,7 @@ characters, which is too short for a public address. Forwarding the port doesn't
 On both machines:
 1. Start Steam and sign in. Each account needs Bards (app 5582170) in its Steam library, because Steam only starts a
    game for an account that has it. A second account can get it with a key from Steamworks.
-2. Build the game: `.\engine\ports\bards\try-bards.ps1 -BuildOnly`.
+2. Build the game: `.\try-bards.ps1 -BuildOnly`.
    - The build puts Steam's library (`steam_api64.dll`) beside `Bards.exe`. It comes from the Steamworks.NET package
      Unity fetched into Bards' `Library\PackageCache`, so open Bards in Unity once first.
 3. Start the game with Steam:
@@ -89,7 +89,7 @@ Then use Host Game and Join Game as above.
 ### On the machine that shares
 
 ```powershell
-.\engine\ports\bards\try-bards.ps1 -Share
+.\try-bards.ps1 -Share
 ```
 
 Add `-Reuse` to keep the converted project, and the edits in it, from last time.
@@ -105,7 +105,7 @@ The command:
    ```
    sharing Bards on 192.168.1.20:7777 (TLS; port 7777 TCP). Others join with:
      kettle://join/192.168.1.20:7777/Xq3…
-     on their machine: .\engine\ports\bards\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/Xq3…
+     on their machine: .\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/Xq3…
    ```
 
 **The firewall prompt** comes up here the first time: "Windows Defender Firewall has blocked some features of kettle"
@@ -115,7 +115,7 @@ described for the game above.
 ### On the other machine
 
 ```powershell
-.\engine\ports\bards\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/Xq3…
+.\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/Xq3…
 ```
 
 This converts Bards on this machine (`-Reuse` skips that) and opens the Studio editor in the session.
@@ -163,7 +163,7 @@ This converts Bards on this machine (`-Reuse` skips that) and opens the Studio e
 
 **The link is a key.** Anyone who has it can edit, until it's revoked:
 - `-Share` makes a new link each time, and the old ones keep working.
-- To list the links: `dotnet run --project engine\hosts\Editor -c Release -- invite --project "$env:LOCALAPPDATA\Kettle\bards\project\.kettle\share" --list`
+- To list the links: `dotnet run --project ..\engine\engine\hosts\Editor -c Release -- invite --project "$env:LOCALAPPDATA\Kettle\bards\project\.kettle\share" --list`
 - To revoke one: the same command with `--revoke <id>` instead of `--list`.
 
 **Over the internet:**
@@ -187,7 +187,7 @@ the clear.
 with another port, start them from the repository:
 
 ```powershell
-dotnet run --project engine\hosts\Editor -c Release -- share --project "$env:LOCALAPPDATA\Kettle\bards\project" --port 7778 --shell studio
+dotnet run --project ..\engine\engine\hosts\Editor -c Release -- share --project "$env:LOCALAPPDATA\Kettle\bards\project" --port 7778 --shell studio
 ```
 
 ## How it's checked

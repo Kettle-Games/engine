@@ -18,7 +18,7 @@ static class KernelChecks
         return dir;
     }
 
-    public static void CopyMeadow(string dir) => Copy(Paths.Of("games/Meadow"), dir);
+    public static void CopyMeadow(string dir) => Copy(Paths.Meadow, dir);
 
     static void Copy(string from, string to)
     {
@@ -52,7 +52,7 @@ static class KernelChecks
     [Check("scene-format", Order = 10)]
     static void Format()
     {
-        string path = Paths.Of("games/Meadow/" + MeadowScene);
+        string path = Paths.InMeadow(MeadowScene);
         string text = File.ReadAllText(path);
         var report = new SceneFormat.ReadReport();
         var s = SceneFormat.Read(text, path, report);

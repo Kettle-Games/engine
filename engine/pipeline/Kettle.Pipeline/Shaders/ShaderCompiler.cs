@@ -155,17 +155,27 @@ public static class ShaderCompiler
         return d;
     }
 
-    /// <summary>The projects in the repository whose details keep their SPIR-V beside them (as the engine's shaders
-    /// do): <c>games/*</c> and <c>ports/*</c>.</summary>
+    /// <summary>The projects whose details keep their SPIR-V beside them (as the engine's shaders do): the games and
+    /// ports kept in their own repositories beside the engine's (a folder there with shaders/details and a
+    /// kettle.project.json or port.json), those KETTLE_GAMES lists (separated by ;), and any under the engine's
+    /// <c>games/</c> and <c>ports/</c>.</summary>
     public static IEnumerable<string> KeptDetailProjects(string engineRoot)
     {
-        foreach (string top in new[] { "games", "ports" })
-        {
-            string dir = System.IO.Path.Combine(engineRoot, top);
-            if (!Directory.Exists(dir)) continue;
-            foreach (var p in Directory.EnumerateDirectories(dir).Order(StringComparer.Ordinal))
-                if (Directory.Exists(System.IO.Path.Combine(p, "shaders", "details"))) yield return p;
-        }
+        static bool Kept(string p) => Directory.Exists(System.IO.Path.Combine(p, "shaders", "details"))
+            && (File.Exists(System.IO.Path.Combine(p, "kettle.project.json")) || File.Exists(System.IO.Path.Combine(p, "port.json")));
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var tops = new List<string>();
+        string beside = System.IO.Path.GetFullPath(System.IO.Path.Combine(engineRoot, "..", ".."));
+        tops.Add(beside);
+        foreach (string top in new[] { "games", "ports" }) tops.Add(System.IO.Path.Combine(engineRoot, top));
+        var found = new List<string>();
+        foreach (string g in (Environment.GetEnvironmentVariable("KETTLE_GAMES") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (Directory.Exists(g)) found.Add(System.IO.Path.GetFullPath(g));
+        foreach (string top in tops)
+            if (Directory.Exists(top))
+                foreach (var p in Directory.EnumerateDirectories(top).Order(StringComparer.Ordinal)) found.Add(System.IO.Path.GetFullPath(p));
+        foreach (var p in found)
+            if (Kept(p) && seen.Add(p)) yield return p;
     }
 
     /// <summary>Every program whose SPIR-V is kept: the engine's (both stages) and the repository's details (fragment).</summary>

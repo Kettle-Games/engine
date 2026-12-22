@@ -31,8 +31,15 @@
     <ProjectReference Include="../../shells/*/Kettle.Shell.*/Kettle.Shell.*.csproj" />
     <PackageReference Include="StbImageSharp" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- a port's own checks live beside it (ports/bards/checks: its try script) -->
-    <Compile Include="../../ports/*/checks/**/*.cs" LinkBase="ports" />
-  </ItemGroup>
+  <!-- A game's own checks live in its own repository: <game>/checks/kettle-checks.props adds its .cs files (and tells
+       Paths.Game where the game is). Found beside the engine's repository (C:\Projects\<game>), in the folders
+       KETTLE_GAMES lists (separated by ;), and under ports/ and games/ here. -->
+  <PropertyGroup>
+    <KettleBeside>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../..'))</KettleBeside>
+    <KettleGames Condition="'$(KettleGames)' == ''">$(KETTLE_GAMES)</KettleGames>
+  </PropertyGroup>
+  <Import Project="$(KettleBeside)/*/checks/kettle-checks.props" />
+  <Import Project="../../ports/*/checks/kettle-checks.props;../../games/*/checks/kettle-checks.props" />
+  <Import Project="$([System.String]::Copy('$(KettleGames)').Replace(';', '/checks/kettle-checks.props;'))/checks/kettle-checks.props"
+          Condition="'$(KettleGames)' != ''" />
 </Project>

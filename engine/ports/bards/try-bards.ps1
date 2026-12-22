@@ -4,16 +4,17 @@
   this PC, then plays it or opens it in the Studio editor.
 
 .EXAMPLE
-  .\engine\ports\bards\try-bards.ps1                      # finds C:\Projects\bards, converts, builds, then asks: play or Studio
-  .\engine\ports\bards\try-bards.ps1 D:\Work\bards -Play  # Bards somewhere else; play straight away
-  .\engine\ports\bards\try-bards.ps1 -Studio -Reuse       # open the last build in the Studio editor, without converting again
-  .\engine\ports\bards\try-bards.ps1 -Share               # edit together: the Studio in a session, and a link for the others
-  .\engine\ports\bards\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/...   # join the session that link names
+  .\try-bards.ps1                      # finds C:\Projects\bards, converts, builds, then asks: play or Studio
+  .\try-bards.ps1 D:\Work\bards -Play  # Bards somewhere else; play straight away
+  .\try-bards.ps1 -Studio -Reuse       # open the last build in the Studio editor, without converting again
+  .\try-bards.ps1 -Share               # edit together: the Studio in a session, and a link for the others
+  .\try-bards.ps1 -Join kettle://join/192.168.1.20:7777/...   # join the session that link names
 
 .NOTES
   The converted project and the built game go in %LOCALAPPDATA%\Kettle\bards (or -Out), never in Bards or in this
-  repository. See engine\ports\bards\TryBards.md. This finds Bards and hands it to `kettle try` with Bards' name
-  and port; `kettle try` works for any Unity project.
+  repository. See TryBards.md. This finds Kettle's engine (KETTLE_ENGINE, else the engine repository beside this one)
+  and Bards, and hands Bards to `kettle try` with Bards' name and port (this folder); `kettle try` works for any Unity
+  project.
 #>
 [CmdletBinding()]
 param(
@@ -32,11 +33,23 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$engine = (Resolve-Path -LiteralPath (Join-Path $here (Join-Path '..' '..'))).Path
 
 function Fail([string] $message) {
     Write-Host "error: $message" -ForegroundColor Red
     exit 1
+}
+
+# 0. Kettle's engine folder (the one holding Kettle.slnx): KETTLE_ENGINE, else the engine repository beside this one
+$engine = $null
+$engineTried = @()
+foreach ($c in @($env:KETTLE_ENGINE, (Join-Path $here (Join-Path '..' (Join-Path 'engine' 'engine'))), (Join-Path $here (Join-Path '..' '..')))) {
+    if (-not $c) { continue }
+    $engineTried += $c
+    if (Test-Path -LiteralPath (Join-Path $c 'Kettle.slnx')) { $engine = (Resolve-Path -LiteralPath $c).Path; break }
+}
+if (-not $engine) {
+    Fail ("couldn't find Kettle's engine. Looked in:`n  " + ($engineTried -join "`n  ") +
+          "`n  Clone https://github.com/Kettle-Games/engine beside this folder, or set KETTLE_ENGINE to its engine folder.")
 }
 
 # 1. the .NET 10 SDK
@@ -89,14 +102,14 @@ if ($Bards) {
     $candidates = @()
     if ($env:KETTLE_BARDS) { $candidates += $env:KETTLE_BARDS }
     if ($onWindows) { $candidates += 'C:\Projects\bards' }
-    $candidates += (Join-Path $engine (Join-Path '..' (Join-Path '..' 'bards')))
+    $candidates += (Join-Path $here (Join-Path '..' 'bards'))
     foreach ($c in $candidates) {
         $tried += $c
         if ((Test-Path -LiteralPath $c -PathType Container) -and (Test-UnityProject $c)) { $Bards = (Resolve-Path -LiteralPath $c).Path; break }
     }
     if (-not $Bards) {
         Fail ("couldn't find Bards. Looked in:`n  " + ($tried -join "`n  ") +
-              "`n  Give its folder: .\engine\ports\bards\try-bards.ps1 <folder>   (or set KETTLE_BARDS)")
+              "`n  Give its folder: .\try-bards.ps1 <folder>   (or set KETTLE_BARDS)")
     }
 }
 
@@ -120,8 +133,8 @@ if ($BuildOnly) { $kettleArgs += '--build-only' }
 if ($Share) { $kettleArgs += '--share' }
 if ($Join) { $kettleArgs += @('--join', $Join) }
 if ($Reuse) { $kettleArgs += '--reuse' }
-$env:KETTLE_TRY_COMMAND = '.\engine\ports\bards\try-bards.ps1'
-$env:KETTLE_JOIN_COMMAND = '.\engine\ports\bards\try-bards.ps1'
+$env:KETTLE_TRY_COMMAND = (Join-Path $here 'try-bards.ps1')
+$env:KETTLE_JOIN_COMMAND = (Join-Path $here 'try-bards.ps1')
 Write-Host 'compiling the Kettle editor (a minute or two the first time)...'
 & dotnet run --project (Join-Path $engine 'hosts/Editor') -c Release -- @kettleArgs
 exit $LASTEXITCODE

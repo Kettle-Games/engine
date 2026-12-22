@@ -17,18 +17,20 @@ repository.
    command.
 4. **About 3 GB free** where the output goes (`%LOCALAPPDATA%`, on C:, unless you give `-Out` a folder on another
    drive); the command checks before it starts.
-5. This repository, cloned anywhere (`git clone`, then work from its top folder).
+5. This repository and Kettle's engine side by side, as **Get Kettle.cmd** (in the engine's repository) puts them:
+   `C:\Projects\bards-kettle` and `C:\Projects\engine`. The engine somewhere else? Set `KETTLE_ENGINE` to its
+   `engine` folder (the one holding `Kettle.slnx`).
 
 ## The command
 
-In PowerShell, from the repository's top folder:
+Double-click **Play Bards.cmd** or **Bards in Studio.cmd** here. Or, in PowerShell, from this repository's top folder:
 
 ```powershell
-.\engine\ports\bards\try-bards.ps1
+.\try-bards.ps1
 ```
 
 PowerShell may refuse to run scripts on a fresh PC. If it says running scripts is disabled, run this instead:
-`powershell -ExecutionPolicy Bypass -File .\engine\ports\bards\try-bards.ps1`.
+`powershell -ExecutionPolicy Bypass -File .\try-bards.ps1`.
 
 The command:
 
@@ -43,7 +45,7 @@ Options:
 
 | | |
 |---|---|
-| `.\engine\ports\bards\try-bards.ps1 D:\Work\bards` | Bards in another folder |
+| `.\try-bards.ps1 D:\Work\bards` | Bards in another folder |
 | `-Play` / `-Studio` / `-BuildOnly` | skip the question |
 | `-Share` / `-Join <link>` | edit together from two machines: [TrySession.md](TrySession.md) |
 | `-Reuse` | use the last build: no converting or building (for example `-Studio -Reuse`) |
@@ -52,7 +54,7 @@ Options:
 Run it again after pulling a newer engine, or after changing Bards in Unity: it converts and builds again.
 The built game is a normal folder: run `Bards.exe` in `%LOCALAPPDATA%\Kettle\bards\project\build\windows` any time.
 
-On Linux or macOS: `./engine/ports/bards/try-bards.sh` (same options with two dashes: `--play`, `--studio`, `--reuse`,
+On Linux or macOS: `./try-bards.sh` (same options with two dashes: `--play`, `--studio`, `--reuse`,
 `--out`). On Linux the build also needs `clang` and `zlib1g-dev`.
 
 ## What you should see

@@ -2,8 +2,8 @@ using Kettle.Unity.Import;
 
 namespace Kettle.Checks;
 
-/// <summary>A game's port folder (ports/&lt;game&gt;/port.json): what it says, where its Unity project is found, and the
-/// files it puts into a converted project (the shader map, shader pieces, project settings). And the engine's own port of Bards reads.</summary>
+/// <summary>A game's port folder (&lt;port&gt;/port.json, kept in the game's own repository): what it says, where its Unity project is found, and the
+/// files it puts into a converted project (the shader map, shader pieces, project settings).</summary>
 static class PortChecks
 {
     [Check("port-plan", Order = 46)]
@@ -24,7 +24,7 @@ static class PortChecks
             """);
         var plan = PortPlan.Load(port);
         Expect.Equal("Game", plan.Name, "its name");
-        Expect.Equal(Path.GetFullPath(game), plan.FindSource(Paths.Engine), "the first source that is a Unity project (an unset variable and a missing folder skipped)");
+        Expect.Equal(Path.GetFullPath(game), plan.FindSource(), "the first source that is a Unity project (an unset variable and a missing folder skipped)");
         File.WriteAllText(Path.Combine(project, Kettle.Project.FileName), """{"kettle": "project", "version": 2, "name": "Game", "scenes": ["scenes/a.scene.json"], "icons": {"Old": "x"}}""");
         plan.Install(project);
         var p = Kettle.Project.Load(project);
@@ -40,9 +40,5 @@ static class PortChecks
         Expect.Throws<FileNotFoundException>(() => PortPlan.Load(port), "a shader map it names must be there");
         File.WriteAllText(Path.Combine(port, "port.json"), """{ "shaders": "missing" }""");
         Expect.Throws<DirectoryNotFoundException>(() => PortPlan.Load(port), "and so must a shaders folder");
-
-        var bards = PortPlan.Load(Paths.Of("ports/bards"));
-        Expect.That(bards.Name == "Bards" && bards.Drop.Count > 0 && bards.Replacements.Count > 0 && bards.ShaderMap != null, $"Bards' port reads: {bards.Name}, {bards.Drop.Count} dropped, {bards.Replacements.Count} replacements");
-        Note.Add($"Bards' port: {bards.Replacements.Count} replacements, sources {string.Join(", ", bards.Sources)}");
     }
 }

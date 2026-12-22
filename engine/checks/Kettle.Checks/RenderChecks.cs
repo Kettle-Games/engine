@@ -129,7 +129,7 @@ static class RenderChecks
     internal static GpuDevice Device { get { Gpu(); return device; } }
 
     /// <summary>Another renderer on the checks' device, at its own size (dispose it after). With
-    /// <paramref name="project"/> (a folder under the engine, as "games/Meadow"), that project's content and surface
+    /// <paramref name="project"/> (a folder, as Paths.Meadow; a relative one is under the engine), that project's content and surface
     /// details.</summary>
     internal static SceneRenderer NewRenderer(int width, int height, string project = null)
     {
@@ -199,7 +199,7 @@ static class RenderChecks
     {
         r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        return r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        return r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
     }
 
     static (byte r, byte g, byte b) Px(byte[] p, int x, int y) { int i = (y * W + x) * 4; return (p[i], p[i + 1], p[i + 2]); }

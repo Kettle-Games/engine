@@ -118,7 +118,7 @@ static class FoundationChecks
     [Check("project")]
     static void ProjectFile()
     {
-        var p = Project.Load(Paths.Of("games/Meadow"));
+        var p = Project.Load(Paths.Meadow);
         Expect.Equal("Meadow", p.Name, "name");
         Expect.Equal("scenes/meadow.scene.json", p.StartScene, "start scene");
         Expect.Equal("medium", p.TargetOverrides["steamdeck"]["quality"], "steamdeck override");
@@ -130,7 +130,7 @@ static class FoundationChecks
     [Check("targets")]
     static void TargetProfiles()
     {
-        var meadow = Project.Load(Paths.Of("games/Meadow"));
+        var meadow = Project.Load(Paths.Meadow);
         var deck = Targets.Resolve("steamdeck", meadow);
         Expect.Equal("medium", deck.Quality, "steamdeck quality (project override)");
         Expect.Equal("1280x800", deck.Resolution, "steamdeck resolution");
@@ -164,7 +164,7 @@ static class FoundationChecks
     [Check("build-two-targets", Slow = true, Order = 10)]
     static void BuildTwoTargets()
     {
-        var meadow = Project.Load(Paths.Of("games/Meadow"));
+        var meadow = Project.Load(Paths.Meadow);
         string root = Paths.Scratch("build");
         // two targets from one project state: linux and steamdeck on Linux; on other hosts, what they can build
         // (ios and android have their own checks, in a simulator and an emulator)

@@ -85,7 +85,7 @@ static class UnityMeshChecks
         using var rr = RenderChecks.NewRenderer(320, 180);
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         rr.RenderAndRead(scene);
         int before = rr.Draws;
         var gem = scene.Spawn("Gem");

@@ -7,13 +7,12 @@ using static Kettle.Checks.FlatTerrainChecks;
 
 namespace Kettle.Checks;
 
-/// <summary>Bards' port (engine/ports/bards): its surface details drawn through Kettle's hook, as Bards draws them.
+/// <summary>Bards' port (this repository): its surface details drawn through Kettle's hook, as Bards draws them.
 /// Roads on "Kettle/Flat Terrain" from GroundDetail's globals and road mask; masonry on "Kettle/Flat Lit" is
-/// FlatLitChecks' port-bards-masonry.</summary>
+/// MasonryChecks' port-bards-masonry.</summary>
 static class BardsPortChecks
 {
     const int W = 320, H = 180;
-    const string Port = "ports/bards";
 
     /// <summary>GroundDetail's globals as Bards' GroundDetail sets them, for the 32 m terrain at (-16, -8).</summary>
     internal static void SetGroundDetail(Texture2D mask, bool on)
@@ -41,7 +40,7 @@ static class BardsPortChecks
     [Check("port-bards-roads", Order = 44)]
     static void Roads()
     {
-        using var rr = RenderChecks.NewRenderer(W, H, Port);
+        using var rr = RenderChecks.NewRenderer(W, H, BardsPort.Dir);
         rr.TemporalAntialiasing = false;
         Expect.That(rr.SurfaceDetailNames.Contains("Roads") && rr.SurfaceDetailNames.Contains("Masonry"), $"the port's details: {string.Join(", ", rr.SurfaceDetailNames)}");
         var r = new Runtime { Deterministic = true };
@@ -82,7 +81,7 @@ static class BardsPortChecks
             mask.Apply();
             SetGroundDetail(mask, on: true);
             var detailed = rr.RenderAndRead(scene);
-            GpuDevice.WritePng(Paths.Of("docs/status/render/ground-detail.png"), detailed, W, H);
+            GpuDevice.WritePng(BardsPort.Of("docs/status/roads.png"), detailed, W, H);
             // the road ahead: grey stone over the red and blue map, its joints a pattern (spread); the verge left as it was
             var roadBox = At(detailed, 150, 120, 170, 150);
             Expect.That(Math.Abs(roadBox.r - roadBox.b) < 25 && Math.Abs(roadBox.r - roadBox.g) < 25, $"the road is grey stone: {roadBox}");

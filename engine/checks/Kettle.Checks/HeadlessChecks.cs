@@ -10,7 +10,7 @@ static class HeadlessChecks
     [Check("headless-leaves-games", Order = 41)]
     static void LeavesGames()
     {
-        string meadow = Paths.Of("games/Meadow");
+        string meadow = Paths.Meadow;
         string before = Fingerprint(meadow);
         string dir = Paths.Scratch("headless-leaves-games");
         string script = Path.Combine(dir, "edit.kcmd");
@@ -24,8 +24,8 @@ static class HeadlessChecks
         Expect.Equal(0, code, "the run\n" + text);
         Expect.That(text.Contains("working on a copy"), "it says it works on a copy:\n" + text);
         Expect.That(File.Exists(Path.Combine(dir, "edited.png")), "its picture is written to --out");
-        Expect.Equal(before, Fingerprint(meadow), "games/Meadow's files are as they were");
-        Note.Add("an editing script with a shot on games/Meadow: the picture written, the project's files unchanged");
+        Expect.Equal(before, Fingerprint(meadow), "Meadow's files are as they were");
+        Note.Add("an editing script with a shot on Meadow: the picture written, the project's files unchanged");
     }
 
     /// <summary>Every file's path and bytes, but what a run may keep beside a project (.kettle, build).</summary>

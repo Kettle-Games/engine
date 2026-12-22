@@ -18,7 +18,7 @@ static class GameUiGlassChecks
         RenderModule.Register(r.Types);
         var ui = GameUiModule.Register(r, GameUiChecks.Text);
         ui.Width = W; ui.Height = H;
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
 
         var hud = scene.Spawn("HUD", typeof(Canvas));
         hud.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
@@ -116,7 +116,7 @@ static class GameUiGlassChecks
         RenderModule.Register(r.Types);
         var ui = GameUiModule.Register(r, GameUiChecks.Text);
         ui.Width = W; ui.Height = H;
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         var cam = scene.Entities.First(e => e.GetComponent<Camera>() != null).transform;
 
         // under a plain object 6 m in front of the camera, turned to face it (a canvas is read looking along its +Z)

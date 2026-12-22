@@ -18,7 +18,7 @@ static class StudioChecks
         return r.Out.Trim();
     }
 
-    /// <summary>The proof: games/Meadow/checks/studio.kcmd, in the real editor with a screen it draws but nobody
+    /// <summary>The proof: Meadow's checks/studio.kcmd, in the real editor with a screen it draws but nobody
     /// watches. The level shell places a rock; the studio renames it, moves it with its gizmo and its inspector, adds a
     /// component, places a pine from the project window, makes an object and renames it from the command bar, undoes
     /// with ctrl+z and names a checkpoint; the level shell picks the rock on its grid and nudges it.</summary>

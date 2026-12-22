@@ -1,6 +1,6 @@
 {
   "name": "Bards",
-  "source": ["$KETTLE_BARDS", "../../bards", "C:/Projects/bards"],
+  "source": ["$KETTLE_BARDS", "../bards", "C:/Projects/bards"],
   "drop": ["Assets/Scripts/SoundGym/"],
   "replacements": "replacements",
   "shaderMap": "shader-map.json",

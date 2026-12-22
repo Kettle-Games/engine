@@ -30,7 +30,7 @@ static class UnityParticleChecks
         using var rr = RenderChecks.NewRenderer(W, H);
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         rr.RenderAndRead(scene);
 
         // ---- emission over time ----

@@ -33,7 +33,7 @@ static class AndroidChecks
 
         // the game, built as an APK
         string root = Paths.Scratch("android");
-        var meadow = Project.Load(Paths.Of("games/Meadow"));
+        var meadow = Project.Load(Paths.Meadow);
         var r = Builder.Build(meadow, "android", Path.Combine(root, "android"), pack: true);
         Expect.That(r.Player != null && r.Player.EndsWith("Meadow.apk") && File.Exists(r.Player), "built " + r.Player);
         Expect.That(r.Archive != null && r.Archive.EndsWith("Meadow-android.apk"), "packed: " + r.Archive);

@@ -1207,7 +1207,7 @@ static partial class EditorChecks
         using var rr = RenderChecks.NewRenderer(W, H);
         var runtime = new Runtime { Deterministic = true };
         Kettle.Render.RenderModule.Register(runtime.Types);
-        var scene = runtime.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = runtime.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         var sharp = rr.RenderAndRead(scene);
 
         // a glass panel over the left half: half grey, half whatever is behind it
@@ -1285,7 +1285,7 @@ static partial class EditorChecks
             """);
 
         // Meadow: sky, grass and trees
-        var (meadow, meadowGlass) = Under(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var (meadow, meadowGlass) = Under(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         float overMeadow = Worst(meadowGlass);
         Expect.That(Contrast(overMeadow) >= 4.5f, $"white text reads anywhere over Meadow under the glass ({Contrast(overMeadow):F1}:1 at worst)");
 

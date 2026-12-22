@@ -18,7 +18,7 @@ static class TextureDestroyChecks
         using var rr = RenderChecks.NewRenderer(W, H);
         var r = new Runtime { Deterministic = true };
         RenderModule.Register(r.Types);
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
         var o = scene.Spawn("Spark");
         o.transform.position = new Vector3(0, 30, 0);
         var ps = o.AddComponent<ParticleSystem>();

@@ -45,7 +45,7 @@ static class UnityUiChecks
         RenderModule.Register(r.Types);
         var ui = GameUiModule.Register(r, GameUiChecks.Text);
         ui.Width = W; ui.Height = H;
-        var scene = r.Load(SceneFormat.Load(Paths.Of("games/Meadow/scenes/meadow.scene.json")), "meadow");
+        var scene = r.Load(SceneFormat.Load(Paths.InMeadow("scenes/meadow.scene.json")), "meadow");
 
         // as Bards builds its HUD: new GameObject(name, typeof(Canvas), typeof(CanvasScaler))
         var hud = scene.Spawn("HUD", typeof(Canvas), typeof(CanvasScaler));
