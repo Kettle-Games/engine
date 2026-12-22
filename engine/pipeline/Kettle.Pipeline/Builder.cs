@@ -45,7 +45,11 @@ public static class Builder
     }
 
     /// <summary>Folders of a project that are never content.</summary>
-    static readonly string[] NotContent = { "build", ".kettle", "checks", "bin", "obj" };
+    static readonly string[] NotContent = { "build", ".kettle", "checks", "bin", "obj", ".git", ".github" };
+
+    /// <summary>A file at the project's root that is the repository's, not the game's (a game kept in its own git
+    /// repository has these beside its content).</summary>
+    static bool RepositoryFile(string rel) => rel is ".gitignore" or ".gitattributes" or ".gitmodules";
 
     /// <summary>The program's file name: the project's name with characters a file system or shell trips on replaced.</summary>
     public static string ProgramName(string project)
@@ -107,7 +111,7 @@ public static class Builder
         {
             string rel = Path.GetRelativePath(project.Root, file).Replace('\\', '/');
             string top = rel.Split('/')[0];
-            if (Array.IndexOf(NotContent, top) >= 0) continue;
+            if (Array.IndexOf(NotContent, top) >= 0 || RepositoryFile(rel)) continue;
             if (scripts != null && file.StartsWith(scripts + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue; // compiled in, not shipped
             if (project.SteamLibraries.Values.Any(l => l.Replace('\\', '/') == rel)) continue;   // beside the program, not content
             byte[] src = File.ReadAllBytes(file);
