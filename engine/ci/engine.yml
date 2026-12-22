@@ -31,6 +31,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Meadow beside the engine (engine/checks/meadow.ref)
+        shell: bash
+        run: engine/checks/get-meadow.sh
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - name: Native tools (NativeAOT linker, software Vulkan for screenshots)
@@ -39,7 +42,7 @@ jobs:
       - name: Checks (all, slow included)
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
       - name: Build every target this runner can build
-        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --all --out build
+        run: dotnet run --project engine/hosts/Editor --no-build -- build --project "${{ env.MEADOW }}" --all --out build
       - uses: actions/upload-artifact@v4
         with: { name: meadow-linux, path: build }
 
@@ -48,6 +51,9 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      - name: Meadow beside the engine (engine/checks/meadow.ref)
+        shell: bash
+        run: engine/checks/get-meadow.sh
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - run: dotnet build engine/Kettle.slnx
@@ -55,7 +61,7 @@ jobs:
       - name: Launchers parse
         shell: powershell
         run: |
-          foreach ($f in 'engine/launch/launch.ps1', 'engine/ports/bards/try-bards.ps1') {
+          foreach ($f in 'engine/launch/launch.ps1') {
             $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$e)
             if ($e) { $e; exit 1 }; "$f parses"
           }
@@ -69,7 +75,7 @@ jobs:
       - name: Checks (all, slow included)
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow
       - name: Build the windows target
-        run: dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target windows --out build
+        run: dotnet run --project engine/hosts/Editor --no-build -- build --project "${{ env.MEADOW }}" --target windows --out build
       - uses: actions/upload-artifact@v4
         with: { name: meadow-windows, path: build }
 
@@ -89,6 +95,9 @@ jobs:
           docker image prune -af > /dev/null || true
           df -h /
       - uses: actions/checkout@v4
+      - name: Meadow beside the engine (engine/checks/meadow.ref)
+        shell: bash
+        run: engine/checks/get-meadow.sh
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - name: The .NET Android workload, and the SDK parts it asks for
@@ -107,8 +116,8 @@ jobs:
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow android-emulator
       - name: Build the android and quest targets
         run: |
-          dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target android --out build/android --pack
-          dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target quest --out build/quest --pack
+          dotnet run --project engine/hosts/Editor --no-build -- build --project "${{ env.MEADOW }}" --target android --out build/android --pack
+          dotnet run --project engine/hosts/Editor --no-build -- build --project "${{ env.MEADOW }}" --target quest --out build/quest --pack
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: meadow-android, path: build }
