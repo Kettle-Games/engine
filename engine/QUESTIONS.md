@@ -22,6 +22,9 @@ only in their notes. Below it, the judgement calls taken while working unattende
    build jobs, so we could drop our own packages ([natives/jolt/README.md](natives/jolt/README.md)).
 
 **Only you can do**
+- **Games split (22 Dec):** let the split lane's session attach Kettle-Games/bards-kettle (push) and
+  Kettle-Games/meadow (it was refused, and meadow wasn't visible yet). The engine side is on `split` and green.
+  Moving the port and Meadow out waits for this.
 8. **Try Bards on your PC** (`.\engine\ports\bards\try-bards.ps1`, [ports/bards/TryBards.md](ports/bards/TryBards.md)). Ultra (milestone 15)
    waits for this.
 9. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
