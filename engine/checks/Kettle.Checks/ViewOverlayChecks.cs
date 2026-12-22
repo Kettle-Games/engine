@@ -113,19 +113,24 @@ static class ViewOverlayChecks
 
         // nothing allocated a frame drawing a look
         var into = new byte[W * H * 4];
-        long bytes = 0;
+        long bytes = 0, queued = 0;
         var tint = new Color(0.1f, 0.8f, 0.2f, 0.5f);
+        var frames = new System.Text.StringBuilder();   // which frames allocated, and where (macOS saw 6856 B in 10)
         for (int f = 0; f < 13; f++)
         {
             r.Step();
             long b0 = GC.GetAllocatedBytesForCurrentThread();
             rr.DrawInView(look, at);
             rr.DrawInView(look, at * Matrix4x4.CreateTranslation(4, 0, 0), tint);
+            long b1 = GC.GetAllocatedBytesForCurrentThread();
             rr.RenderAndRead(scene, into);
-            if (f >= 3) bytes += GC.GetAllocatedBytesForCurrentThread() - b0;
+            long b2 = GC.GetAllocatedBytesForCurrentThread();
+            if (f < 3) continue;
+            bytes += b2 - b0; queued += b1 - b0;
+            if (b2 > b0) frames.Append($" {f}:{b1 - b0}+{b2 - b1}");
         }
         rr.UseSceneCamera();
-        Expect.That(bytes <= 1024, $"10 frames allocate {bytes} B");
+        Expect.That(bytes <= 1024, $"10 frames allocate {bytes} B ({queued} B queuing the looks; frame:queuing+drawing{frames})");
         Note.Add($"a kind's look drawn in the editor's view only ({drawn} px), tinted ({tinted} px); boxes (with children) and a camera's view by id; {bytes} B over 10 frames");
     }
 }

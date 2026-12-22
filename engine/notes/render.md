@@ -1204,3 +1204,14 @@ its ribbon, it read as a dry path (the far one hidden by the view). Now:
   scatter fields, grass), before any woods; reported to the Coordinator, not chased here.
 - Woods spacing: `spacing` is now the core's; tighter in groves (16 m noise, down to 0.65 of it: crowns overlap) and
   looser between, up to 2.6× at the edge. The Overworld check uses spacing 5 (175 trees), Meadow's 3.
+
+## Mac: terrain-scale's settle budget; render-view-overlay's bytes
+
+- terrain-scale on the Mac runner (next 94ebd0b): settle frames ~26 ms sending ~1.2 MB, stroking 4 ms. A settle frame
+  can't send less than one rebuilt chunk's meshes, so the budget now adds what sending that takes on the machine itself,
+  measured in the check (SendMs: a new vertex buffer of that size made, filled and waited for, best of five) × 1.5:
+  `worst < stroking × 2 + 15 + send × 1.5`. Here (lavapipe) sending 1.2 MB takes 0.3-0.5 ms, so nothing loosens; the
+  message names the send time, so a Mac miss says whether sending is what it costs.
+- render-view-overlay: "10 frames allocate 6856 B" on macOS only, 0 here. Not reproducible on Linux; the check now
+  splits each frame's bytes into queuing the looks (DrawInView) and drawing (RenderAndRead) and names the frames, so
+  the next Mac run says which.
