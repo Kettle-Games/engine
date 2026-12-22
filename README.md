@@ -34,6 +34,7 @@ and double-click it.
 | Shells: what an editor interface may use, the check, and starting a new one from the template | [docs/Shells.md](docs/Shells.md) |
 | Terrain editing (goal 11) | [docs/TerrainEditor.md](docs/TerrainEditor.md) |
 | UI (goal 11) | [docs/UI.md](docs/UI.md) |
+| Unity compatibility: the feature matrix and design questions | [docs/UnityCompat.md](docs/UnityCompat.md) |
 | File formats (version 1; version 2 is in the plan, §6) | [docs/Formats.md](docs/Formats.md) |
 | Shaders a game can use and extend, and its own surface details | [engine/docs/Shaders.md](engine/docs/Shaders.md) |
 | Replacing `main` with Kettle: what changes, the options, the checklist | [engine/docs/ReplacingMain.md](engine/docs/ReplacingMain.md) |
