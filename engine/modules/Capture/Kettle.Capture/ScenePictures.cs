@@ -191,22 +191,23 @@ public static class ScenePictures
 
     // ---- objects' saved extent ----
 
-    /// <summary>Local bounds of the built-in meshes, by name.</summary>
-    static readonly Dictionary<string, (Vector3 min, Vector3 max)> MeshBounds = MakeMeshBounds();
+    /// <summary>The built-in meshes' points, by name, each once: their outline is the shape's own, where a box's
+    /// corners would stand well clear of a sphere or a cylinder seen from above.</summary>
+    static readonly Dictionary<string, Vector3[]> MeshPoints = MakeMeshPoints();
 
-    static Dictionary<string, (Vector3, Vector3)> MakeMeshBounds()
+    static Dictionary<string, Vector3[]> MakeMeshPoints()
     {
-        var d = new Dictionary<string, (Vector3, Vector3)>();
+        var d = new Dictionary<string, Vector3[]>();
         foreach (var m in MeshData.Builtins())
         {
-            Vector3 min = new(float.MaxValue), max = new(float.MinValue);
-            foreach (var v in m.Vertices) { min = Vector3.Min(min, v.Position); max = Vector3.Max(max, v.Position); }
-            d[m.Name] = (min, max);
+            var seen = new HashSet<Vector3>();
+            foreach (var v in m.Vertices) seen.Add(v.Position);
+            d[m.Name] = [.. seen];
         }
         return d;
     }
 
-    /// <summary>Adds the world-space corners of an object's shapes and its descendants' (as saved). An object with no
+    /// <summary>Adds the world-space points of an object's shapes and its descendants' (as saved). An object with no
     /// shape under it adds a box of its world scale around its position.</summary>
     static void AddPoints(SceneData scene, ObjectId id, List<Vector3> points)
     {
@@ -228,7 +229,11 @@ public static class ScenePictures
         if (shape != null)
         {
             var mesh = shape.Get("mesh") is { Kind: ValueKind.String } v ? v.AsString : "cube";
-            if (MeshBounds.TryGetValue(mesh, out var b)) AddBox(b.min, b.max, SavedWorld(scene, o.Id), points);
+            if (MeshPoints.TryGetValue(mesh, out var at))
+            {
+                var world = SavedWorld(scene, o.Id);
+                foreach (var p in at) points.Add(Vector3.Transform(p, world));
+            }
         }
         foreach (var child in o.Children) AddShapes(scene, scene.Get(child), points);
     }

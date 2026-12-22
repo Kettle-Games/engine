@@ -46,6 +46,12 @@ public sealed class Versions
 
     public Versions(K kernel, CommandSender sender) { k = kernel; send = sender; }
 
+    /// <summary>The project's line since its last checkpoint ("3 changes since the last checkpoint"), shown at the top
+    /// with a Pictures button; null hides it (no source control). The shell gives it, from git.</summary>
+    public Func<string> CheckpointLine;
+    /// <summary>The Pictures button: the shell opens the before and after of what changed.</summary>
+    public Action OpenPictures;
+
     // the people's colours: you copper, agents blue, others green
     /// <summary>You: the theme's highlight (blue).</summary>
     public static Color You => Theme.Accent;
@@ -276,7 +282,9 @@ public sealed class Versions
             body += rows[i].Kind == RowKind.Named ? namedH + 4 : RowH(rows[i]);
             if (i == 0 || DayOf(rows[i]) != DayOf(rows[i - 1])) heads++;
         }
-        float h = MathF.Min(maxH, 82 + heads * dayHead + body + (rows.Count == 0 ? 30 : 0) + 56);
+        string sinceLine = CheckpointLine?.Invoke();
+        float sinceH = sinceLine != null ? 42 : 0;
+        float h = MathF.Min(maxH, 82 + sinceH + heads * dayHead + body + (rows.Count == 0 ? 30 : 0) + 56);
         var panel = new Rect(at.X, at.Y, w, h);
         ui.Panel(panel, 20);
         // the title, and Name this version
@@ -304,6 +312,21 @@ public sealed class Versions
         c.RoundFill(new Rect(panel.X + 20, panel.Y + 52, 6, 6), 3, Theme.Dim);
         c.Text(panel.X + 32, panel.Y + 46, "Every change is kept as you make it. Nothing to save.", Theme.Dim);
         float y = panel.Y + 74, bottom = panel.Bottom - 52;
+        if (sinceLine != null)
+        {
+            // what changed since the last checkpoint (git), and its pictures: before and after, scene by scene
+            var band = new Rect(panel.X + 20, y, w - 40, 34);
+            c.RoundFill(band, 10, new Color(1, 1, 1, 0.07f));
+            var pictures = new Rect(band.Right - 4 - 84, band.Y + 4, 84, 26);
+            var cut = c.ClipWithin(new Rect(band.X, band.Y, pictures.X - 8 - band.X, band.H));
+            c.Text(band.X + 12, ui.TextY(band), sinceLine, Theme.Text);
+            c.Clip(cut);
+            ui.Place("history pictures", pictures);
+            c.RoundFill(pictures, 8, new Color(1, 1, 1, pictures.Contains(input.Pointer) ? 0.22f : 0.14f));
+            c.TextIn(pictures, "Pictures", Theme.Text);
+            if (ui.Clicked(pictures)) OpenPictures?.Invoke();
+            y += sinceH;
+        }
         var list = new Rect(panel.X, y, w, bottom - y);
         var was = c.ClipWithin(list);
         if (rows.Count == 0) c.Text(panel.X + 20, y + 6, "No changes yet.", Theme.Dim);

@@ -47,6 +47,14 @@ public interface IPictureAtlas
     void SetPicture(int slot, ReadOnlySpan<byte> rgba);
     /// <summary>The tile's texture coordinates over the atlas.</summary>
     Rect PictureUv(int slot);
+    /// <summary>How many wide pictures (<see cref="WideWidth"/> × <see cref="WideHeight"/>, 16:9) the atlas holds
+    /// beside its square tiles: for pictures shown big (the Changes panel's before and after), not for lists.</summary>
+    int WideSlots => 0;
+    const int WideWidth = 512, WideHeight = 288;
+    /// <summary>Puts a <see cref="WideWidth"/> × <see cref="WideHeight"/> RGBA8 picture (sRGB) in a wide slot.</summary>
+    void SetWidePicture(int slot, ReadOnlySpan<byte> rgba) { }
+    /// <summary>The wide slot's texture coordinates over the atlas.</summary>
+    Rect WidePictureUv(int slot) => default;
 }
 
 /// <summary>Gives the atlas tile holding the picture for a key (the editor's thumbnails: a file's path). Asking for one
@@ -54,4 +62,9 @@ public interface IPictureAtlas
 public interface IPictureSource
 {
     bool TryGet(string key, out int slot);
+    /// <summary>The wide slot holding the image file <paramref name="key"/> (a project-relative path), shown as it
+    /// is, cover-cropped to 16:9; asking queues it. False until it is there.</summary>
+    bool TryGetWide(string key, out int slot) { slot = -1; return false; }
+    /// <summary>The file <paramref name="key"/> changed: its pictures are made again.</summary>
+    void Changed(string key) { }
 }

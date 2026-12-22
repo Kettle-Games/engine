@@ -5,6 +5,26 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 50 (the change pictures in the real Studio; no Save):** the Round 48 shot was Studio's developer layout
+(`panels all`, what the host picks for --script and --headless runs), not the Focus layout people use (R10 boards).
+In Focus the pictures now live where EditorSpec already shows history: the History popover (the clock in the people
+corner) has a row, "N changes since the last checkpoint" (or the conflicts), with **Pictures**, which opens a
+**Changes** window over the middle (the console's frame): Since the last checkpoint · Incoming · Conflicts, each
+changed scene's BEFORE and AFTER side by side, its changes in words; Esc closes it. Ctrl K → Show changes opens it too.
+The pictures are sharp now: the UI atlas has 4 wide slots (512 × 288) under its 128 px tiles (1024 × 1600),
+Thumbnails reads the image files into them (cover-cropped, averaged; re-read when the file changes) and
+`UiCanvas.PictureWide` draws them. The developer layout's **Save** is now **Checkpoint** (names this version) and the
+inspector's "Click an object…" hint is gone. Checks: `editor-changes-pictures` adds the Focus path,
+`ui-wide-picture-crop`. Shots: docs/status/editor/history-changes-row.png, changes-pictures.png. The framing (the
+change a few pixels wide) is net's ChangePictures; the rule proposed to net: the focus objects' bounds before and
+after, +25%, the same camera for both.
+
+**Round 49 (Studio frame allocations):** after a command sent from the shell, Studio's frame allocated about 190 B more
+for as long as its answer stayed in the top bar: the shortened answer text was made again every frame. It is now
+kept until the answer or the room for it changes (232 B a frame either way, in-process, no renderer). The History tab
+no longer makes its button labels or sorts the checkpoints every frame (560 → 384 B). Still left, measured by tab:
+Project 232, Console 456, Changes 232, History 384 B a frame.
+
 **Round 48 (the Changes panel's pictures, goal 9):** the Changes tab has a **Pictures** button: what changed since
 the last checkpoint (or the conflicts, mine and theirs, when there are some). It asks the kernel which scenes changed
 (net's `ChangePictures`), sends `changes pictures KIND` so the host draws them after the frame, and shows each scene's

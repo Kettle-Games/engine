@@ -32,6 +32,11 @@ public sealed class RenderSettings
     /// <summary>The aspect the game framed its cameras for (16:9, say), or 0: scene cameras are reframed to this
     /// render's shape by keeping the area they see (<see cref="SceneRenderer.FramedAspect"/>).</summary>
     public float FramedAspect;
+    /// <summary>Frames the runtime already ran before this render (a standby re-run kept near the live game, so a clip
+    /// starts from there instead of from the start): the render runs on from this frame, which can't be after the first
+    /// frame drawn.</summary>
+    public int RanFrames;
+
     /// <summary>Integrated loudness the sound is brought to (−14 LUFS for streaming platforms), its peak held at
     /// −1 dBFS; NaN leaves it as mixed.</summary>
     public double TargetLufs = double.NaN;
@@ -96,6 +101,8 @@ public sealed class OfflineRender
         public float LastLuma;
         public ulong LastPrint;
         public int Still;
+        /// <summary>Where its sound starts in the capture: what was mixed before its first frame ran.</summary>
+        public long SoundFrom = -1;
     }
 
     /// <summary>Runs the game and renders. With a shot list, each shot is its own output (frames From..To-1, its
@@ -110,6 +117,8 @@ public sealed class OfflineRender
         if (steps != null && shotList) throw new ArgumentException("a run with its own frame steps renders one output, not a shot list");
         if (steps != null && s.Frames > steps.Frames) throw new ArgumentException($"{s.Frames} frames asked for; the steps have {steps.Frames}");
         if (s.StartFrame < 0 || (!shotList && s.StartFrame >= s.Frames)) throw new ArgumentException($"start frame {s.StartFrame}: 0 to {s.Frames - 1}");
+        if (s.RanFrames < 0 || s.RanFrames > (shotList ? shots.Shots.Min(x => x.From) : s.StartFrame))
+            throw new ArgumentException($"{s.RanFrames} frames ran already: past the first frame to draw");
         if (!shotList)
             outputs.Add(new Output { Report = new OutputReport { Name = "render", From = s.StartFrame, To = s.Frames }, Shot = new ShotList.Shot { Name = "render", From = s.StartFrame, To = s.Frames, Path = s.Camera } });
         else
@@ -135,12 +144,13 @@ public sealed class OfflineRender
         bool deterministic = runtime.Deterministic;
         float speed = runtime.Speed;
         long startSamples = audio?.CapturedFrames ?? 0;
-        double time = 0;   // game time after the frames run so far (with steps)
+        double time = steps?.TimeAt(s.RanFrames) ?? 0;   // game time after the frames run so far (with steps)
         try
         {
             if (steps != null) runtime.Deterministic = false;
-            for (int f = 0; f < total; f++)
+            for (int f = s.RanFrames; f < total; f++)
             {
+                if (audio != null) foreach (var o in outputs) if (o.Shot.From == f) o.SoundFrom = audio.CapturedFrames;
                 if (steps == null) runtime.Tick(0);
                 else
                 {
@@ -194,7 +204,9 @@ public sealed class OfflineRender
             if (audio != null)
             {
                 // the sound from the output's first picture, a frame's worth a picture (the mix follows game time)
-                long from = startSamples + (steps == null ? (long)r.From * spf : (long)Math.Round(r.StartSeconds * audio.SampleRate));
+                // the samples mixed before its first frame ran (counted, not worked out from game time: a long run's float
+                // steps drift from it by a sample or so)
+                long from = o.SoundFrom >= 0 ? o.SoundFrom : startSamples + (steps == null ? (long)r.From * spf : (long)Math.Round(r.StartSeconds * audio.SampleRate));
                 long to = from + (long)r.Expected * spf;
                 var all = audio.Captured;
                 int ch = 2;
@@ -290,6 +302,7 @@ public sealed class OfflineRender
         w.WriteString("encode", s.Encode);
         if (s.StartFrame > 0) w.WriteNumber("startFrame", s.StartFrame);
         if (s.Steps != null) w.WriteBoolean("ownSteps", true);
+        if (s.RanFrames > 0) w.WriteNumber("ranBefore", s.RanFrames);   // run on from a standby re-run, not from the start
         if (s.FramedAspect > 0) w.WriteNumber("framedAspect", Math.Round(s.FramedAspect, 4));
         if (double.IsFinite(s.TargetLufs)) w.WriteNumber("targetLufs", s.TargetLufs);
         w.WriteEndObject();

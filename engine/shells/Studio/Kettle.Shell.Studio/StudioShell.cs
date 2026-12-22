@@ -26,6 +26,8 @@ public sealed partial class StudioShell : IShell
     readonly ChangesPanel changesPanel;
     /// <summary>The bottom panel's Changes tab (its pictures, for checks).</summary>
     public ChangesPanel ChangesTab => changesPanel;
+    string answerShownFor, answerShown;
+    int answerShownFit;
     // focus mode: the hierarchy shows when asked for (the pill, or the pointer at the left edge), the inspector
     // slides in on a selection or a chosen file, the project window and console open from the pill
     public PanelMode Panels { get; set; }
@@ -35,9 +37,10 @@ public sealed partial class StudioShell : IShell
     Rect leftShown;
     public Toasts Toasts => chrome.Toasts;
     // the docked top bar (no Restart: Stop, then Play); stopped, it has Play and no Pause or Step
-    static readonly string[] TopButtonsPlay = { "Stop", "Pause", "Step", "From start", "Undo", "Redo", "Save" };
-    static readonly string[] TopButtonsPaused = { "Stop", "Resume", "Step", "From start", "Undo", "Redo", "Save" };
-    static readonly string[] TopButtonsStopped = { "Play", "From start", "Undo", "Redo", "Save" };
+    // no Save: every change is kept as it's made; Checkpoint names this version to come back to
+    static readonly string[] TopButtonsPlay = { "Stop", "Pause", "Step", "From start", "Undo", "Redo", "Checkpoint" };
+    static readonly string[] TopButtonsPaused = { "Stop", "Resume", "Step", "From start", "Undo", "Redo", "Checkpoint" };
+    static readonly string[] TopButtonsStopped = { "Play", "From start", "Undo", "Redo", "Checkpoint" };
     static readonly string[] PillSwitches = { "Hierarchy", "Project", "Inspector" };
 
     // view state only
@@ -83,6 +86,8 @@ public sealed partial class StudioShell : IShell
         changesPanel = new ChangesPanel(kernel, Commands);
         chrome = new FocusChrome(kernel, Commands);
         Versions = new Versions(kernel, Commands);
+        Versions.CheckpointLine = CheckpointLine;
+        Versions.OpenPictures = () => OpenChanges();
         People = new People(kernel);
         Versions.People = People;
         Camera.BoxOf = RendererBox;
@@ -236,6 +241,7 @@ public sealed partial class StudioShell : IShell
         }
         if (!escaped && input.Key(ShellKeys.Escape) && ShortcutsOpen) { ShortcutsOpen = false; escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && ConsoleOpen && (!ui.Typing || ui.Focused is "console search" or "console command")) { ToggleConsole(false); escaped = true; }
+        if (!escaped && input.Key(ShellKeys.Escape) && ChangesOpen && !ui.Typing) { CloseChanges(); escaped = true; }
         if (!escaped && input.Key(ShellKeys.Escape) && placing != null) { placing = null; escaped = true; }
         if (!PinBottom && large != null) CloseLarge(false);
         // an asset's field open large goes back to the asset's pane first
@@ -424,7 +430,7 @@ public sealed partial class StudioShell : IShell
         People.Share(Camera, view.Contains(input.Pointer) && !ui.PointerOverUi ? Camera.Ground(input.Pointer) : null,
                      dragAxis >= 0 ? DragWord : editingNow.field != null ? "editing" : null, Selected(), editingNow.comp, editingNow.field, false);
 
-        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen && !ConsoleOpen) ViewOrBrush(input);
+        if ((!ui.PointerOverUi || dragAxis >= 0) && !cameraBusy && !input.Is(ViewKeys.Alt) && !closing && !PinBottom && !ShortcutsOpen && !ConsoleOpen && !ChangesOpen) ViewOrBrush(input);
         else BrushIdle(input);
         AltPick(input);
     }
@@ -826,7 +832,7 @@ public sealed partial class StudioShell : IShell
             case "!undo": UndoMine(redo: false); break;
             case "!measure": MeasureWithoutEditor(); break;
             case "!redo": UndoMine(redo: true); break;
-            case "!changes": PinBottom = true; BottomTab = 2; break;
+            case "!changes": if (Panels == PanelMode.Focus) OpenChanges(); else { PinBottom = true; BottomTab = 2; } break;
             case "!top-down": Camera.TopDown = !Camera.TopDown; break;
             case "!frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
             case "!checkpoint": Showing = Menu.History; break;
@@ -1705,14 +1711,23 @@ public sealed partial class StudioShell : IShell
             case 3: PlayFromStart(); break;
             case 4: UndoMine(redo: false); break;
             case 5: UndoMine(redo: true); break;
-            case 6: Commands.Send("save"); break;
+            case 6: Commands.Send($"checkpoint \"Checkpoint {(k.History.Checkpoints.Count + 1).ToString(CultureInfo.InvariantCulture)}\""); break;
         }
         float x = r.X + 932, ty = ui.TextY(r);
         long frame = k.Live?.Frame ?? k.Frame;
         x += c.Text(x, ty, "frame " + frame.ToString(CultureInfo.InvariantCulture), Theme.Dim) + 14;
         if (k.Session is { } s) x += c.Text(x, ty, $"{s.Name} in a session of {s.People.Count(p => p.Value.online)}", Theme.Accent) + 14;
         if (Commands.LastAnswer.Length > 0)
-            c.Text(x, ty, Lines.Short(Commands.LastAnswer.Replace('\n', ' '), Math.Max(8, (int)((r.Right - x) / 7))), Commands.LastOk ? Theme.Text : Theme.Warn);
+        {
+            // made again only when the answer or the room for it changes, not every frame
+            int fit = Math.Max(8, (int)((r.Right - x) / 7));
+            if (!ReferenceEquals(answerShownFor, Commands.LastAnswer) || answerShownFit != fit)
+            {
+                answerShownFor = Commands.LastAnswer; answerShownFit = fit;
+                answerShown = Lines.Short(Commands.LastAnswer.Replace('\n', ' '), fit);
+            }
+            c.Text(x, ty, answerShown, Commands.LastOk ? Theme.Text : Theme.Warn);
+        }
     }
 
     // ---- the hierarchy: a flat list of the open rows, rebuilt when the scene or what's open changes; only the rows
@@ -3198,8 +3213,6 @@ public sealed partial class StudioShell : IShell
         if (File == null)
         {
             c.Text(area.X, area.Y + 4, "Nothing selected", Theme.Dim);
-            c.Text(area.X, area.Y + 24, "Click an object in the scene or the hierarchy,", Theme.Dim);
-            c.Text(area.X, area.Y + 42, "or a file in the project.", Theme.Dim);
             return;
         }
         var e = k.Workspace.Files.Get(File);

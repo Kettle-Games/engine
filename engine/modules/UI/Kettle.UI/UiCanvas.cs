@@ -159,6 +159,21 @@ public sealed class UiCanvas
         return true;
     }
 
+    /// <summary>Draws the image file <paramref name="key"/> from a wide slot (16:9, sharper than a tile), cropped to
+    /// <paramref name="r"/>'s shape; false until it is loaded (asking loads it).</summary>
+    public bool PictureWide(Rect r, string key, Color tint)
+    {
+        if (PictureAtlas == null || Pictures == null || !Pictures.TryGetWide(key, out int slot)) return false;
+        var uv = PictureAtlas.WidePictureUv(slot);
+        float u0 = uv.X + 2, u1 = uv.Right + 2, v0 = uv.Y, v1 = uv.Bottom;
+        float shape = r.H > 0 ? r.W / r.H : 16f / 9, pic = 16f / 9;
+        if (shape > pic) { float band = uv.H * pic / shape; v0 = uv.Y + (uv.H - band) / 2; v1 = v0 + band; }
+        else if (shape < pic) { float band = uv.W * shape / pic; u0 += (uv.W - band) / 2; u1 = u0 + band; }
+        Quad(new(r.X, r.Y), new(r.Right, r.Y), new(r.Right, r.Bottom), new(r.X, r.Bottom),
+            new(u0, v0), new(u1, v0), new(u1, v1), new(u0, v1), V(tint));
+        return true;
+    }
+
     /// <summary>A rectangle of glass: a fill marked to show the blurred scene behind it once the renderer offers one
     /// (see the backdrop seam), or a plain fill when it has none.</summary>
     public void GlassFill(Rect r, Color color)
