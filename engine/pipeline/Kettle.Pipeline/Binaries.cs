@@ -14,6 +14,9 @@ public static class Binaries
         public readonly List<string> Libraries = new();
         /// <summary>The newest GLIBC_x.y version an ELF file binds to, or null.</summary>
         public Version Glibc;
+        /// <summary>A .NET assembly (a PE file with a CLI header): IL, not native code; its import of mscoree.dll is
+        /// the old loader's stub, not something the machine must have.</summary>
+        public bool Managed;
     }
 
     /// <summary>Libraries every Linux desktop and SteamOS has (glibc and the GCC runtime).</summary>
@@ -33,6 +36,7 @@ public static class Binaries
         "shlwapi.dll", "psapi.dll", "normaliz.dll", "ucrtbase.dll", "cfgmgr32.dll", "powrprof.dll", "mswsock.dll",
         "xinput1_4.dll", "comctl32.dll", "comdlg32.dll", "userenv.dll", "winhttp.dll", "dinput8.dll", "dsound.dll",
         "mfplat.dll", "mmdevapi.dll", "avrt.dll", "propsys.dll", "wintrust.dll", "rpcrt4.dll", "combase.dll",
+        "ncrypt.dll",   // .NET's cryptography (a game that hashes or signs something)
     };
 
     public static bool IsNative(string path)
@@ -72,6 +76,7 @@ public static class Binaries
             try { n = Read(file); }
             catch (Exception e) when (e is InvalidOperationException or ArgumentOutOfRangeException or IndexOutOfRangeException)
             { problems.Add($"{Path.GetFileName(file)}: can't read it ({e.Message})"); continue; }
+            if (n.Managed) continue; // a game's plugin assembly (compiled into the player too): no native imports
             if (n.Glibc != null && (glibc == null || n.Glibc > glibc)) glibc = n.Glibc;
             foreach (string lib in n.Libraries)
             {
@@ -146,6 +151,7 @@ public static class Binaries
         if (U32(d, pe) != 0x00004550) throw new InvalidOperationException("no PE signature");
         int sections = U16(d, pe + 6), optSize = U16(d, pe + 20), opt = pe + 24;
         int dirs = opt + (U16(d, opt) == 0x20B ? 112 : 96);
+        if (optSize >= dirs - opt + 15 * 8 && U32(d, dirs + 14 * 8) != 0) n.Managed = true; // the CLI header's directory
         uint importRva = U32(d, dirs + 8);
         if (importRva == 0) return n;
         int Offset(uint rva)
