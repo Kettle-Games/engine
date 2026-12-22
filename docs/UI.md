@@ -1,9 +1,90 @@
-# UI — design (first draft, for the user to try and redirect)
+# UI — one system for the editor and games
 
-Written 2026-12-17 from research into what people dislike about Unity's UI (uGUI, TextMeshPro,
-UI Toolkit, the EventSystem), what other systems do instead (Clay's flexbox layout, SDF shape
-renderers like Qt's and Bevy's, Slug and MSDF text), and what Bards had to build around Unity's
-UI itself. The user will try it and give detailed direction; treat this as a starting point.
+Written 2026-12-17 from research (below), and given a plan on 2026-12-22 for goal 11's gap: **one UI system** for the
+editor and games. Today there are two: the editor's `UI` module and the games' `GameUI`.
+
+## One UI system: the plan (2026-12-22)
+
+### What there is today
+
+| | `UI` (modules/UI, the editor) | `GameUI` (modules/GameUI, games) |
+|---|---|---|
+| Drawing | `UiCanvas`: immediate quads (fills, round fills by a coverage ramp, lines), one vertex buffer; `UiOverlay` draws it | a shape canvas: one instance per shape (rounded rects, circles, rings, arcs, lines, gradients, soft shadows), every shape a distance field in one shader (`Ui.hlsl`); shape clips (rounded, circle, faded edges); images; glass with a blurred backdrop; `GameUiOverlay` |
+| Text | `UiFont`: one TTF baked at three sizes into a coverage atlas, **printable ASCII only** | `UiTextEngine`: fonts from TTF, MSDF glyphs (any size), outline, shadow, glow, bold and italic as style |
+| Layout | none: shells place rectangles by hand (`Rect.TakeTop` …) | the `Ui` tree: flexbox rows and columns, anchors, scroll, transitions; `UiStyle` and style sheets as data |
+| Input | `Widgets` (shells/Common): immediate-mode buttons, fields, scroll | `Ui.Input`, `Ui.TextField`: focus, spatial gamepad navigation, scopes |
+| Unity | — | `Unity/*`: uGUI and TextMeshPro (Canvas, RectTransform, Image, Text, layout groups, Selectables, EventSystem, InputField, ScrollRect) drawn through the shape canvas: Bards' menu, HUD, map and journal |
+
+The goals doc says the editor is built with "it"; in fact the editor is built with the smaller of the two, and the
+two share no code: two canvases, two fonts, two shaders, two overlays.
+
+### What merges into what
+
+GameUI's core is the better one (any-size text, every shape anti-aliased, shape clips, glass, layout, focus), so it
+becomes **the** UI, and the editor moves onto it:
+
+1. **`UI` becomes the one core** (`modules/UI/Kettle.UI`): GameUI's `Draw` (shape canvas, `Ui.hlsl`, overlay, glass),
+   `Text` (fonts, MSDF, the text engine), `Layout` (the tree, styles, transitions) and `Focus` move here, with no
+   Unity in them. One overlay draws a frame's UI, editor and game alike: one shader, one glyph atlas, one picture atlas.
+2. **The editor's `UiCanvas` stays as a thin immediate-mode face** over that core: `Fill`, `RoundFill`, `Text`,
+   `Picture`, `Clip` … keep their names and arguments (so the shells, `Widgets` and their checks don't change) and
+   become shape instances and shaped text on the shared canvas. Its ASCII-only font goes; the editor gets every
+   language the game gets. `Widgets` stays immediate-mode: the editor's panels are rebuilt each frame by code and
+   that suits them; the `Ui` tree is there for screens that want layout and styles as data.
+3. **`GameUI` becomes the Unity layer only** (`modules/GameUI`, renamed `UnityUI` once nothing else is left in it):
+   `Unity/*` (uGUI and TMP as Bards uses them) and `GameUiSystem` (the runtime's hook: a game's canvases drawn and fed
+   input each frame). A thin compat layer: names and behaviour from Unity's docs and from how Bards uses them,
+   drawing nothing itself, only calling the core.
+
+Not merged: the pictures (`UIPictures`, the editor's thumbnails) stay an editor-only module on top of the core.
+
+### Steps, each green
+
+| Step | What | Check |
+|---|---|---|
+| **U7** | The shared core: GameUI's Draw, Text, Layout and Focus move into `Kettle.UI` (namespace `Kettle.UI`; `Kettle.GameUI` keeps type forwards until Bards' port and the Unity layer use the new names). The Unity layer and the player refer to it. Nothing looks different. | every gameui-*, unity-ui* check; the Bards pixel check (below) unchanged |
+| **U8** | The editor on the core: `UiCanvas` draws through the shape canvas and the text engine; `UiOverlay` goes; the editor's font is the text engine's. | ui-canvas, ui-scale, editor-shell, the look boards' checks; the editor's shots compared with today's by eye, differences listed (text will be crisper, not the same pixels) |
+| **U9** | Live editing of a game's UI in Studio: in Game view, click picks the UI element under the pointer (the `Ui` tree's hit test, and the Unity layer's raycast for uGUI); the inspector shows its style (colours, sizes, radius, font size, layout values); an edit is a kernel command (`ui set …`), undoable, kept where the value lives (a style sheet's file, or the scene's saved RectTransform/Graphic fields) | a new `editor-game-ui-edit`: pick a Meadow test screen's button, change its colour, undo, redo; the file and the drawn pixels follow |
+| later | Typing in the player (the text field and IME), text shaping for every language (HarfBuzz), small-size hinted text | — |
+
+### Bards must look the same
+
+Bards' menu (title, settings), HUD (overworld), map (M) and journal (J) are drawn through the Unity layer. Before U7
+starts, a slow check `bards-ui-pixels` records them with the built player (`--deterministic`, `--snap file@frame`,
+`--hold` for M and J, as the coverage sweep does) into the checks' cache (never committed: Bards' pictures stay out
+of the repository). After each step it draws them again and compares: **0 differing pixels** is the target; any
+difference fails with the count and a diff picture, and is either fixed or explained in STATUS.md. It needs Bards
+beside the engine (KETTLE_BARDS), so it runs locally, not in CI.
+
+### Budgets
+
+- **No allocation in a steady frame**, editor and game (SteadyAlloc: ui-canvas, shell-template, shell-director
+  stay at 0 B; the Studio frame's tabs no higher than today: Project 232, Console 456, Changes 232, History 384 B,
+  in-process).
+- **Draw calls:** one per overlay in a frame without glass, two with (the backdrop blur), whatever mixes editor and
+  game UI.
+- **Time:** the Studio frame's UI no slower than today (editor-huge-scene's "studio focus", 1.39 ms); Bards' HUD
+  and menus no slower in the player (gameui-menu's numbers).
+- **Size:** `Kettle.UI` ≤ 320 KB (today UI 128 + GameUI 320 less the Unity layer); the Unity layer ≤ 160 KB.
+- **Memory:** one glyph atlas, one picture atlas (today's 1024 × 1600).
+
+### Who touches what
+
+- Editor lane (this plan's owner): `modules/UI`, the shells, `hosts/Editor`, the steps above.
+- Engine lane: `GameUiSystem` and the player's hookup (the runtime side); told before U7 moves files under them.
+- Render lane: the overlay's GPU side and `Ui.hlsl` (drawing), the backdrop blur; asked before the shader changes.
+
+### Open questions (picked the safer option; for the user to redirect)
+
+- The editor keeps immediate-mode `Widgets` rather than moving to the `Ui` tree: less churn, and the editor's panels
+  are code anyway. The tree is for data-driven screens (a game's, or a shell that wants them).
+- A uGUI element's edited style is saved into the scene or prefab that holds it (its serialized fields), as an edit
+  made in the inspector would be; Bards' screens built in code at run time can be inspected but not saved until they
+  move to style sheets.
+
+---
+
+The research and the first draft follow; they were written for the user to try and redirect.
 
 ## What's wrong with Unity's UI (the research)
 
