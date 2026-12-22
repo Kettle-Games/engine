@@ -101,7 +101,7 @@ switch ($What) {
             }
             Say "Copying the Meadow example to $meadow..."
             Copy-Item -Recurse -LiteralPath $from -Destination $meadow
-            Remove-Item -Recurse -Force -LiteralPath (Join-Path $meadow '.git') -ErrorAction SilentlyContinue
+            foreach ($f in '.git', '.gitattributes', '.gitignore') { Remove-Item -Recurse -Force -LiteralPath (Join-Path $meadow $f) -ErrorAction SilentlyContinue }
         }
         Say 'Starting the Kettle editor (the first start builds it, which takes a minute or two)...'
         & dotnet run --project (Join-Path $root 'engine\hosts\Editor') -c Release -- --project $meadow

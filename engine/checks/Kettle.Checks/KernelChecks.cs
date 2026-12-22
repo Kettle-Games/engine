@@ -23,7 +23,9 @@ static class KernelChecks
     static void Copy(string from, string to)
     {
         Directory.CreateDirectory(to);
-        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
+        foreach (var f in Directory.GetFiles(from))
+            if (Path.GetFileName(f) is not (".gitattributes" or ".gitignore"))   // Meadow's repository's, not the project's
+                File.Copy(f, Path.Combine(to, Path.GetFileName(f)));
         foreach (var d in Directory.GetDirectories(from))
         {
             string n = Path.GetFileName(d);
