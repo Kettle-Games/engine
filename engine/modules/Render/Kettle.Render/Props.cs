@@ -35,6 +35,11 @@ public sealed class Props : Renderer, IDrawsMeshes
     public List<Prop> instances = new();
     /// <summary>Whether the copies darken what is behind them from the sun.</summary>
     public bool castShadows = true;
+    /// <summary>Copies further from the camera than this (metres) are drawn with simpler meshes (a few sides to a
+    /// cone, cylinder or sphere); 0: always the full ones.</summary>
+    public float lodDistance = 35;
+    /// <summary>Copies further than this (metres) aren't drawn; 0: all of them.</summary>
+    public float drawDistance = 250;
 
     internal override bool CastsShadows { get => castShadows; set => castShadows = value; }
 
@@ -64,17 +69,55 @@ public sealed class Props : Renderer, IDrawsMeshes
 
     private protected override Bounds OwnBounds { get { Place(Matrix4x4.Identity, false); return placedBounds; } }
 
+    // this frame's copies of a part, near and far (grown to the most copies a part has, never shrunk)
+    Matrix4x4[] near = [], far = [];
+
     void IDrawsMeshes.Draw(SceneRenderer renderer, in Matrix4x4 world)
     {
         Place(world, true);
         if (!ReferenceEquals(meshesOf, renderer)) { meshes.Clear(); meshesOf = renderer; }
+        var eye = renderer.LodEye;
+        float lod2 = lodDistance > 0 ? lodDistance * lodDistance : float.MaxValue;
+        float draw2 = drawDistance > 0 ? drawDistance * drawDistance : float.MaxValue;
         for (int i = 0; i < partCount; i++)
         {
             ref var p = ref parts[i];
             if (p.Count == 0) continue;
             if (!meshes.TryGetValue(p.Mesh, out int index)) meshes[p.Mesh] = index = renderer.MeshNamed(p.Mesh);
             if (index < 0) continue;
-            renderer.DrawInstancedAt(index, p.Worlds.AsSpan(0, p.Count), p.Color, p.Emissive, p.Metallic, p.Roughness, castShadows && p.Shadows);
+            if (near.Length < p.Count) { near = new Matrix4x4[p.Worlds.Length]; far = new Matrix4x4[p.Worlds.Length]; }
+            var simple = Simple(p.Mesh);
+            int n = 0, f = 0;
+            for (int c = 0; c < p.Count; c++)
+            {
+                ref readonly var m = ref p.Worlds[c];
+                float d2 = Vector3.DistanceSquared(m.Translation, eye);
+                if (d2 > draw2) continue;
+                if (d2 > lod2 && simple != null) far[f++] = m; else near[n++] = m;
+            }
+            bool shadows = castShadows && p.Shadows;
+            if (n > 0) renderer.DrawInstancedAt(index, near.AsSpan(0, n), p.Color, p.Emissive, p.Metallic, p.Roughness, shadows);
+            if (f > 0) renderer.DrawMeshInstanced(simple, 0, far.AsSpan(0, f), default, p.Color, p.Emissive, p.Metallic, p.Roughness, shadows);
+        }
+    }
+
+    static readonly Dictionary<string, MeshData> simpler = new();
+
+    /// <summary>A built-in shape's far mesh: a few sides where the full one has 32 (null: the shape is simple already).</summary>
+    static MeshData Simple(string mesh)
+    {
+        lock (simpler)
+        {
+            if (simpler.TryGetValue(mesh, out var m)) return m;
+            m = mesh switch
+            {
+                "cone" => MeshData.Cone(7),
+                "cylinder" => MeshData.Cylinder(6),
+                "sphere" => MeshData.Sphere(8, 5),
+                "capsule" => MeshData.Capsule(6, 2),
+                _ => null,
+            };
+            return simpler[mesh] = m;
         }
     }
 

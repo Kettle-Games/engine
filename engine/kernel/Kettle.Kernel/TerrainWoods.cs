@@ -10,9 +10,9 @@ namespace Kettle.Kernel;
 /// [avoid "road mask"] [floor #rrggbb | floor none] [seed n] [in "Edit layer"]</c>: trees inside a polygon, or along a
 /// path <c>width</c> metres wide.
 /// <list type="bullet">
-/// <item>Trees spaced as woods grow (Poisson-disc: none closer than the spacing there), the spacing widening towards
-/// the edge (over <c>edge</c> metres) and in slow patches, so the core is dense and the edges thin out; species in
-/// patches; sizes varied, younger and smaller at the edge; each turned its own way.</item>
+/// <item>Trees spaced as woods grow (Poisson-disc: none closer than the spacing there): <c>spacing</c> in the core,
+/// tighter in groves where crowns overlap and looser between them, widening to 2.6 times towards the edge (over
+/// <c>edge</c> metres), so the core is dense and the edges thin out; species in patches; sizes varied, younger and smaller at the edge; each turned its own way.</item>
 /// <item>Undergrowth (bushes, ferns, logs: <c>under</c>) round the trees, more of it at the woods' edge.</item>
 /// <item>Off roads and rivers by <c>clear</c> metres (their strokes, the scene's river water, and a game's road mask
 /// named by <c>avoid</c>), and off slopes steeper than <c>slope</c>.</item>
@@ -190,14 +190,17 @@ public sealed partial class CommandText
         // ---- the trees: dart throwing, the spacing wider at the edge and in slow patches ----
         uint rng = (uint)seed * 0x9E3779B9u + 0x7F4A7C15u;
         float Next() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (rng >> 8) / 16777216f; }
-        float Fill(float x, float z, float inside)   // 0..1: how close the trees stand here
+        // the spacing here: the given one in the core, up to 2.6 times it at the edge; tighter in groves (16 m noise:
+        // crowns overlapping) and looser between them, a little in broad patches (40 m) too; never under 0.65 of it
+        float Spacing(float x, float z, float inside)
         {
             float core = Smooth(Math.Clamp(inside / Math.Max(edge, 0.01f), 0, 1));
-            return Math.Clamp((0.22f + 0.78f * core) * (0.7f + 0.6f * Noise(x / 40, z / 40, seed)), 0.12f, 1);
+            float grove = Noise(x / 16, z / 16, seed + 7), patch = Noise(x / 40, z / 40, seed);
+            return spacing * (1 + 1.6f * (1 - core)) * (0.72f + 0.56f * (1 - grove)) * (0.9f + 0.2f * (1 - patch));
         }
         var placed = new List<(float x, float z, float r, int kind, float size)>();
         var grid = new Dictionary<(int, int), List<int>>();
-        float rMax = spacing / MathF.Sqrt(0.12f);
+        float rMax = spacing * 2.6f * 1.28f * 1.1f;
         (int, int) Key(float x, float z) => ((int)MathF.Floor(x / spacing), (int)MathF.Floor(z / spacing));
         bool Free(float x, float z, float r)
         {
@@ -223,8 +226,7 @@ public sealed partial class CommandText
             float x = minX + Next() * (maxX - minX), z = minZ + Next() * (maxZ - minZ);
             float inside = Inside(x, z);
             if (inside < 0.5f) continue;
-            float fill = Fill(x, z, inside);
-            float r = spacing / MathF.Sqrt(fill);
+            float r = Spacing(x, z, inside);
             if (!Free(x, z, r) || !Ground(x, z, clear)) continue;
             // the species in patches (a slow noise each, the highest wins), the size younger towards the edge
             int kind = 0; float best = float.MinValue;

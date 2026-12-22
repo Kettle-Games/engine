@@ -1190,3 +1190,49 @@ its ribbon, it read as a dry path (the far one hidden by the view). Now:
   terrain-woods-meadow and bards-terrain-woods (pictures docs/status/{render,bards}/terrain-woods-*.png, 0 B a frame).
 - Cost: on lavapipe 363 Meadow props take ~40 ms a frame at 320×180 (their sphere crowns are ~1k triangles each);
   Kettle's Props has no LOD or draw distance yet. Bards' own field draws its LODs.
+
+## Props level of detail and draw distance; woods that read as woods
+
+- Props: `lodDistance` (35 m) — copies further than that are drawn with simpler built-in meshes (cone 7 sides,
+  cylinder 6, sphere 8×5, capsule 6×2; made once); `drawDistance` (250 m) — further than that, not drawn. Each frame
+  the copies are split near/far into two arrays kept from frame to frame (0 B). terrain-woods' 363 props on lavapipe
+  at 320×180: 49 → 15 ms a frame (bare 8 ms).
+- `measure render N LABEL` (editor script, hook in hosts/Editor/ScriptRunner.cs): the scene stepped and drawn N frames
+  as a shot draws it; ms a frame, draws (instanced), bytes a frame and the game's share. terrain-woods-meadow and
+  bards-terrain-woods time the frame before and with the woods: at most 1.5× + 12 ms, no more bytes a frame.
+- Found: Bards' stopped Overworld allocates ~0.7-1 MB a frame in the render callbacks (its scripts' beginCameraRendering:
+  scatter fields, grass), before any woods; reported to the Coordinator, not chased here.
+- Woods spacing: `spacing` is now the core's; tighter in groves (16 m noise, down to 0.65 of it: crowns overlap) and
+  looser between, up to 2.6× at the edge. The Overworld check uses spacing 5 (175 trees), Meadow's 3.
+
+## Mac: terrain-scale's settle budget; render-view-overlay's bytes
+
+- terrain-scale on the Mac runner (next 94ebd0b): settle frames ~26 ms sending ~1.2 MB, stroking 4 ms. A settle frame
+  can't send less than one rebuilt chunk's meshes, so the budget now adds what sending that takes on the machine itself,
+  measured in the check (SendMs: a new vertex buffer of that size made, filled and waited for, best of five) × 1.5:
+  `worst < stroking × 2 + 15 + send × 1.5`. Here (lavapipe) sending 1.2 MB takes 0.3-0.5 ms, so nothing loosens; the
+  message names the send time, so a Mac miss says whether sending is what it costs.
+- render-view-overlay: "10 frames allocate 6856 B" on macOS only, 0 here. Not reproducible on Linux; the check now
+  splits each frame's bytes into queuing the looks (DrawInView) and drawing (RenderAndRead) and names the frames, so
+  the next Mac run says which.
+
+## For the Coordinator (send_message to its session was refused: trusted device)
+
+render merges origin/main from now on (next is gone). Ready to merge into main:
+- Props LOD and draw distance (35 m simple meshes, 250 m cut-off, 0 B a frame): woods' 363 props 49 → 15 ms (software GPU).
+- `measure render N LABEL` (hook: hosts/Editor/ScriptRunner.cs); woods checks budget the frame before vs with the
+  woods: Overworld 493 → 591 ms, Meadow 64 → 85 ms (software GPU).
+- Woods density: groves, tighter cores, crowns overlapping.
+- Mac terrain-scale: the settle budget adds 1.5× the machine's measured send time. Mac render-view-overlay: not
+  reproducible on Linux; the check now splits bytes into queuing and drawing. Both await engine-apple on main.
+- For another lane: Bards' stopped Overworld allocates ~0.7–1 MB a frame in its scripts' beginCameraRendering
+  callbacks (scatter fields, grass), before any woods; the renderer's own gather is 0 B.
+
+## render-ground-fog-motion lost the device a fourth time (Windows CI, render b4dee39, 22 Dec)
+
+After the split it still dropped once: "GPU device removed: a transfer buffer couldn't be mapped" at the frame that
+runs a blit queued before the step. DRED: removal reason DXGI_ERROR_DEVICE_REMOVED, every command list finished, no
+page fault; the debug layer only has clear-value warnings. Nothing in the frame points at us, and the same frames pass
+every other run and everywhere else. So on Windows only, a lost device gets one more try with a fresh device, and
+the note says so. A second loss, or a loss anywhere else, still fails. If it keeps happening, the next step is the
+check harness: give every check on Windows' software adapter one retry on a lost device, counted in the summary.
