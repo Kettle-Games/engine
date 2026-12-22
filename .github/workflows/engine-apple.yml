@@ -1,14 +1,14 @@
 # The engine's Mac and iPhone checks, split from engine.yml. The repo is public, so macOS runners are free, but
-# GitHub allows only a few at once: this runs on pushes to `next` (merged work) and when started by hand.
+# GitHub allows only a few at once: this runs on pushes to `main` (merged work) and when started by hand.
 name: engine-apple
 on:
   push:
-    branches: [next]
+    branches: [main]
   workflow_dispatch:
 
-# A newer push to a lane branch cancels the run still going on an older one; on `next` every merge runs to the end.
+# A newer push to a lane branch cancels the run still going on an older one; on `main` every merge runs to the end.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/next' && github.sha || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
   cancel-in-progress: true
 
 jobs:
