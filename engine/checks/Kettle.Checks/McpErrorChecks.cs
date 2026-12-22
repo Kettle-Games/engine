@@ -107,7 +107,9 @@ static class McpErrorChecks
     {
         string dir = Paths.Scratch("mcp-errors");
         KernelChecks.CopyMeadow(dir);
-        using var server = new McpChecks.Server(MeadowChecks.EditorPath(), "--project", dir, "--size", "320x180");
+        // the copy has no git of its own; stop git looking above it (a runner's temp folder can be inside a repository)
+        var env = new Dictionary<string, string> { ["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(Path.GetFullPath(dir)) };
+        using var server = new McpChecks.Server(env, MeadowChecks.EditorPath(), "--project", dir, "--size", "320x180");
         server.Send("initialize", new JsonObject { ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(), ["clientInfo"] = new JsonObject { ["name"] = "check", ["version"] = "1" } });
         var report = new System.Text.StringBuilder();
         var bad = new List<string>();
@@ -125,7 +127,8 @@ static class McpErrorChecks
             {
                 // no answer (or the server ended): what follows can't be read, so stop here with what it said
                 File.WriteAllText(Path.Combine(dir, "answers.md"), report.ToString());
-                throw new CheckFailed($"{w.Tool} {w.Args.ToJsonString()} after {clock.Elapsed.TotalSeconds:0.0} s: {e.Message}");
+                string errs = server.Errors;
+                throw new CheckFailed($"{w.Tool} {w.Args.ToJsonString()} after {clock.Elapsed.TotalSeconds:0.0} s: {e.Message}\nthe server's stderr ended: {errs[Math.Max(0, errs.Length - 1500)..]}");
             }
             catch (IOException e)
             {

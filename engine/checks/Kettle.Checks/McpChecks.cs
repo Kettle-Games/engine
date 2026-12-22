@@ -104,9 +104,13 @@ static partial class McpChecks
         int id;
         public string Errors { get { lock (err) return err.ToString(); } }
 
-        public Server(string dll, params string[] args)
+        public Server(string dll, params string[] args) : this(null, dll, args) { }
+
+        /// <summary>With extra environment variables for the server (GIT_CEILING_DIRECTORIES, say).</summary>
+        public Server(IDictionary<string, string> env, string dll, params string[] args)
         {
             var psi = new ProcessStartInfo("dotnet") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            if (env != null) foreach (var (k, v) in env) psi.Environment[k] = v;
             psi.ArgumentList.Add(dll); psi.ArgumentList.Add("mcp");
             foreach (var a in args) psi.ArgumentList.Add(a);
             p = Process.Start(psi)!;
