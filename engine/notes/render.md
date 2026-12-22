@@ -1190,3 +1190,17 @@ its ribbon, it read as a dry path (the far one hidden by the view). Now:
   terrain-woods-meadow and bards-terrain-woods (pictures docs/status/{render,bards}/terrain-woods-*.png, 0 B a frame).
 - Cost: on lavapipe 363 Meadow props take ~40 ms a frame at 320×180 (their sphere crowns are ~1k triangles each);
   Kettle's Props has no LOD or draw distance yet. Bards' own field draws its LODs.
+
+## Props level of detail and draw distance; woods that read as woods
+
+- Props: `lodDistance` (35 m) — copies further than that are drawn with simpler built-in meshes (cone 7 sides,
+  cylinder 6, sphere 8×5, capsule 6×2; made once); `drawDistance` (250 m) — further than that, not drawn. Each frame
+  the copies are split near/far into two arrays kept from frame to frame (0 B). terrain-woods' 363 props on lavapipe
+  at 320×180: 49 → 15 ms a frame (bare 8 ms).
+- `measure render N LABEL` (editor script, hook in hosts/Editor/ScriptRunner.cs): the scene stepped and drawn N frames
+  as a shot draws it; ms a frame, draws (instanced), bytes a frame and the game's share. terrain-woods-meadow and
+  bards-terrain-woods time the frame before and with the woods: at most 1.5× + 12 ms, no more bytes a frame.
+- Found: Bards' stopped Overworld allocates ~0.7-1 MB a frame in the render callbacks (its scripts' beginCameraRendering:
+  scatter fields, grass), before any woods; reported to the Coordinator, not chased here.
+- Woods spacing: `spacing` is now the core's; tighter in groves (16 m noise, down to 0.65 of it: crowns overlap) and
+  looser between, up to 2.6× at the edge. The Overworld check uses spacing 5 (175 trees), Meadow's 3.

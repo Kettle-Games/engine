@@ -374,6 +374,31 @@ sealed class ScriptRunner
                 Console.WriteLine("      hotkey " + w[1]);
                 return 0;
             }
+            case "measure" when w.Length >= 3 && w[1] == "render":
+            {
+                // measure render N [LABEL]: the scene drawn N frames as a shot draws it (the game stepped, the picture
+                // rendered and waited for): its time a frame, draws and bytes allocated a frame
+                if (!int.TryParse(w[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) || count < 1) throw new FormatException("measure render N [LABEL]");
+                var scene = s.Live.Active ?? throw new InvalidOperationException("no scene is running");
+                if (s.Renderer == null) throw new InvalidOperationException("no renderer (run without --no-render)");
+                string label = w.Length > 3 ? string.Join(' ', w[3..]).Trim('"') : "render";
+                for (int i = 0; i < 3; i++) { s.Runtime.Tick(0); s.Renderer.Render(scene); }
+                s.Device.WaitIdle();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                long a0 = GC.GetAllocatedBytesForCurrentThread(), game = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    long g0 = GC.GetAllocatedBytesForCurrentThread();
+                    s.Runtime.Tick(0);
+                    game += GC.GetAllocatedBytesForCurrentThread() - g0;
+                    s.Renderer.Render(scene); Frames++;
+                }
+                long a1 = GC.GetAllocatedBytesForCurrentThread();
+                s.Device.WaitIdle();
+                double ms = clock.Elapsed.TotalMilliseconds / count;
+                Console.WriteLine(FormattableString.Invariant($"      measure render {label}: {ms:0.0} ms a frame, {s.Renderer.Draws} draws ({s.Renderer.InstancedDraws} instanced), {(a1 - a0) / count} B a frame ({game / count} B of it the game's), over {count} frames"));
+                return 0;
+            }
             case "measure":
             {
                 if (w.Length < 2 || !int.TryParse(w[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) || count < 1)
