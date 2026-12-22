@@ -194,7 +194,12 @@ public sealed class TerrainBrush
             return new Target(objectOrFile, Vector3.Zero, objectOrFile);
         }
         var obj = objectOrFile.StartsWith('#') && ObjectId.TryParse(objectOrFile.AsSpan(1), out var id) ? scene.Get(id) : scene.FindPath(objectOrFile);
-        if (obj == null) throw new CommandError($"no object \"{objectOrFile}\" in {k.ActiveScene}");
+        if (obj == null)
+        {
+            var terrains = scene.Objects.Where(o => o.GetComponent("Terrain") != null).Select(o => scene.PathOf(o.Id)).ToList();
+            throw new CommandError($"no object \"{objectOrFile}\" in {k.ActiveScene}: terrain <tool> <terrain object or .terrain file> at (x, z) …; " +
+                (terrains.Count == 0 ? "this scene has no Terrain" : "its terrains: " + string.Join(", ", terrains)));
+        }
         var t = obj.GetComponent("Terrain") ?? throw new CommandError($"{obj.Name} has no Terrain");
         string path = t.Get("data") is { Kind: ValueKind.String } p ? p.AsString : throw new CommandError($"{obj.Name}'s terrain has no file (data)");
         if (k.Workspace.Files.Get(path) == null) throw new CommandError($"no file {path}");

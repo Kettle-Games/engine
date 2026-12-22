@@ -3,6 +3,8 @@ namespace Kettle.Kernel;
 /// <summary>The command language's <c>changes …</c> lines (the Changes panel).</summary>
 public sealed partial class CommandText
 {
+    static readonly string[] ChangesVerbs = ["save", "get", "share", "branch", "branches", "switch", "merge", "pictures", "conflicts", "resolve", "history", "restore", "setup", "auto"];
+
     Answer ChangesLine(Scanner s, Who who)
     {
         var ch = k.Changes;
@@ -71,7 +73,7 @@ public sealed partial class CommandText
                 return Answer.Yes(ch.AutoApplies ? $"automatic checkpoints on (after {Changes.IdleAfter.TotalSeconds:0} s idle, on closing, before get latest, switch and merge)"
                     : ch.AutoOn ? "automatic checkpoints are on, but this project isn't set up for them (`changes setup`)" : "automatic checkpoints off");
             }
-            default: throw new CommandError($"changes: unknown \"{verb}\" (see `help`)");
+            default: throw new CommandError($"changes {verb}: not one of save, get, share, branch, branches, switch, merge, pictures, conflicts, resolve, history, restore, setup, auto{Nearest(verb, ChangesVerbs)}");
         }
     }
 

@@ -102,7 +102,7 @@ public sealed class AgentTools
     {
         new Tool("run",
             "Run Kettle command lines as an agent, one per line, stopping at the first refused one. Edits: create, set, rename, " +
-            "delete, reparent, place, duplicate, file …, terrain …, save. Also the script lines: frames N (advance the game), " +
+            "delete, reparent, place, add, remove, file …, terrain …, save. Also the script lines: frames N (advance the game), " +
             "look at X Y Z [DISTANCE [YAW PITCH]] (the view's camera, with shell level|studio), shot FILE. The answer lists every change made.",
             McpServer.Schema(("lines", "string", "one or more command lines, newline-separated", true)),
             a => Run(McpServer.Text(a, "lines"))),
@@ -208,6 +208,9 @@ public sealed class AgentTools
     {
         if (lookAt.Length > 0)
         {
+            var parts = lookAt.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length is not (3 or 4 or 6) || !parts.All(p => float.TryParse(p, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)))
+                return ToolResult.No($"look_at is X Y Z [DISTANCE [YAW PITCH]] in numbers, as \"4 0 1\" or \"4 0 1 9 30 35\", not \"{lookAt}\"");
             var r = host.Run("look at " + lookAt);
             if (!r.Ok)
             {
@@ -230,7 +233,7 @@ public sealed class AgentTools
 
     ToolResult Game(string action, int frames)
     {
-        frames = Math.Clamp(frames, 1, 100_000);
+        if (action is "step" or "advance" && frames is < 1 or > 100_000) return ToolResult.No($"frames is 1 to 100000, not {frames}");
         string lines = action switch
         {
             "play" or "stop" or "pause" or "resume" => action,

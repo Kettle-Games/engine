@@ -374,13 +374,15 @@ public static class Encoder
         if (ffmpeg == null) return (false, "no ffmpeg installed: the Y4M and WAV masters are the result");
         foreach (var video in new[] { new[] { "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18" }, new[] { "-c:v", "mpeg4", "-q:v", "3" } })
         {
-            var psi = new ProcessStartInfo(ffmpeg) { RedirectStandardError = true, RedirectStandardOutput = true };
+            // its own stdin: ffmpeg reads keys from it, and inheriting kettle mcp's protocol pipe blocks on Windows
+            var psi = new ProcessStartInfo(ffmpeg) { RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true };
             foreach (var a in new[] { "-y", "-loglevel", "error", "-i", y4m }) psi.ArgumentList.Add(a);
             if (wav != null) { psi.ArgumentList.Add("-i"); psi.ArgumentList.Add(wav); }
             foreach (var a in video) psi.ArgumentList.Add(a);
             if (wav != null) foreach (var a in new[] { "-c:a", "aac", "-b:a", "192k" }) psi.ArgumentList.Add(a);
             psi.ArgumentList.Add(mp4);
             using var p = Process.Start(psi)!;
+            p.StandardInput.Close();
             var err = p.StandardError.ReadToEndAsync();
             p.StandardOutput.ReadToEnd();
             p.WaitForExit();

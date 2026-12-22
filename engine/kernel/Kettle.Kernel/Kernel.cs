@@ -204,7 +204,7 @@ public sealed partial class Kernel : IDisposable
     /// <summary>Ends the group: one entry for all its commands (none if it was empty).</summary>
     public Entry EndGroup()
     {
-        var g = group ?? throw new CommandError("no group to end");
+        var g = group ?? throw new CommandError("no group to end: begin one first (`begin \"label\"`, or the group tool's begin)");
         group = null;
         if (g.Forward.Count == 0) return null;
         g.Inverse.Reverse();

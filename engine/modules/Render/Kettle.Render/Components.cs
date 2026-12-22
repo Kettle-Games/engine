@@ -182,7 +182,7 @@ public sealed class Shape : Renderer
 {
     /// <summary>plane (1×1, facing up), cube (1), sphere (diameter 1), cylinder and capsule (height 2, radius 0.5),
     /// cone (height 1, radius 0.5). Centred on the object, as in Unity.</summary>
-    public string mesh = "cube";
+    [Choices("plane", "cube", "sphere", "cylinder", "capsule", "cone")] public string mesh = "cube";
     public Color color = Color.white;
     public float metallic = 0;
     public float roughness = 0.6f;

@@ -80,6 +80,7 @@ public static class ScenePictures
         {
             renderer.Overlay = null;
             renderer.Resize(width, height);
+            renderer.UseSceneCamera();   // an editor shell's view (SetView) would win over the framing; shells set it each frame
             renderer.SetCamera(eye, rotation, Fov);
             beforePx = Draw(renderer, load, before, "before", report);
             afterPx = Draw(renderer, load, after, "after", report);

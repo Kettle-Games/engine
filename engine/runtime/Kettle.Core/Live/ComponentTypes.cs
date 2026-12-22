@@ -20,6 +20,7 @@ public sealed class FieldBinding
         StartupOnly = f.GetCustomAttribute<StartupOnlyAttribute>() != null;
         Hidden = f.IsDefined(typeof(HideInInspectorAttribute), false);
         Tooltip = f.GetCustomAttribute<TooltipAttribute>()?.tooltip;
+        Choices = f.GetCustomAttribute<ChoicesAttribute>()?.choices;
         if (f.GetCustomAttribute<RangeAttribute>() is { } r) { Min = r.min; Max = r.max; }
         else if (f.GetCustomAttribute<MinAttribute>() is { } m) Min = m.min;
         var former = f.GetCustomAttributes<FormerlySerializedAsAttribute>().Select(a => a.oldName).ToArray();
@@ -30,6 +31,8 @@ public sealed class FieldBinding
     public readonly bool Hidden;
     public readonly string Tooltip;
     public readonly float? Min, Max;
+    /// <summary>The words a string field takes ([Choices]), or null for any.</summary>
+    public readonly string[] Choices;
     public readonly string[] FormerNames;
 
     public static bool Supported(Type t) => Single(t) || ElementOf(t) is { } e && Single(e);

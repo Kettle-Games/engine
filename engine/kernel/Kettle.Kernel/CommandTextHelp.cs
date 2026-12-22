@@ -55,6 +55,8 @@ public sealed partial class CommandText
     static void Fits(FieldBinding f, Value v)
     {
         if (f == null || v == null || v.IsNull || !Plain(f.FieldType)) return;
+        if (f.Choices != null && v.Kind == ValueKind.String && !f.Choices.Contains(v.AsString))
+            throw new CommandError($"{f.Name} is one of {string.Join(", ", f.Choices)}, not \"{v.AsString}\"{Nearest(v.AsString, f.Choices)}");
         try { FieldBinding.FromValue(v, f.FieldType, null, f.Name); }
         catch (FormatException e) { throw new CommandError(e.Message); }
     }
@@ -88,6 +90,7 @@ public sealed partial class CommandText
         var named = scene.Objects.Where(o => string.Equals(o.Name, leaf, StringComparison.OrdinalIgnoreCase)).Take(3).Select(o => scene.PathOf(o.Id)).ToList();
         string hint = named.Count > 0 ? $" (did you mean {string.Join(", ", named.Select(Quoted))}?)"
             : Nearest(token, scene.Objects.Select(o => scene.PathOf(o.Id)));
+        if (hint.Length == 0) hint = "; `children root` and `find NAME` show what's there";
         return new CommandError($"no object \"{token}\" in {k.ActiveScene}{hint}");
     }
 
@@ -135,6 +138,8 @@ public sealed partial class CommandText
             .Select(n => (n, d: Distance(word, n)))
             .Where(x => x.d <= limit || x.n.Contains(word, StringComparison.OrdinalIgnoreCase) && word.Length >= 3)
             .OrderBy(x => x.d).ThenBy(x => x.n, StringComparer.Ordinal).Take(most).Select(x => x.n).ToList();
+        if (near.Count == 0 && word.Length >= 2)   // nothing close: the names that start the same way (Lite: Light, LineRenderer)
+            near = names.Where(n => n != null && n.StartsWith(word[..2], StringComparison.OrdinalIgnoreCase)).Distinct().OrderBy(n => n, StringComparer.Ordinal).Take(most).ToList();
         return near.Count == 0 ? "" : $" (did you mean {string.Join(", ", near)}?)";
     }
 

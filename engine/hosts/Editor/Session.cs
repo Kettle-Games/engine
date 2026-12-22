@@ -271,7 +271,7 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     void RenderInBackground(List<string> args, string folder)
     {
         string exe = Environment.ProcessPath ?? "kettle";
-        var psi = new System.Diagnostics.ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new System.Diagnostics.ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) psi.ArgumentList.Add(typeof(Session).Assembly.Location);
         foreach (var a in args) psi.ArgumentList.Add(a);
         var log = new StreamWriter(Path.Combine(folder, "render.log")) { AutoFlush = true };
@@ -280,6 +280,7 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
         p.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (log) log.WriteLine(e.Data); };
         p.Exited += (_, _) => { lock (log) { log.WriteLine($"exit {p.ExitCode}"); log.Dispose(); } Log.Info($"clip {(p.ExitCode == 0 ? "ready" : "failed (see render.log)")}: {folder}"); };
         p.Start();
+        p.StandardInput.Close();
         p.BeginOutputReadLine(); p.BeginErrorReadLine();
     }
 

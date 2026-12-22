@@ -252,7 +252,7 @@ sealed class ScriptRunner
                 return 0;
             case "shot":
             {
-                if (w.Length != 2) throw new FormatException("shot FILE");
+                if (w.Length != 2) throw new FormatException("shot FILE: a PNG's name, as `shot oak.png` (into the output folder)");
                 var scene = s.Live.Active ?? throw new InvalidOperationException("no scene is running");
                 if (s.Renderer == null) throw new InvalidOperationException("no renderer (run without --no-render)");
                 string path = Out(w[1]);
@@ -347,6 +347,8 @@ sealed class ScriptRunner
                 Console.WriteLine($"      camera on ({cam.Pivot.X:0.##}, {cam.Pivot.Y:0.##}, {cam.Pivot.Z:0.##}), {cam.Distance:0.#} m away, yaw {cam.Yaw:0} pitch {cam.Pitch:0}");
                 return 0;
             }
+            case "look" when w.Length >= 2 && w[1] == "at" && (w.Length is not (5 or 6 or 8) || !w[2..].All(x => float.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out _))):
+                throw new FormatException($"look at X Y Z [DISTANCE [YAW PITCH]]: numbers, as `look at 4 0 1` or `look at 4 0 1 9 30 35`, not \"{string.Join(' ', w[2..])}\"");
             case "look" when w.Length >= 5 && w[1] == "at":
             {
                 // look at X Y Z [DISTANCE [YAW PITCH]]: the view's camera on a point, at once
@@ -550,7 +552,7 @@ sealed class ScriptRunner
             {
                 if (w.Length == 3 && w[1] == "start") { Console.WriteLine("      capture → " + s.StartCapture(Out(w[2]))); return 0; }
                 if (w.Length == 2 && w[1] == "stop") { Console.WriteLine("      capture: " + s.StopCapture()); return 0; }
-                throw new FormatException("capture start FILE | capture stop");
+                return -1;   // the kernel's: capture start [name], mark, clip, social, and its usage for anything else
             }
             case "render" when w.Length >= 3 && w[1] is "replay" or "shotlist":
             {
@@ -622,6 +624,9 @@ sealed class ScriptRunner
     string Out(string file)
     {
         string path = Path.GetFullPath(Path.Combine(output, file));
+        // an agent's relative names stay in its folder (a "../" was written beside it unasked); a full path is meant
+        if (Who == Kettle.Kernel.Who.Agent && !Path.IsPathRooted(file) && !path.StartsWith(Path.GetFullPath(output).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new FormatException($"\"{file}\": a name in {Path.GetFullPath(output)}, not a path out of it (give a full path to write elsewhere)");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Written.Add(path);
         return path;

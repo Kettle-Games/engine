@@ -23,7 +23,9 @@ static class Cli
         CrashReport.Install("kettle", Path.GetDirectoryName(Kettle.Shells.EditorSettings.DefaultPath()));
         if (CrashReport.Unseen() is { } crashed)
         {
-            Log.Warn("the last session crashed; its report is " + crashed);
+            // kettle mcp's stdout is the protocol only: the note goes to stderr there
+            if (args[0] == "mcp") Console.Error.WriteLine("warn: the last session crashed; its report is " + crashed);
+            else Log.Warn("the last session crashed; its report is " + crashed);
             ShellHost.LastCrash = crashed;   // Studio offers it in a toast
         }
         try

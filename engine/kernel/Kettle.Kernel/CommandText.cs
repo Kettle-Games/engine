@@ -92,7 +92,7 @@ public sealed partial class CommandText
                 case "pause": s.End(); LiveOf().Pause(who); return Answer.Yes("paused");
                 case "resume": s.End(); LiveOf().Resume(who); return Answer.Yes("running");
                 case "step": { int n = s.AtEnd ? 1 : int.Parse(s.Word(), CultureInfo.InvariantCulture); s.End(); LiveOf().Step(n, who); k.Frame = LiveOf().Runtime.Frame; return Answer.Yes($"frame {LiveOf().Runtime.Frame}"); }
-                case "speed": { var v = s.Value(k); s.End(); if (v.Kind != ValueKind.Number) throw new CommandError("speed takes a number"); LiveOf().Speed((float)v.AsNumber, who); return Answer.Yes("speed " + v.ToJson()); }
+                case "speed": { var v = s.Value(k); s.End(); if (v.Kind != ValueKind.Number) throw new CommandError("speed takes a number above 0 (1 = normal, 0.25 = slow motion)"); LiveOf().Speed((float)v.AsNumber, who); return Answer.Yes("speed " + v.ToJson()); }
                 case "reset": return Reset(s, who);
                 case "now" when Structure.Contains(s.Peek()): return RunNowStructure(s, who);
                 case "now" when s.Peek() == "terrain": s.Word(); return Terrain(s, who, forNow: true);
@@ -121,6 +121,8 @@ public sealed partial class CommandText
                 case "back" when s.Peek() == "to": return BackToBefore(s, who);
                 case "back": { string n = Unquote(s.Rest()); var e = k.Back(n, who); return Answer.Yes(e.Label); }
                 case "restore" when s.Peek() is { } r && (r.StartsWith('#') || r.StartsWith('"')): return Restore(s, who);
+                case "restore":
+                    throw new CommandError("restore takes #N or \"checkpoint\" (the whole project as it was); for one file or object it's `changes restore <file>|<obj> from <checkpoint>`, and `rewind <obj> to <when>` takes objects back in time");
                 case "rewind": return Rewind(s, who);
                 case "revert": { string t = s.Word().TrimStart('#'); s.End(); var e = k.Revert(long.Parse(t, CultureInfo.InvariantCulture), who); return Answer.Yes(e.Label); }
                 case "select": return Select(s, who);
@@ -290,6 +292,8 @@ public sealed partial class CommandText
         var o = Obj(s);
         var c = ComponentSpec(s, s.Word());
         s.End();
+        if (c.Type == "Transform" && o.GetComponent("Transform") != null)
+            throw new CommandError($"{o.Name} already has a Transform (every object has one): set {k.Scene.PathOf(o.Id)}.Transform.<field> to change it");
         Do(new AddComponent(k.ActiveScene, o.Id, c), who);
         return Answer.Yes($"added {c.Type}{(c.Name != null ? $" \"{c.Name}\"" : "")} to {o.Name}");
     }
@@ -429,7 +433,13 @@ public sealed partial class CommandText
                 return Answer.Yes(uses.Count == 0 ? "nothing" : string.Join(", ", uses.Select(u => $"{u.Scene}: {u.Object}.{u.Component}.{u.Field}")));
             }
             case "history":
-                return Answer.Yes(string.Join("\n", k.History.Timeline.Select(e => e.ToString())));
+            {
+                int most = int.MaxValue;
+                if (!s.AtEnd && (!int.TryParse(s.Word(), NumberStyles.Integer, CultureInfo.InvariantCulture, out most) || most < 1))
+                    throw new CommandError("history [N]: the last N entries (a number, 1 or more), or all of them");
+                s.End();
+                return Answer.Yes(string.Join("\n", k.History.Timeline.TakeLast(most).Select(e => e.ToString())));
+            }
             case "outside":
             {
                 // project files changed outside Kettle since it last looked: a step each (FileVersions.cs)
@@ -439,7 +449,10 @@ public sealed partial class CommandText
             }
             case "feed":
             {
-                int n = s.AtEnd ? 10 : int.Parse(s.Word(), CultureInfo.InvariantCulture);
+                int n = 10;
+                if (!s.AtEnd && (!int.TryParse(s.Word(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n) || n < 1))
+                    throw new CommandError("feed [N]: the last N changes (a number, 1 or more; 10 unless said)");
+                s.End();
                 return Answer.Yes(string.Join("\n", k.Feed.Recent.TakeLast(n).Select(e => e.ToString())));
             }
             case "selection":
@@ -515,7 +528,8 @@ public sealed partial class CommandText
         // not in the open scene: another running one (what the game moved to DontDestroyOnLoad, its player say)
         if (e == null && token != "this" && !token.StartsWith('#'))
             foreach (var other in LiveOf().Runtime.Scenes) if (other != scene && other.Find(token) is { } found) { e = found; break; }
-        if (e == null) throw new CommandError($"\"{token}\" isn't live");
+        if (e == null) throw k.Scene.FindPath(token) == null && !token.StartsWith('#') && token != "this" ? NoObject(token)
+            : new CommandError($"\"{token}\" isn't running (it's saved, but not in the game now: play first, or it was removed while playing)");
         if (!s.TryChar('.'))
         {
             s.End();
@@ -673,7 +687,7 @@ public sealed partial class CommandText
         public Value Value(Kernel k)
         {
             Skip();
-            if (i >= t.Length) throw new CommandError("expected a value");
+            if (i >= t.Length) throw new CommandError("expected a value: a number, (x, y, z), #RRGGBB, true, \"text\" …");
             char c = t[i];
             if (c == '(')
             {

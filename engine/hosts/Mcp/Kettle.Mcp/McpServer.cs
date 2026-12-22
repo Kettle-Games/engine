@@ -152,6 +152,12 @@ public sealed class McpServer
         {
             r = ToolResult.No($"{toolName}: {e.Message}");
         }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            // a bug, not the agent's mistake: said as one, and the server stays up for the next call
+            Console.Error.WriteLine($"kettle mcp: {toolName} failed: {e}");
+            r = ToolResult.No($"{toolName} failed inside Kettle ({e.GetType().Name}: {e.Message}). That's Kettle's bug, not your call: the server is still up; try another way, and the log tool has the details");
+        }
         return Content(r);
     }
 

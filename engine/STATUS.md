@@ -2154,6 +2154,43 @@ Fixed on the way:
   float frame steps drift from: after 570 s it was one sample short and failed its sync check. It now starts at the
   samples counted before its first frame ran.
 
+## Answers an agent can act on (goal 5, net lane, 2026-12-22)
+
+- **`mcp-errors`** drives 80 wrong calls through a real `kettle mcp` on Meadow: the tools' arguments, kernel commands,
+  queries, capture, changes and terrain. Each must be refused and name what would work. The answers are kept in
+  `answers.md` beside the check, so the wording can be read as an agent sees it.
+- **Three ways the server went wrong for an agent:**
+  - A failed `open` (a folder with no project) left the server with nothing open, and the next call crashed it. Now
+    the project that was open stays open, and the answer says so.
+  - Any unexpected exception in a tool ended the server. Now it says the failure is Kettle's bug, not the agent's call,
+    and the server stays up.
+  - After a crash, the next `kettle mcp` printed "the last session crashed…" to stdout, ahead of the protocol, so the
+    agent's connection broke on its first line. It goes to stderr now.
+- **Mistakes that were taken silently, now refused:**
+  - `set ….Shape.mesh blob` was saved, and the shape drew nothing. A string field can now name its words (`[Choices]`
+    in Core, used on `Shape.mesh`); commands refuse any other, listing them and the nearest.
+  - `add Oak Transform` gave the Oak a second Transform.
+  - `game advance` with -3 frames ran 1 frame.
+  - `history x` ignored the x.
+  - `shot ../x.png` wrote outside the agent's folder. A full path still works.
+- **Refusals that said nothing useful, now with what works:**
+  - `look at 1 2` and screenshot's `look_at` answered "look by DX DY".
+  - `count Lite` / `with Lite` / `add Oak Lite` named nothing. Near names now fall back to ones starting the same way.
+  - `restore` suggested "restore".
+  - `feed many` gave .NET's format error.
+  - `live World/Nope` said only "isn't live".
+  - `capture`, `capture frob` and `capture mark` gave a stale two-word usage; the kernel's full one answers now, and
+    `capture mark` works from scripts and agents.
+  - `changes` without git now says `git init`, then `changes setup`; `changes frob` lists the subcommands.
+  - `terrain raise 1 2` now lists the scene's terrains (or says there are none).
+  - An object that's nowhere near a match points to `children root` and `find`.
+  - Also: `jump` with no bookmarks, `end` with no group, `set` with no value, and `speed`.
+- **Windows hang found by the check.** Git, ffmpeg and the background clip render inherited the server's stdin. Under
+  `kettle mcp`, that is the protocol pipe, with a read pending on it. On Windows that blocks the child from starting,
+  so `changes` never answered. Each child now gets its own stdin.
+- Not yet: `kettle do` with no game types (no renderer module) still takes a component type it doesn't know (`count
+  Lite` is 0). The MCP server and the editor have the types.
+
 ## Robustness from the Godot study, part A (engine lane, 2026-12-22)
 
 - **Leak report** (L21): `Leaks` (platform Diagnostics) counts native things alive: physics worlds, audio outputs,

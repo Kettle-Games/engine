@@ -245,7 +245,9 @@ public sealed partial class LiveBridge
     /// fields come back as Awake and Start set them (only authorable fields are remembered).</summary>
     public int Jump(string name, Who who)
     {
-        if (!bookmarks.TryGetValue(name, out var b)) throw new CommandError($"no bookmark \"{name}\" (bookmarks: {string.Join(", ", bookmarks.Keys)})");
+        if (!bookmarks.TryGetValue(name, out var b))
+            throw new CommandError(bookmarks.Count == 0 ? $"no bookmark \"{name}\": there are none yet (`bookmark <name>` keeps the running game's moment)"
+                : $"no bookmark \"{name}\" (bookmarks: {string.Join(", ", bookmarks.Keys)})");
         int edits = JumpTo(b);
         Kernel.Playback(who, $"jump \"{name}\" ({edits} saved edit{(edits == 1 ? "" : "s")} since)");
         return edits;

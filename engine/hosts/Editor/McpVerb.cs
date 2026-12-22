@@ -84,7 +84,28 @@ static class McpVerb
             Open(Cli.Arg(args, "--project") ?? ".");
         }
 
+        /// <summary>Opens another project in place of this one. One that can't be opened is refused and this one stays
+        /// open (before, the server was left with nothing open, and the next call ended it).</summary>
         public string Open(string folder)
+        {
+            string was = Session?.Project.Root;
+            if (was != null)
+            {
+                try { Project.Load(folder); }
+                catch (Exception e) when (e is IOException or FormatException or ArgumentException or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    throw new InvalidOperationException($"no Kettle project opens at {folder} ({e.Message}): give a folder with a kettle.project.json; {Path.GetFileName(was)} is still open");
+                }
+            }
+            try { return OpenNow(folder); }
+            catch when (was != null)
+            {
+                OpenNow(was);   // back to the one that was open
+                throw;
+            }
+        }
+
+        string OpenNow(string folder)
         {
             Close();
             string join = Cli.Arg(args, "--join"), token = Cli.Arg(args, "--token");

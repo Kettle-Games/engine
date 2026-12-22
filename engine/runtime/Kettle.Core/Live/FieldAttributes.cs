@@ -52,6 +52,15 @@ public sealed class TooltipAttribute : PropertyAttribute
     public TooltipAttribute(string tooltip) { this.tooltip = tooltip; }
 }
 
+/// <summary>Kettle's: the words a string field takes (a built-in mesh's name, say). Commands refuse any other, naming
+/// these; scripts can still set what they like.</summary>
+[AttributeUsage(AttributeTargets.Field)]
+public sealed class ChoicesAttribute : Attribute
+{
+    public readonly string[] choices;
+    public ChoicesAttribute(params string[] choices) { this.choices = choices; }
+}
+
 /// <summary>The inspector keeps the number between min and max (a slider). Not enforced at run time.</summary>
 [AttributeUsage(AttributeTargets.Field)]
 public sealed class RangeAttribute : PropertyAttribute
