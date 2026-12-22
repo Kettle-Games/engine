@@ -49,7 +49,7 @@ How this works:
 ## Surface details
 A game can change the colour and normal of a surface inside `Kettle/Flat Lit` or `Kettle/Flat Terrain` with HLSL of its
 own: a surface detail. Each is two files in its project, `shaders/details/NAME.hlsli` and `NAME.json`. Meadow's tiles
-(`games/Meadow/shaders/details/Tiles`) are the example. Bards' roads and masonry (`shaders/details` in Bards' port, Kettle-Games/bards-kettle) are
+(`shaders/details/Tiles` in Meadow, Kettle-Games/engine-meadow) are the example. Bards' roads and masonry (`shaders/details` in Bards' port, Kettle-Games/bards-kettle) are
 the fuller ones.
 
 **The HLSL** defines one function, which Kettle calls where the surface's colour and normal are known and before

@@ -7,7 +7,7 @@
 param([ValidateSet('Editor', 'Play', 'Studio')] [string] $What = 'Editor', [string] $Port)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
-# the games' repositories sit beside the engine's (C:\Projects\engine, C:\Projects\meadow, ...)
+# the games' repositories sit beside the engine's (C:\Projects\engine, C:\Projects\engine-meadow, ...)
 $beside = Split-Path -Parent $root
 if ($What -ne 'Editor') {
     if (-not $Port -or -not (Test-Path -LiteralPath (Join-Path $Port 'port.json'))) {
@@ -95,9 +95,7 @@ switch ($What) {
         # KETTLE_MEADOW), so the clone stays clean
         $meadow = Join-Path $env:LOCALAPPDATA 'Kettle\Meadow'
         if (-not (Test-Path -LiteralPath $meadow)) {
-            $from = if ($env:KETTLE_MEADOW) { $env:KETTLE_MEADOW } else { Join-Path $beside 'meadow' }
-            # until Meadow has its own repository, it is still in this one
-            if (-not $env:KETTLE_MEADOW -and -not (Test-Path -LiteralPath $from)) { $from = Join-Path $root 'engine\games\Meadow' }
+            $from = if ($env:KETTLE_MEADOW) { $env:KETTLE_MEADOW } else { Join-Path $beside 'engine-meadow' }
             if (-not (Test-Path -LiteralPath (Join-Path $from 'kettle.project.json'))) {
                 throw "Meadow isn't at $from. Double-click Get Kettle.cmd (it fetches Meadow beside Kettle), or set KETTLE_MEADOW."
             }

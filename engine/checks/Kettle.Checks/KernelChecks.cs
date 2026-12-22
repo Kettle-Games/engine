@@ -27,7 +27,7 @@ static class KernelChecks
         foreach (var d in Directory.GetDirectories(from))
         {
             string n = Path.GetFileName(d);
-            if (n is ".kettle" or "build" or "bin" or "obj") continue;
+            if (n is ".git" or ".kettle" or "build" or "bin" or "obj") continue;   // Meadow is its own git checkout
             Copy(d, Path.Combine(to, n));
         }
     }

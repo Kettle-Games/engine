@@ -22,14 +22,14 @@ Then add the server. Use the built program, not `dotnet run`: that prints build 
 protocol's channel.
 
 ```sh
-claude mcp add kettle -- dotnet engine/hosts/Editor/bin/Release/net10.0/linux-x64/kettle.dll mcp --project engine/games/Meadow
+claude mcp add kettle -- dotnet engine/hosts/Editor/bin/Release/net10.0/linux-x64/kettle.dll mcp --project ../engine-meadow
 ```
 
 On Windows the folder is `win-x64`, and on a Mac `osx-arm64`. Or add the same server to the project's `.mcp.json`:
 
 ```json
 { "mcpServers": { "kettle": { "command": "dotnet",
-  "args": ["engine/hosts/Editor/bin/Release/net10.0/linux-x64/kettle.dll", "mcp", "--project", "engine/games/Meadow"] } } }
+  "args": ["engine/hosts/Editor/bin/Release/net10.0/linux-x64/kettle.dll", "mcp", "--project", "../engine-meadow"] } } }
 ```
 
 `kettle mcp` options:

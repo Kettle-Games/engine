@@ -10,7 +10,7 @@ latest changes with who made them; Play and Stop. No Save: Kettle has no Save st
 
 A pinch (`pinch 80 200 by 0 60`), before and after: ![pinch](../../docs/status/editor/director-pinch.png)
 
-`kettle --headless --project games/Meadow --size 390x844 --script x.kcmd` with `shell director`, then `shot x.png`.
+`kettle --headless --project ../engine-meadow --size 390x844 --script x.kcmd` with `shell director`, then `shot x.png`.
 
 ## Where the contract wasn't enough
 

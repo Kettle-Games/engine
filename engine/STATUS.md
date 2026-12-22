@@ -91,7 +91,7 @@ Missing pieces, and whether NuGet has them:
 - Build targets: 8 built-in profiles (windows, linux, steamdeck, macos, ios, android, quest, web) with graphics API,
   shader and texture formats, quality, resolution, packaging, defines and where each can be built. A project stores
   only its overrides (Meadow: steamdeck quality medium, 1280x800). No active target.
-- `kettle build --project games/Meadow --target linux` (or `--all`): cooks content through a per-platform
+- `kettle build --project ../engine-meadow --target linux` (or `--all`): cooks content through a per-platform
   content-hash cache (XxHash128 of source + settings + cooker version) and publishes `kettle-player` with NativeAOT,
   the target's defines (`KETTLE_STEAMDECK` …) and the game's scripts compiled in; writes `build.json`.
 - CI workflow in `ci/engine.yml` (Linux and Windows runners, all checks + target builds); waiting for the
@@ -120,7 +120,7 @@ Missing pieces, and whether NuGet has them:
   16 hex), `SceneData`/`ObjectData`/`ComponentData` (several components per type, by index or name).
 - Scene format v2 (`SceneFormat`): one block per object, one line per component (one field per line past 120
   columns), refs `{"$ref": id, "path": …}` repaired by path when the id is gone and refreshed on write; versioned
-  upgrades step by step, v1 and newer versions refused with a reason. `games/Meadow/scenes/meadow.scene.json`.
+  upgrades step by step, v1 and newer versions refused with a reason. Meadow's `scenes/meadow.scene.json`.
 - Kernel (`kernel/Kettle.Kernel`): commands with inverses (create, delete, rename, reparent, add/remove component,
   set/clear field, groups), history (undo, redo, checkpoints, back, revert-one with an overlap check), change feed,
   selection/hover/point (in the feed, not the timeline), queries, file commands (create, move, rename, duplicate,
@@ -129,7 +129,7 @@ Missing pieces, and whether NuGet has them:
 - Command language (`CommandText`, `kettle do help`): e.g. `set World/Oak.Collider["feet"].size (3, 1, 3)`,
   `create Rock in World with Shape mesh=sphere color=#808080`, `expect get Player.Walker.speed == 6`.
   Unknown lines go back to the host for its own directives.
-- `kettle do --project games/Meadow "<line>" …` runs lines on a project and saves.
+- `kettle do --project ../engine-meadow "<line>" …` runs lines on a project and saves.
 
 **Checked** (8 new checks, all 15 pass on Linux):
 - `scene-format`: Meadow reads and writes back byte for byte; broken ref and parent repaired by path; stale paths
@@ -380,8 +380,8 @@ tab is a spike away (WGSL cook, a no-threads mode, SDL and Jolt built with Emscr
 
 ![Meadow shaped by a script: start, mid-jump, end](docs/status/m5-meadow.png)
 
-`kettle --headless --project games/Meadow --script checks/shape.kcmd` (the script is
-[games/Meadow/checks/shape.kcmd](games/Meadow/checks/shape.kcmd)) builds onto the scene by commands while the game
+`kettle --headless --project ../engine-meadow --script checks/shape.kcmd` (the script is
+Meadow's checks/shape.kcmd) builds onto the scene by commands while the game
 runs (a Hero and a stone; later a taller oak, a lighter ground and a faster Hero), steers the Hero with scripted input
 (walks right, walks forward and jumps 1.5 m), and writes the saved scene, three screenshots and three state dumps.
 The left picture is the start, the middle is mid-jump, the right is the end with the edits.
@@ -415,9 +415,9 @@ The left picture is the start, the middle is mid-jump, the right is the end with
 
 ![The level shell after scripted clicks: pines, a rock, a lamp and fences placed; Pine2 selected](docs/status/m6-level.png)
 
-`kettle --headless --project games/Meadow --script checks/level.kcmd` opens the level shell and clicks through it:
+`kettle --headless --project ../engine-meadow --script checks/level.kcmd` opens the level shell and clicks through it:
 places pines, a rock, a lamp and fences from the prefab palette, selects a pine, nudges and turns it from the
-inspector, plays from a clicked cell, switches shells, erases and undoes, saves. `kettle --project games/Meadow`
+inspector, plays from a clicked cell, switches shells, erases and undoes, saves. `kettle --project ../engine-meadow`
 (no `--headless`) opens the same shell in a window: left click uses the tool, right or middle drag pans, the wheel
 zooms.
 
@@ -888,7 +888,7 @@ runner; the UI overlay is now made only when a shell is used.
   The Coordinator places the job.
 
 **Checked** (4 new checks; all 52 pass on Linux):
-- `both-shells` is the proof that both shells edit the same game. `games/Meadow/checks/studio.kcmd` runs in the real
+- `both-shells` is the proof that both shells edit the same game. Meadow's `checks/studio.kcmd` runs in the real
   editor:
   - the level shell places a rock;
   - the studio selects it in the hierarchy, drags its gizmo, renames it in the inspector, types its x and z, adds a

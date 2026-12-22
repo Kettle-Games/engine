@@ -11,11 +11,11 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 
 **On Windows, no terminal needed:** download [Get Kettle.cmd](https://github.com/Kettle-Games/engine/raw/main/Get%20Kettle.cmd)
 and double-click it. It puts the engine, Meadow (the example game) and Bards' port side by side in `C:\Projects`
-(`engine`, `meadow`, `bards-kettle`). Then double-click `Kettle Editor.cmd` here (the editor on a copy of Meadow), or
+(`engine`, `engine-meadow`, `bards-kettle`). Then double-click `Kettle Editor.cmd` here (the editor on a copy of Meadow), or
 `Play Bards.cmd` / `Bards in Studio.cmd` in `C:\Projects\bards-kettle`. Each gets the latest copies first and offers
 to install what's missing.
 
-**Games live in their own repositories**, beside this one: [Kettle-Games/meadow](https://github.com/Kettle-Games/meadow)
+**Games live in their own repositories**, beside this one: [Kettle-Games/engine-meadow](https://github.com/Kettle-Games/engine-meadow)
 (the engine's test game; CI checks it out at the commit [engine/checks/meadow.ref](engine/checks/meadow.ref) names)
 and Kettle-Games/bards-kettle (Bards' port, private). The engine's repository holds the engine and small test
 fixtures only. A game's `checks/kettle-checks.props` puts its own checks into the engine's check runner when it is

@@ -1,0 +1,26 @@
+{
+  "kettle": "scene",
+  "version": 2,
+  "name": "Tiny",
+  "objects": [
+    {"$id": "54696e7930000001", "name": "Sun", "components": [
+      {"$type": "Transform", "$id": "54696e7931000001", "localRotation": [50, -30, 0]},
+      {"$type": "Light", "$id": "54696e7931000002", "kind": "directional", "color": "#FFF4E0", "intensity": 1.2}
+    ]},
+    {"$id": "54696e7930000002", "name": "Camera", "components": [
+      {"$type": "Transform", "$id": "54696e7931000003", "localPosition": [0, 8, -12], "localRotation": [30, 0, 0]},
+      {"$type": "Camera", "$id": "54696e7931000004", "fov": 60}
+    ]},
+    {"$id": "54696e7930000003", "name": "World", "components": [
+      {"$type": "Transform", "$id": "54696e7931000005"}
+    ]},
+    {"$id": "54696e7930000004", "name": "Ground", "parent": {"$ref": "54696e7930000003", "path": "World"}, "components": [
+      {"$type": "Transform", "$id": "54696e7931000006", "localScale": [40, 1, 40]},
+      {"$type": "Shape", "$id": "54696e7931000007", "mesh": "plane", "color": "#7DB35A"}
+    ]},
+    {"$id": "54696e7930000005", "name": "Oak", "parent": {"$ref": "54696e7930000003", "path": "World"}, "components": [
+      {"$type": "Transform", "$id": "54696e7931000008", "localPosition": [3, 0, 2]},
+      {"$type": "Shape", "$id": "54696e7931000009", "mesh": "cylinder", "color": "#6B4A2B"}
+    ]}
+  ]
+}

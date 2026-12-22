@@ -136,7 +136,7 @@ namespace Kettle.Checks
         public static string Of(string rel) => Path.Combine(Engine, rel);
 
         /// <summary>The folder that holds the engine's repository and the games' repositories beside it
-        /// (C:\Projects: engine, meadow, …).</summary>
+        /// (C:\Projects: engine, engine-meadow, …).</summary>
         public static readonly string Beside = Path.GetFullPath(Path.Combine(Engine, "..", ".."));
 
         /// <summary>A game kept in its own repository: the folder <paramref name="variable"/> names, else the one a
@@ -152,10 +152,10 @@ namespace Kettle.Checks
             return Directory.Exists(beside) ? beside : null;
         }
 
-        /// <summary>Meadow, the engine's test game (Kettle-Games/meadow): KETTLE_MEADOW, else ../meadow beside the
+        /// <summary>Meadow, the engine's test game (Kettle-Games/engine-meadow): KETTLE_MEADOW, else ../engine-meadow beside the
         /// engine's repository (CI checks it out there at engine/checks/meadow.ref). A check that needs it skips without.</summary>
-        public static string Meadow => meadow ??= (Game("KETTLE_MEADOW", "meadow") ?? Of("games/Meadow")) is { } m && File.Exists(Path.Combine(m, Kettle.Project.FileName)) ? m
-            : throw new SkipCheck($"no Meadow: set KETTLE_MEADOW or clone Kettle-Games/meadow beside the engine ({Path.Combine(Beside, "meadow")})");
+        public static string Meadow => meadow ??= Game("KETTLE_MEADOW", "engine-meadow") is { } m && File.Exists(Path.Combine(m, Kettle.Project.FileName)) ? m
+            : throw new SkipCheck($"no Meadow: set KETTLE_MEADOW or clone Kettle-Games/engine-meadow beside the engine ({Path.Combine(Beside, "engine-meadow")})");
         static string meadow;
 
         /// <summary>A file in Meadow (<see cref="Meadow"/>).</summary>

@@ -1,6 +1,6 @@
 @echo off
 rem Download this one file and double-click it. It gets Kettle and its games side by side in C:\Projects, or
-rem updates the copies already there: the engine (C:\Projects\engine), Meadow (C:\Projects\meadow, the example
+rem updates the copies already there: the engine (C:\Projects\engine), Meadow (C:\Projects\engine-meadow, the example
 rem Kettle Editor opens) and Bards' port (C:\Projects\bards-kettle, private: GitHub may ask you to sign in). Then it
 rem opens the engine's folder: Kettle Editor starts with a double-click; Play Bards is in bards-kettle.
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -8,6 +8,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$top = 'C:\Projects'; $engine = Join-Path $top 'engine'; if (-not (Test-Path (Join-Path $engine '.git')) -and (Test-Path (Join-Path $top 'kettle\.git'))) { $engine = Join-Path $top 'kettle' };" ^
   "function Get-Repo([string] $name, [string] $dir) { if (Test-Path (Join-Path $dir '.git')) { git -C $dir fetch -q origin main; if ($LASTEXITCODE) { return $false }; git -C $dir checkout -q main; if ($LASTEXITCODE) { return $false }; git -C $dir merge -q --ff-only origin/main } else { git clone ('https://github.com/Kettle-Games/' + $name + '.git') $dir }; return ($LASTEXITCODE -eq 0) };" ^
   "if (-not (Get-Repo 'engine' $engine)) { exit 1 };" ^
-  "foreach ($g in 'meadow', 'bards-kettle') { if (-not (Get-Repo $g (Join-Path $top $g))) { Write-Host ('Could not get or update ' + $g + '; the rest is ready.') -ForegroundColor Yellow } };" ^
+  "foreach ($g in 'engine-meadow', 'bards-kettle') { if (-not (Get-Repo $g (Join-Path $top $g))) { Write-Host ('Could not get or update ' + $g + '; the rest is ready.') -ForegroundColor Yellow } };" ^
   "Start-Process explorer.exe $engine"
 if errorlevel 1 pause

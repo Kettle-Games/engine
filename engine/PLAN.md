@@ -22,7 +22,7 @@ The engine the 2026-12-18 direction describes (`docs/Goals.md`; the old engine's
 and live separate by construction, Play and Stop without Unity's costs, an API familiar to Unity developers but none of Unity's formats or
 edge cases, libraries for the commodity parts, feel before parity, every platform reachable from day one.
 
-**Meadow done (milestone 5)** = `kettle --headless --project games/Meadow --script checks/shape.kcmd` on Linux
+**Meadow done (milestone 5)** = `kettle --headless --project ../engine-meadow --script checks/shape.kcmd` on Linux
 builds the scene, plays scripted input (the character walks and jumps), runs scripted commands, and writes the saved
 scene, screenshots and a state dump. The check passes when the saved file holds exactly the commands' edits and never
 the character's movement, a reload rebuilds the same saved state, and `kettle-player` contains no kernel or shell code.
@@ -49,7 +49,7 @@ engine/
   pipeline/Kettle.Pipeline       import, cook (per platform, content-hash cache), script compile, targets, package
   hosts/Player                   kettle-player: runtime + platform, NativeAOT
   hosts/Editor                   kettle: everything, JIT (hot reload)
-  games/Meadow                   kettle.project.json, scenes/, scripts/, checks/*.kcmd
+  ../engine-meadow               Meadow (its own repository): kettle.project.json, scenes/, scripts/, checks/*.kcmd
   checks/Kettle.Checks           the headless check runner (exit 0 = all pass), budgets included
   ci/engine.yml                  the CI workflow; the Coordinator places it in .github/workflows/
   docs/                          module pages (one short page per module), status screenshots

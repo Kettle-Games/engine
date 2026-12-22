@@ -1,0 +1,7 @@
+{
+  "kettle": "project",
+  "version": 2,
+  "name": "Tiny",
+  "start": "scenes/tiny.scene.json",
+  "scenes": ["scenes/tiny.scene.json"]
+}

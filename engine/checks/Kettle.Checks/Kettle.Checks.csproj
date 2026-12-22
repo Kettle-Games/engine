@@ -33,13 +33,12 @@
   </ItemGroup>
   <!-- A game's own checks live in its own repository: <game>/checks/kettle-checks.props adds its .cs files (and tells
        Paths.Game where the game is). Found beside the engine's repository (C:\Projects\<game>), in the folders
-       KETTLE_GAMES lists (separated by ;), and under games/ here. -->
+       KETTLE_GAMES lists (separated by ;). -->
   <PropertyGroup>
     <KettleBeside>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../..'))</KettleBeside>
     <KettleGames Condition="'$(KettleGames)' == ''">$(KETTLE_GAMES)</KettleGames>
   </PropertyGroup>
   <Import Project="$(KettleBeside)/*/checks/kettle-checks.props" />
-  <Import Project="../../games/*/checks/kettle-checks.props" />
   <Import Project="$([System.String]::Copy('$(KettleGames)').Replace(';', '/checks/kettle-checks.props;'))/checks/kettle-checks.props"
           Condition="'$(KettleGames)' != ''" />
 </Project>

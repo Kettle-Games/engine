@@ -22,8 +22,6 @@ only in their notes. Below it, the judgement calls taken while working unattende
    build jobs, so we could drop our own packages ([natives/jolt/README.md](natives/jolt/README.md)).
 
 **Only you can do**
-- **Games split (22 Dec):** let the split lane's session attach Kettle-Games/meadow (push) once it exists. Bards'
-  port has moved to Kettle-Games/bards-kettle; Meadow is still in `engine/games/Meadow` until then.
 8. **Try Bards on your PC** (`Play Bards.cmd` or `.\try-bards.ps1` in `C:\Projects\bards-kettle`, its TryBards.md; Get Kettle.cmd fetches it). Ultra (milestone 15)
    waits for this.
 9. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
@@ -144,7 +142,7 @@ From 19 Dec each lane writes its new notes in its own file in [notes/](notes/REA
 - Meadow's hero is not a physics body: it walks on whatever collider a ray finds under its feet (stepping up to
   0.6 m, falling off edges) and passes through walls. A character controller with collide-and-slide can come with a
   game that needs one.
-- Sounds are generated files in `games/Meadow/sounds` (made by us; no licence question). Headless sessions render
+- Sounds are generated files in Meadow's `sounds/` (Kettle-Games/engine-meadow) (made by us; no licence question). Headless sessions render
   sound in step with the frames (800 samples a frame at 60 fps); windowed ones play through SDL and run silent with a
   warning when there's no audio device.
 - Input recordings are text (`kettle-input 1`), changes only. The player takes `--record-input`/`--replay-input`;
