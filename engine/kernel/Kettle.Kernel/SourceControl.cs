@@ -52,7 +52,9 @@ public sealed class SourceControl
             WorkingDirectory = folder,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = input != null,
+            // always its own stdin: inheriting ours (kettle mcp's protocol pipe, with a read pending on it) blocks
+            // git's start on Windows until the next request comes
+            RedirectStandardInput = true,
             UseShellExecute = false,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
@@ -63,7 +65,8 @@ public sealed class SourceControl
         try
         {
             using var p = Process.Start(psi)!;
-            if (input != null) { p.StandardInput.Write(input); p.StandardInput.Close(); }
+            if (input != null) p.StandardInput.Write(input);
+            p.StandardInput.Close();
             var err = p.StandardError.ReadToEndAsync();
             string o = p.StandardOutput.ReadToEnd();
             p.WaitForExit();
@@ -114,7 +117,7 @@ public sealed class SourceControl
 
     byte[] Bytes(byte[] input, params string[] args)
     {
-        var psi = new ProcessStartInfo("git") { WorkingDirectory = Top, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = input != null, UseShellExecute = false };
+        var psi = new ProcessStartInfo("git") { WorkingDirectory = Top, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
         psi.Environment["GIT_LFS_SKIP_SMUDGE"] = "0";
         foreach (var a in args) psi.ArgumentList.Add(a);
@@ -122,7 +125,7 @@ public sealed class SourceControl
         {
             using var p = Process.Start(psi)!;
             var err = p.StandardError.ReadToEndAsync();
-            var feed = input == null ? Task.CompletedTask : Task.Run(() => { p.StandardInput.BaseStream.Write(input); p.StandardInput.Close(); });
+            var feed = Task.Run(() => { if (input != null) p.StandardInput.BaseStream.Write(input); p.StandardInput.Close(); });
             using var ms = new MemoryStream();
             p.StandardOutput.BaseStream.CopyTo(ms);
             p.WaitForExit();

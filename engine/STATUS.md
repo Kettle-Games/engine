@@ -2185,6 +2185,9 @@ Fixed on the way:
   - `terrain raise 1 2` now lists the scene's terrains (or says there are none).
   - An object that's nowhere near a match points to `children root` and `find`.
   - Also: `jump` with no bookmarks, `end` with no group, `set` with no value, and `speed`.
+- **Windows hang found by the check.** Git, ffmpeg and the background clip render inherited the server's stdin. Under
+  `kettle mcp`, that is the protocol pipe, with a read pending on it. On Windows that blocks the child from starting,
+  so `changes` never answered. Each child now gets its own stdin.
 - Not yet: `kettle do` with no game types (no renderer module) still takes a component type it doesn't know (`count
   Lite` is 0). The MCP server and the editor have the types.
 
