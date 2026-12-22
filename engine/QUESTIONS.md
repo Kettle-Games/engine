@@ -4,11 +4,13 @@
 overturn. The Coordinator keeps it current and the plan page shows a copy. Lanes add anything for the user here, not
 only in their notes. Below it, the judgement calls taken while working unattended, newest sections at the bottom.
 
-## Waiting on you (kept current; last updated 21 Dec 2026)
+## Waiting on you (kept current; last updated 22 Dec 2026)
 
 **Decisions**
-1. **Replacing `main`:** option A, B or C, and where Bards is authored after the switch
-   ([docs/ReplacingMain.md](docs/ReplacingMain.md), §4 checklist).
+1. **After Kettle became `main`** (your call, 22 Dec: `next` merged into `main` keeping its history, then removed):
+   the old engine's folders at the root (`src/`, `hosts/`, `projects/`, `tests/`, `tools/`) are kept for now. Remove
+   them? And where is Bards authored from now: Unity, reconverted each time (today), or the converted project
+   ([docs/ReplacingMain.md](docs/ReplacingMain.md) §4)?
 2. **Share-ready MP4 without ffmpeg** (goal 4): build an encoder ourselves as our own NuGet package, or use each
    platform's own encoder (Media Foundation, VideoToolbox, Android's MediaCodec).
 3. **The web build:** build SDL for the browser ourselves, the same narrow exception as Jolt ([docs/Web.md](docs/Web.md)).

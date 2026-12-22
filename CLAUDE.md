@@ -3,12 +3,12 @@
 Kettle is a lightweight, open-source C# game engine (.NET 10, SDL3, Jolt) for any kind of game. **Bards** (a Unity
 project at `C:\Projects\bards` on the user's PC) is the first game being brought over. Kettle is not a Bards engine.
 
-**Taking over? Read [docs/Working.md](docs/Working.md) first.** It covers the branch to use (`next`, not `main`),
-what to read, the user's standing decisions, the lanes, and the workflow. [README.md](README.md) lists every document.
+**Taking over? Read [docs/Working.md](docs/Working.md) first.** It covers what to read, the user's standing decisions, the lanes, and the workflow. [README.md](README.md) lists every document.
 
 ## Rules
 
-- **Work on `next`** (or your lane's branch). `main` is the old engine until the user replaces it.
+- **Work on `main`** (or your lane's branch, merged into `main` by the Coordinator). Kettle is under `engine/`;
+  the root's `src/`, `hosts/`, `projects/`, `tests/` and `tools/` are the old engine, kept for history.
 - **Never modify `C:\Projects\bards`.** Kettle reads Bards' scripts and assets in place. If something can't be
   solved in Kettle, write it under "Waiting on you" in `engine/QUESTIONS.md`.
 - **No Bards-specific code or names in the engine** (runtime, kernel, platform, modules, hosts, pipeline). Bards-only
@@ -22,7 +22,7 @@ what to read, the user's standing decisions, the lanes, and the workflow. [READM
   exception is our own Jolt build for iPhone and the browser (`engine/natives/jolt`).
 - **No Save step anywhere** and no hint or description text in the editor's UI (see docs/EditorLook.md).
 - **Commit after each checked step and push** to your lane's branch: cloud sessions lose unpushed work. One writer
-  per branch. Only the user decides what goes into `main`. Don't create other remotes or repositories.
+  per branch. Don't create other remotes or repositories.
 - **Public repository:** never commit secrets, Bards' files or converted Bards output.
 - **CI:** standard GitHub runners only, never paid ones. Stop and tell the user on a billing error.
 

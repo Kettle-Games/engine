@@ -1,19 +1,18 @@
 # How the work runs: taking over
 
 For any person or agent joining Kettle or Bards' port, read this page before you change anything. It covers who works
-on what, how changes reach `next`, what the user has already decided, and where things stand. The rules for agents are
+on what, how changes reach `main`, what the user has already decided, and where things stand. The rules for agents are
 in [CLAUDE.md](../CLAUDE.md); every other document is listed in [README.md](../README.md).
 
 ## 1. Get the right branch
 
-**Kettle lives on `next`.** `main` (the repository's default branch) is still the old engine that ran Bards before
-Kettle. It is about 1,100 commits behind and only matters for history. Clone or check out `next`:
+**Kettle is `main`** (since 22 Dec 2026; it was developed on `next`, which was merged into `main` and removed). The
+old engine's folders (`src/`, `hosts/`, `projects/`, `tests/`, `tools/` at the root) are still there for history and
+aren't used by Kettle; everything Kettle is under `engine/` and `docs/`.
 
 ```
-git clone -b next https://github.com/Kettle-Games/engine.git
+git clone https://github.com/Kettle-Games/engine.git
 ```
-
-`next` becomes `main` only when the user decides ([engine/docs/ReplacingMain.md](../engine/docs/ReplacingMain.md)).
 
 ## 2. Read in this order
 
@@ -56,7 +55,7 @@ These are standing decisions. Follow them, and don't reopen them unless the user
 - **Nothing allocates per frame** in the core loop, renderer or audio thread. The checks measure this.
 - **CI:** the repository is public, so GitHub's standard runners are free. Never add paid (larger) runners. If a
   billing error appears, stop and tell the user.
-- **The user's call only:** merging into `main`, contacting other projects (for example offering our Jolt fix
+- **The user's call only:** contacting other projects (for example offering our Jolt fix
   upstream), anything involving Steam credentials or uploads, and the items under "Waiting on you".
 - **The repository is public:** never commit secrets, anything from `C:\Projects\bards`, or converted Bards output.
   Screenshots are fine.
@@ -64,11 +63,11 @@ These are standing decisions. Follow them, and don't reopen them unless the user
 ## 4. Lanes: who owns what
 
 Work is split into lanes. Each lane is one writer on one branch and owns certain folders. A Coordinator assigns the
-work, merges lanes into `next` and keeps the documents current.
+work, merges lanes into `main` and keeps the documents current.
 
 | Lane | Branch | Owns |
 |---|---|---|
-| Engine | pushes `next` directly | `engine/kernel`, `engine/runtime`, `engine/platform`, `engine/pipeline`, `engine/hosts/Player*`, `engine/checks` (the harness), `engine/ports`, the other modules (Terrain, Physics, Audio, Input, Animation, Capture, Unity, XR, GameUI), `engine/natives` |
+| Engine | pushes `main` directly | `engine/kernel`, `engine/runtime`, `engine/platform`, `engine/pipeline`, `engine/hosts/Player*`, `engine/checks` (the harness), `engine/ports`, the other modules (Terrain, Physics, Audio, Input, Animation, Capture, Unity, XR, GameUI), `engine/natives` |
 | Editor | `editor` | `engine/shells`, `engine/hosts/Editor`, `engine/modules/UI` |
 | Render | `render` | `engine/modules/Render` (the renderer and shaders); terrain drawing, brushes and generators, through hooks in `engine/modules/Terrain` and the kernel |
 | Net | `net` | `engine/modules/Net`, `kettle serve`, `kettle mcp`, live sessions, history and changes (`engine/kernel`'s history files by agreement) |
@@ -82,7 +81,7 @@ and the top of each lane's notes. When a lane finishes a task, the Coordinator g
 
 ## 5. The workflow
 
-1. **Work on your lane's branch.** Merge `next` into it often. Commit after each checked step and push: cloud
+1. **Work on your lane's branch.** Merge `main` into it often. Commit after each checked step and push: cloud
    sessions lose unpushed work.
 2. **Check locally first:** `dotnet build engine/Kettle.slnx`, then
    `dotnet run --project engine/checks/Kettle.Checks --no-build` (the fast suite). Add `-- --slow` for the slow
@@ -91,12 +90,12 @@ and the top of each lane's notes. When a lane finishes a task, the Coordinator g
    (`kettle --headless --script x.kcmd`, with `shot` lines; see [engine/docs/Agents.md](../engine/docs/Agents.md)).
    Commit the pictures to `engine/docs/status/` and read them. Check `logs/latest.log` for exceptions and `not yet:`
    lines.
-4. **Wait for CI to pass:** `engine.yml` runs on Linux, Windows and Android for every push to `next` and the lane
-   branches, and `engine-apple.yml` runs macOS and the iPhone simulator on `next`. A task is done when your branch
+4. **Wait for CI to pass:** `engine.yml` runs on Linux, Windows and Android for every push to `main` and the lane
+   branches, and `engine-apple.yml` runs macOS and the iPhone simulator on `main`. A task is done when your branch
    is green, Windows included.
 5. **Report once per task** to the Coordinator: the commit, what it does, the checks, the pictures and any hooks
    outside your folders. Message other lanes directly for small needs.
-6. **The Coordinator merges** green lane branches into `next` with merge commits, never by force. A failure on `next`
+6. **The Coordinator merges** green lane branches into `main` with merge commits, never by force. A failure on `main`
    goes to the lane that owns the code. A flaky check gets one retry at most, then a real fix (find the cause; don't
    just wait longer).
 7. **Keep the documents current:** STATUS.md after each milestone, your lane notes as you go, and anything for the
