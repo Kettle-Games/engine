@@ -11,6 +11,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 
 | What | File |
 |---|---|
+| **Taking over**: the branch to use, what to read, the user's standing decisions, the lanes and the workflow | [docs/Working.md](docs/Working.md) |
 | **The goals**: Kettle's flagship features, why our own engine, the costs | [docs/Goals.md](docs/Goals.md) |
 | **Waiting on you**: decisions, things only you can do, defaults to overturn | [engine/QUESTIONS.md](engine/QUESTIONS.md) (top) |
 | **The plan**: layers, formats, milestones and their checks | [engine/PLAN.md](engine/PLAN.md) |

@@ -1,42 +1,44 @@
-# Kettle Engine — conventions
+# Kettle — rules for agents
 
-A lightweight open-source C# engine (.NET 10, SDL3, Jolt) whose first game is **Bards**
-(`C:\Projects\bards`, a Unity project). Start at `README.md`, the index of every document: `docs/Goals.md` for the goals, `engine/PLAN.md`
-for the plan and milestones; `engine/STATUS.md` is where progress is recorded.
+Kettle is a lightweight, open-source C# game engine (.NET 10, SDL3, Jolt) for any kind of game. **Bards** (a Unity
+project at `C:\Projects\bards` on the user's PC) is the first game being brought over. Kettle is not a Bards engine.
+
+**Taking over? Read [docs/Working.md](docs/Working.md) first.** It covers the branch to use (`next`, not `main`),
+what to read, the user's standing decisions, the lanes, and the workflow. [README.md](README.md) lists every document.
 
 ## Rules
 
-- **Never modify `C:\Projects\bards`.** The engine reads Bards' scripts and assets in place. If
-  something truly can't be solved in the engine, write it in `engine/QUESTIONS.md` instead. (Later, with
-  the user's say-so, Bards changes go on a branch, never its `main`.)
-- **Don't copy Unity's source** (UnityCsReference, URP/Core shader includes, NGO): their licences
-  don't allow it. Reimplement the API names and behaviour from documentation and from how Bards
-  uses them. Public docs, the Unity manual and open-source projects with permissive licences are
-  fine to learn from; record any borrowed code's licence in `THIRD_PARTY.md`.
-- **Only what Bards uses.** The compat layer grows from compiler errors and runtime needs, not
-  from completeness. Engine code underneath stays small, fast and ours.
+- **Work on `next`** (or your lane's branch). `main` is the old engine until the user replaces it.
+- **Never modify `C:\Projects\bards`.** Kettle reads Bards' scripts and assets in place. If something can't be
+  solved in Kettle, write it under "Waiting on you" in `engine/QUESTIONS.md`.
+- **No Bards-specific code or names in the engine** (runtime, kernel, platform, modules, hosts, pipeline). Bards-only
+  parts live in `engine/ports/bards`.
+- **Porting Bards:** keep its look, feel and tuning (visuals, character controller, horse, caravan faithfully).
+  Rewrite its messy code cleanly rather than growing Unity compatibility for one-off quirks.
+- **Don't copy Unity's source** (UnityCsReference, URP/Core shader includes, NGO): their licences forbid it.
+  Reimplement from documentation and from how Bards uses the API.
 - **Nothing allocates per frame** in the core loop, renderer or audio thread.
-- Dependencies from NuGet only (with their native binaries); permissive licences only (MIT, BSD,
-  zlib, Apache, public domain). List each in `THIRD_PARTY.md`.
-- Commit after each checked step and **push it to your own lane's branch** on `Kettle-Games/engine`
-  (cloud sessions lose unpushed work). One writer per branch; the Coordinator session assigns lanes.
-  Only the main lane writes `main`. Don't create other remotes or GitHub repositories.
+- **Dependencies:** NuGet only, permissive licences only, each listed in `engine/THIRD_PARTY.md`. The one approved
+  exception is our own Jolt build for iPhone and the browser (`engine/natives/jolt`).
+- **No Save step anywhere** and no hint or description text in the editor's UI (see docs/EditorLook.md).
+- **Commit after each checked step and push** to your lane's branch: cloud sessions lose unpushed work. One writer
+  per branch. Only the user decides what goes into `main`. Don't create other remotes or repositories.
+- **Public repository:** never commit secrets, Bards' files or converted Bards output.
+- **CI:** standard GitHub runners only, never paid ones. Stop and tell the user on a billing error.
 
 ## Verifying (you can't play the game, so look at it)
 
-- `dotnet run --project hosts/Bards -- --headless --frames 300 --shot docs/status/x.png` and read
-  the PNG. Use `--camera` to frame what you changed; compare with
-  `C:\Projects\bards\Tools\WorldPreview\Previews` and `C:\Projects\bards\Assets\World\Overworld Map.png`
-  where they apply. Check `logs/latest.log` for exceptions and `not yet:` lines.
+- Build and run the checks: `dotnet build engine/Kettle.slnx`, then
+  `dotnet run --project engine/checks/Kettle.Checks --no-build` (add `-- --slow` or check names as needed).
+- Run headless with screenshots (`kettle --headless --script x.kcmd`, `shot` lines; see `engine/docs/Agents.md`),
+  commit the pictures to `engine/docs/status/` and read them. Check `logs/latest.log` for exceptions and `not yet:`
+  lines.
+- A task is done when your branch's CI (`engine.yml`) is green on Linux, Windows and Android.
 - Don't drive the user's desktop or the Unity editor.
 
 ## Working unattended
 
-The user is away. Don't stop to ask:
 - Stuck on a decision → pick the safer, simpler option, note it in `engine/QUESTIONS.md`, carry on.
-- Blocked on one milestone → move to another and come back.
-- Keep `engine/STATUS.md` current after every milestone (what works, screenshots, what's stubbed).
-- Use subagents for independent pieces (they must touch different folders); check their work
-  before committing it.
-- Out of things to do before the user is back → polish the roughest visible part, then re-check
-  everything end to end.
+- Blocked on one task → move to another and come back.
+- Keep `engine/STATUS.md` and your lane's notes in `engine/notes/` current.
+- Use subagents for independent pieces in different folders, and check their work before committing it.
