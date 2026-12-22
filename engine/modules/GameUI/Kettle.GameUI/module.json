@@ -4,7 +4,7 @@
   "name": "GameUI",
   "layer": "module",
   "assembly": "Kettle.GameUI",
-  "depends": ["Core", "Render", "Input"],
-  "checks": ["gameui-menu", "gameui-text", "gameui-picture", "unity-ui"],
-  "budget": {"assemblyKB": 320}
+  "depends": ["Core", "Render", "Input", "UI"],
+  "checks": ["unity-ui", "unity-ui-input", "unity-ui-scroll", "gameui-world-canvas"],
+  "budget": {"assemblyKB": 160}
 }

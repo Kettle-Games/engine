@@ -5,6 +5,16 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 53 (one UI, U7; the editor's fonts):** the plan is in docs/UI.md. `bards-ui-pixels` (slow, local; needs Bards
+beside the engine and bards-convert's output) draws Bards' title, HUD, map, journal and settings in the built player
+and compares them with a baseline recorded before the merge, in the checks' cache (never in the repository); the
+world behind the UI comes out a fraction of a pixel apart run to run, so a pixel counts only if nothing within one
+pixel of it matches, and a failing run is drawn again. U7: GameUI's Draw, Text, Layout, Focus and gameui.hlsl moved
+into the UI module (namespace Kettle.GameUI kept until U8); 0 pixels differ. Fonts (the user: "the fonts don't match
+the designs"; Inter and JetBrains Mono are OFL, so the nearest Apache-2.0 faces): Roboto Regular and Bold for the UI,
+Roboto Mono for values, shipped beside the editor in place of Go Mono; Frost asks for Inter, then Roboto. Not yet:
+the spec's 600 weight (one bold tier, Bold), and the scene name at 13 (drawn at 12).
+
 **Round 52 (the Changes window's frame):** it starts under the run pill (12 + 83 + 12), so Editor | Game stays clear,
 and is as tall as its pictures (`ChangesPanel.PicturesHeight`: each scene's title, its pair at up to 512 wide, its
 first changes), at most down to the tool pill; no empty half. Shot updated.

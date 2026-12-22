@@ -32,8 +32,11 @@
     <ProjectReference Include="../../pipeline/Kettle.Pipeline/Kettle.Pipeline.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Go Mono (BSD-3-Clause, the Go project's fonts): the editor's values, beside the editor (never in a game's player) -->
-    <None Include="Fonts/GoMono.ttf" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Fonts/GoMono-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Roboto and Roboto Mono (Apache-2.0, Google): the editor's faces, the nearest permissively licensed match to the
+         look boards' Inter and JetBrains Mono (both OFL). Beside the editor, never in a game's player. -->
+    <None Include="Fonts/Roboto-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fonts/Roboto-Bold.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fonts/RobotoMono-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fonts/Roboto-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

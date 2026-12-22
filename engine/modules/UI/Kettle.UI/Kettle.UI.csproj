@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The UI module's runtime part: a font atlas, a canvas of quads and text, and the overlay pass that draws it on
-       top of the picture. Shells and games use the same canvas. -->
+  <!-- The one UI (docs/UI.md, goal 11). Draw, Text, Layout and Focus (namespace Kettle.GameUI until U8): the shape
+       canvas (every shape a distance field in one shader, gameui.hlsl), fonts as distance fields, the tree with its
+       flexbox layout, styles and motion, focus for pads and keys. At the root, the editor's immediate canvas (quads,
+       a coverage font, ui.hlsl), which U8 puts on the shape canvas. -->
   <PropertyGroup>
     <KettleLayer>module</KettleLayer>
     <IsAotCompatible>true</IsAotCompatible>
@@ -9,6 +11,8 @@
   <ItemGroup>
     <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../Input/Kettle.Input/Kettle.Input.csproj" />
     <PackageReference Include="StbTrueTypeSharp" />
+    <Using Include="Kettle.Platform" />
   </ItemGroup>
 </Project>

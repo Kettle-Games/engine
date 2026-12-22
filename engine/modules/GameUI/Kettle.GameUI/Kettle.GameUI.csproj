@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The GameUI module: a game's menus and HUD. A tree declared in code each frame and kept by the engine (layout,
-       styles and style sheets, motion, focus for pads and keys, text fields), text from any TrueType font as
-       distance fields, and shapes drawn by one SDF shader. Carried over from main's Kettle.UI. The editor shells
-       keep using the small UI module. -->
+  <!-- The GameUI module: Unity's UI as games use it (uGUI and TextMeshPro: Canvas, RectTransform, Image, Text, layout
+       groups, Selectables, EventSystem, InputField, ScrollRect) and the runtime's hook (GameUiSystem), drawn through
+       the one UI core in the UI module (docs/UI.md). -->
   <PropertyGroup>
     <KettleLayer>module</KettleLayer>
     <IsAotCompatible>true</IsAotCompatible>
@@ -12,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../runtime/Kettle.Core/Kettle.Core.csproj" />
     <ProjectReference Include="../../Render/Kettle.Render/Kettle.Render.csproj" />
+    <ProjectReference Include="../../UI/Kettle.UI/Kettle.UI.csproj" />
     <ProjectReference Include="../../Input/Kettle.Input/Kettle.Input.csproj" />
     <PackageReference Include="StbTrueTypeSharp" />
     <Using Include="Kettle.Platform" />

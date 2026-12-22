@@ -307,21 +307,22 @@ public static class Theme
 
     /// <summary>Bakes the theme's font (its files first, then the system's) at a UI scale.</summary>
     public static UiFont BakeFont(float scale) => UiFont.LoadSystem(Current.TextNormal, Current.TextLarge, scale, Current.Fonts.SelectMany(FontPaths), Current.TextSmall, Icons.Sprites,
-                                                                    editorFaces: true, mono: GoMono());
+                                                                    editorFaces: true, mono: MonoFont());
 
-    static byte[] goMono;
+    static byte[] mono;
 
-    /// <summary>Go Mono (BSD-3-Clause), shipped beside the editor (Fonts/GoMono.ttf): the editor's values, the same on
-    /// every machine. Null without it (the regular face stands in).</summary>
-    public static byte[] GoMono()
+    /// <summary>Roboto Mono (Apache-2.0), shipped beside the editor (Fonts/RobotoMono-Regular.ttf): numbers, paths and
+    /// key caps (the boards' JetBrains Mono is OFL), the same on every machine. Null without it (the regular face stands in).</summary>
+    public static byte[] MonoFont()
     {
-        if (goMono != null) return goMono;
-        string path = Path.Combine(AppContext.BaseDirectory, "Fonts", "GoMono.ttf");
-        try { return goMono = File.Exists(path) ? File.ReadAllBytes(path) : null; }
+        if (mono != null) return mono;
+        string path = Path.Combine(AppContext.BaseDirectory, "Fonts", "RobotoMono-Regular.ttf");
+        try { return mono = File.Exists(path) ? File.ReadAllBytes(path) : null; }
         catch (IOException) { return null; }
     }
 
-    /// <summary>Where a font file named in a theme might be: as given, then in the system's and the user's font folders.</summary>
+    /// <summary>Where a font file named in a theme might be: as given, then in the system's and the user's font folders,
+    /// then beside the editor (Fonts/: Roboto, shipped).</summary>
     static IEnumerable<string> FontPaths(string file)
     {
         if (Path.IsPathRooted(file)) { yield return file; yield break; }
@@ -334,6 +335,7 @@ public static class Theme
                      "/usr/share/fonts/TTF", "/usr/local/share/fonts", Path.Combine(home, ".local/share/fonts"), Path.Combine(home, ".fonts"),
                      Path.Combine(home, "Library/Fonts"), "/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental" })
             yield return Path.Combine(dir, file);
+        yield return Path.Combine(AppContext.BaseDirectory, "Fonts", file);
     }
 
     /// <summary>A panel: in Frost a rounded sheet of glass with a soft shadow and a lit top edge; in Dark a flat fill.</summary>

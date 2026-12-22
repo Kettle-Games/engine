@@ -35,7 +35,7 @@
     "hover": "#FFFFFF66"
   },
   "type": {
-    "fonts": ["Inter-Regular.ttf", "Inter.ttf", "InterVariable.ttf", "Inter-Variable.ttf", "segoeui.ttf", "DejaVuSans.ttf"],
+    "fonts": ["Inter-Regular.ttf", "Inter.ttf", "InterVariable.ttf", "Inter-Variable.ttf", "Roboto-Regular.ttf", "segoeui.ttf", "DejaVuSans.ttf"],
     "size": 12,
     "large": 14,
     "small": 11
