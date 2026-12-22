@@ -9,8 +9,8 @@ repository.
 1. **The .NET 10 SDK, x64**: <https://dotnet.microsoft.com/download/dotnet/10.0> (the SDK, not just the runtime).
    Open a new PowerShell window after installing it.
 2. **Microsoft's C++ build tools.** The game is compiled ahead of time and linked with them. If you have Visual
-   Studio 2022, add the **Desktop development with C++** workload in the Visual Studio Installer. If you don't,
-   install **Build Tools for Visual Studio 2022** from <https://visualstudio.microsoft.com/downloads/> with that
+   Studio (2022 or 2026), add the **Desktop development with C++** workload in the Visual Studio Installer. If you don't,
+   install **Build Tools for Visual Studio** (2022 or 2026) from <https://visualstudio.microsoft.com/downloads/> with that
    workload.
 3. **Bards** at `C:\Projects\bards`, opened in Unity at least once (Unity downloads the packages Bards takes from
    git into `Library\PackageCache`, and Kettle reads them there). Bards somewhere else? Give its folder to the
