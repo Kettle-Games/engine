@@ -114,13 +114,19 @@ static class McpErrorChecks
         foreach (var w in Calls())
         {
             JsonObject r;
-            try { r = server.Tool(w.Tool, w.Args); }
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try { r = server.Send("tools/call", new JsonObject { ["name"] = w.Tool, ["arguments"] = w.Args.DeepClone() }, seconds: 60); }
             catch (CheckFailed e) when (e.Message.Contains("isn't the protocol"))
             {
                 File.WriteAllText(Path.Combine(dir, "answers.md"), report.ToString());
                 throw new CheckFailed($"{w.Tool} {w.Args.ToJsonString()}: {e.Message}");
             }
-            catch (CheckFailed e) { bad.Add($"{w.Tool} {w.Args.ToJsonString()}: protocol error {e.Message}"); report.Append($"## {w.Tool} {w.Args.ToJsonString()}\nPROTOCOL ERROR {e.Message}\n\n"); continue; }
+            catch (CheckFailed e)
+            {
+                // no answer (or the server ended): what follows can't be read, so stop here with what it said
+                File.WriteAllText(Path.Combine(dir, "answers.md"), report.ToString());
+                throw new CheckFailed($"{w.Tool} {w.Args.ToJsonString()} after {clock.Elapsed.TotalSeconds:0.0} s: {e.Message}");
+            }
             catch (IOException e)
             {
                 File.WriteAllText(Path.Combine(dir, "answers.md"), report.ToString());
@@ -128,7 +134,8 @@ static class McpErrorChecks
             }
             string text = McpChecks.TextOf(r);
             bool refused = McpChecks.Refused(r);
-            report.Append($"## {w.Tool} {w.Args.ToJsonString()}\n{(refused ? "REFUSED" : "OK")}\n{text}\n\n");
+            report.Append($"## {w.Tool} {w.Args.ToJsonString()} ({clock.ElapsedMilliseconds} ms)\n{(refused ? "REFUSED" : "OK")}\n{text}\n\n");
+            if (clock.Elapsed.TotalSeconds > 10) bad.Add($"{w.Tool} {w.Args.ToJsonString()}: {clock.Elapsed.TotalSeconds:0} s to answer");
             if (!refused) bad.Add($"{w.Tool} {w.Args.ToJsonString()}: not refused: {text}");
             foreach (var s in w.Says) if (!text.Contains(s)) bad.Add($"{w.Tool} {w.Args.ToJsonString()}: doesn't say \"{s}\": {text}");
         }
