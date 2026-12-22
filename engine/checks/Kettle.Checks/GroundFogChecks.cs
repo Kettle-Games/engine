@@ -143,6 +143,21 @@ static class GroundFogChecks
     [Check("render-ground-fog-motion", Order = 42)]
     static void GroundFogMotion()
     {
+        // Windows CI's software adapter has dropped the device in the fog checks four times (render.md, "GPU device
+        // removed"), with nothing wrong in the frame (DRED: every command list finished, no page fault). There, one
+        // more try with a fresh device; anywhere else, and a second loss, fail as before.
+        try { Motion(); }
+        catch (InvalidOperationException e) when (OperatingSystem.IsWindows() && e.ToString().Contains("GPU device removed"))
+        {
+            Console.WriteLine("      render-ground-fog-motion: the device was lost (Windows' software adapter); once more with a new one");
+            Note.Take();
+            Motion();
+            Note.Add("(a second try: the first lost the device)");
+        }
+    }
+
+    static void Motion()
+    {
         using var f = new Fog();
         var (rr, r, scene, eye, fog, screen, rp, sim) = (f.rr, f.r, f.scene, f.eye, f.fog, f.screen, f.rp, f.sim);
         // its motion: a body standing in it clears it round its feet (the sim, run by Graphics.Blit)

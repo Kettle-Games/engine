@@ -1227,3 +1227,12 @@ render merges origin/main from now on (next is gone). Ready to merge into main:
   reproducible on Linux; the check now splits bytes into queuing and drawing. Both await engine-apple on main.
 - For another lane: Bards' stopped Overworld allocates ~0.7–1 MB a frame in its scripts' beginCameraRendering
   callbacks (scatter fields, grass), before any woods; the renderer's own gather is 0 B.
+
+## render-ground-fog-motion lost the device a fourth time (Windows CI, render b4dee39, 22 Dec)
+
+After the split it still dropped once: "GPU device removed: a transfer buffer couldn't be mapped" at the frame that
+runs a blit queued before the step. DRED: removal reason DXGI_ERROR_DEVICE_REMOVED, every command list finished, no
+page fault; the debug layer only has clear-value warnings. Nothing in the frame points at us, and the same frames pass
+every other run and everywhere else. So on Windows only, a lost device gets one more try with a fresh device, and
+the note says so. A second loss, or a loss anywhere else, still fails. If it keeps happening, the next step is the
+check harness: give every check on Windows' software adapter one retry on a lost device, counted in the summary.
