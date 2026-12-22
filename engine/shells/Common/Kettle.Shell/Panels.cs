@@ -377,6 +377,16 @@ public sealed class ChangesPanel
 
     /// <summary>Each scene's title, its before and after side by side (16:9, labelled), and its first changes in words;
     /// the height used.</summary>
+    /// <summary>The height the pictures want at <paramref name="width"/> (no heading): each scene's title, its pair at
+    /// up to 512 wide, its first changes. A window sizes itself to this.</summary>
+    public float PicturesHeight(float width)
+    {
+        float w = MathF.Min((width - 3 * Theme.Gap) / 2, 512), h = MathF.Round(w * 9 / 16);
+        float total = PicturesNote != null ? 20 : 0;
+        foreach (var x in shown) total += 20 + h + 4 + Math.Min(3, x.View.Lines.Count) * 18 + Theme.Gap;
+        return total;
+    }
+
     public float DrawPictures(Widgets ui, Rect area, bool closeButton = true, bool heading = true)
     {
         var c = ui.Canvas;
@@ -395,7 +405,9 @@ public sealed class ChangesPanel
         if (!heading && PicturesNote != null) { c.Text(area.X + 4, y + 2, PicturesNote, Theme.Dim); y += 20; }
         // as big as the panel lets them be: two side by side, 16:9, the first scene's pair fitting under its title
         float h = Math.Clamp(area.Bottom - y - 20 - 4 - 18, 48, 288);
+        if (!heading) h = 288;   // a window sized to PicturesHeight: as wide as it allows
         float w = Math.Min((area.W - 3 * Theme.Gap) / 2, MathF.Round(h * 16 / 9));
+        if (!heading) w = MathF.Min((area.W - 3 * Theme.Gap) / 2, 512);
         h = MathF.Round(w * 9 / 16);
         foreach (var x in shown)
         {

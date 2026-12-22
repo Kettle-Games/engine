@@ -5,6 +5,10 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 52 (the Changes window's frame):** it starts under the run pill (12 + 83 + 12), so Editor | Game stays clear,
+and is as tall as its pictures (`ChangesPanel.PicturesHeight`: each scene's title, its pair at up to 512 wide, its
+first changes), at most down to the tool pill; no empty half. Shot updated.
+
 **Round 51 (History's words):** a field set for the first time (an object just added keeps its defaults until then)
 read "changed scale nothing → 2, 2, 2" in the History popover; it reads "set scale to 2, 2, 2" now, like the toasts.
 `editor-changes-pictures` checks it.
