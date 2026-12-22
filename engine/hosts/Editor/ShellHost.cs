@@ -136,6 +136,18 @@ sealed class ShellHost : IDisposable
     public EditorSettings Settings;
     /// <summary>The kettle menu's Quit (or Ctrl Q) was chosen: the window closes.</summary>
     public bool QuitAsked { get; private set; }
+
+    /// <summary>F11 or Ctrl K › Fullscreen: the editor's window as borderless fullscreen on its display, or back, kept in
+    /// editor.json for the next start.</summary>
+    public void ToggleFullscreen()
+    {
+        if (s.Device == null) return;
+        s.Device.ToggleFullscreen();
+        Log.Info($"window: {s.Device.Mode}");
+        if (Settings == null) return;
+        Settings.Fullscreen = s.Device.Fullscreen;
+        try { EditorSettingsFile.Save(Settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+    }
     /// <summary>The workspace whose tool pill is in use (workspaces come later; one for now).</summary>
     public const string Workspace = "default";
 
@@ -166,6 +178,7 @@ sealed class ShellHost : IDisposable
             // the kettle menu's Quit and Theme, and Invite's clipboard, reach the window through the host
             shown.Quit = () => QuitAsked = true;
             if (s.Device != null) shown.Clipboard = text => Kettle.Platform.GpuDevice.ClipboardText = text;
+            shown.ToggleFullscreen = ToggleFullscreen;
             shown.HighlightChosen += hex =>
             {
                 if (Settings == null) return;

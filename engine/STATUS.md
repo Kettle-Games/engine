@@ -779,6 +779,12 @@ runner; the UI overlay is now made only when a shell is used.
   `~/.local/share/Meadow`. A crash is logged there.
 - Targets have a window setting: the Deck opens fullscreen at the screen's own size (1280x800); desktops open a
   1600x900 window. `--fullscreen` and `--windowed` override it; a project can set `targets.X.window`.
+- Borderless fullscreen (22 Dec): F11 or Alt+Enter toggles it on the window's display, in players and in the editor.
+  - Players keep the choice in prefs, under Unity's `Screenmanager Fullscreen mode` key, so the next run opens the same
+    way. `--fullscreen` and `--windowed` still win, and `Screen.fullScreenMode` changes it live.
+  - The editor keeps it in editor.json and also has it in Ctrl K (Fullscreen). It takes `--fullscreen` too.
+  - Checked by `window-mode` (the keys, the device's mode, editor.json, Ctrl K) and `window-mode-editor` (F11 in a
+    scripted editor run). Headless there's no window, so how it looks on one or more real monitors is for a PC test.
 - Script and agent line: `build linux|all [pack] [to DIR]`.
 
 **Checked** (2 new checks; all 49 pass on Linux):

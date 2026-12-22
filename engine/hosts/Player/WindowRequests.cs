@@ -49,9 +49,14 @@ sealed class WindowRequests
         if (wantLock != lockState) { lockState = wantLock; if (!mobile) device.CaptureMouse(lockState == CursorLockMode.Locked); }
         if (wantVisible != visible) { visible = wantVisible; if (!mobile) device.ShowCursor(visible); }
 
+        // F11 or Alt+Enter: borderless fullscreen on the window's display, or back to a window
+        if (Keyboard.FullscreenPressed() && !mobile)
+            Screen.fullScreenMode = Screen.fullScreenMode is FullScreenMode.Windowed or FullScreenMode.MaximizedWindow
+                ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed;
         if (Screen.fullScreenMode != mode)
         {
             mode = Screen.fullScreenMode;
+            if (!mobile) Remember(mode);
             if (!mobile) device.SetWindowMode(mode switch
             {
                 FullScreenMode.ExclusiveFullScreen => GpuDevice.WindowMode.ExclusiveFullscreen,
@@ -74,6 +79,19 @@ sealed class WindowRequests
             antiAliasing = QualitySettings.antiAliasing;
             renderer.TemporalAntialiasing = antiAliasing > 1;
         }
+    }
+
+    /// <summary>The window's mode is kept for the next run under Unity's own prefs key (its values are FullScreenMode's).</summary>
+    public const string ModePref = "Screenmanager Fullscreen mode";
+
+    /// <summary>Whether the last run ended fullscreen (null: never changed).</summary>
+    public static bool? Remembered() => PlayerPrefs.HasKey(ModePref)
+        ? PlayerPrefs.GetInt(ModePref) is (int)FullScreenMode.ExclusiveFullScreen or (int)FullScreenMode.FullScreenWindow : null;
+
+    static void Remember(FullScreenMode mode)
+    {
+        PlayerPrefs.SetInt(ModePref, (int)mode);
+        PlayerPrefs.Save();
     }
 
     /// <summary>A tier sets its own render scale and anti-aliasing, unless the game chose them: the game sees them, and may change them after.</summary>

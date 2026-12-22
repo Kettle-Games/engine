@@ -659,6 +659,9 @@ static class Cli
             try { Kettle.Shells.Theme.HighlightChosen = Kettle.Shells.ThemeData.ParseColor(settings.Highlight, "highlight"); }
             catch (FormatException e) { Log.Warn($"editor settings: {e.Message}"); }
         shells.Settings = settings;
+        // --fullscreen, else as F11 last left it: borderless fullscreen on the window's display
+        if (!headless && (args.Contains("--fullscreen") || settings.Fullscreen == true))
+            session.Device?.SetWindowMode(Kettle.Platform.GpuDevice.WindowMode.BorderlessFullscreen);
         // the panels: only what's needed in the window; every panel when a script drives it (scripts written before
         // focus mode click panel widgets), unless --panels or "panels" in editor.json says otherwise
         shells.Panels = Arg(args, "--panels") is { } panelsArg ? Kettle.Shells.EditorSettings.ParsePanels(panelsArg)
@@ -685,6 +688,7 @@ static class Cli
                 for (int i = 0; i < frames; i++)
                 {
                     session.PumpSession();
+                    if (Kettle.Platform.Keyboard.FullscreenPressed()) shells.ToggleFullscreen();   // a script's `gamekey 68 down` (F11)
                     session.FollowGame();
                     session.Runtime.Tick(0);
                     shells.Frame(idle);
@@ -721,6 +725,7 @@ static class Cli
             while (device.Pump() && !shells.QuitAsked)
             {
                 // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
+                if (Kettle.Platform.Keyboard.FullscreenPressed()) shells.ToggleFullscreen();   // F11, Alt+Enter
                 int zoom = ScaleKeys();
                 if (zoom != 0)
                 {
