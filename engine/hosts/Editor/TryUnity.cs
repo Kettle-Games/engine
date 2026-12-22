@@ -153,6 +153,8 @@ static class TryUnity
                 if (entry is "build" or ".kettle") continue;
                 if (Directory.Exists(e)) Directory.Delete(e, true); else File.Delete(e);
             }
+            if (FreeGb(project) is { } free && free < NeededGb)
+                return Fail(FormattableString.Invariant($"converting and building {name} needs about {NeededGb} GB free on {DriveOf(project)}, and it has {free:0.0} GB. Free some space, or put the output on another drive: ") + OutHint());
             var sw = Stopwatch.StartNew();
             Console.WriteLine($"1/2 converting {name} (a few minutes the first time)…");
             var convert = new List<string> { "convert-unity", "--from", unity, "--out", project, "--name", name };
@@ -166,6 +168,8 @@ static class TryUnity
             sw.Restart();
             Console.WriteLine($"2/2 building the {target} player (several minutes the first time)…");
             code = Cli.Run(["build", "--project", project, "--target", target]);
+            if (code != 0 && FreeGb(project) is { } left && left < 0.5)
+                return Fail(FormattableString.Invariant($"building the player failed: {DriveOf(project)} is full ({left:0.00} GB free). Free some space, or put the output on another drive: ") + OutHint());
             if (code != 0)
                 return Fail("building the player failed (above)." + (OperatingSystem.IsWindows()
                     ? " If it mentions the platform linker or nativeaot-prerequisites: install Visual Studio (or its Build Tools) with \"Desktop development with C++\", then run this again."
@@ -208,6 +212,20 @@ static class TryUnity
         }
         return 0;
     }
+
+    // the converted project (about 0.6 GB for Bards), the build's intermediate files and the player (about 0.4 GB)
+    const double NeededGb = 3;
+
+    static double? FreeGb(string path)
+    {
+        try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!).AvailableFreeSpace / (1024.0 * 1024 * 1024); }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    static string DriveOf(string path) => Path.GetPathRoot(Path.GetFullPath(path));
+
+    static string OutHint() =>
+        "give the command an empty output folder on a drive with room (-Out D:\\Kettle with the PowerShell script, --out elsewhere).";
 
     static int Fail(string message)
     {

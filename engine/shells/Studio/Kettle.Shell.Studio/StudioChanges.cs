@@ -52,14 +52,17 @@ public sealed partial class StudioShell
     void ChangesWindow(in ShellInput input)
     {
         var c = ui.Canvas;
-        float w = MathF.Round(screenW * 0.675f), h = MathF.Round(screenH * 0.787f);
-        var r = new Rect(MathF.Round((screenW - w) / 2), MathF.Round(screenH * 0.063f), w, h);
+        // under the run pill (its Editor | Game row stays clear), as tall as the pictures, above the tool pill
+        const float pad = 14, headH = 34, top = 12 + 83 + 12;
+        float w = MathF.Min(MathF.Round(screenW * 0.675f), 2 * 512 + 3 * Theme.Gap + 2 * pad + 12);
+        float want = 12 + headH + 14 + MathF.Max(changesPanel.PicturesHeight(w - 2 * pad - 12), 40) + 14;
+        float h = MathF.Min(want, screenH - top - 72);
+        var r = new Rect(MathF.Round((screenW - w) / 2), top, w, MathF.Round(h));
         c.Fill(new Rect(0, 0, screenW, screenH), new Color(0, 0, 0, 0.18f));
         ui.Panel(r, 22);
         ui.Place("changes", r);
         ui.Over(r);
         var was = c.ClipWithin(r);
-        const float pad = 14, headH = 34;
         var head = new Rect(r.X + pad, r.Y + 12, r.W - 2 * pad, headH);
         Icons.Draw(c, Icon.History, new Vector2(head.X + 12, head.Center.Y), 16, Theme.Text);
         c.Text(head.X + 26, ui.TextY(head, TextSize.LargeBold), "Changes", Theme.Text, TextSize.LargeBold);

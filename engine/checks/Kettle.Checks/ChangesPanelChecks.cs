@@ -72,6 +72,7 @@ static class ChangesPanelChecks
         // Focus (the editor as people use it): History's row says what changed since the checkpoint; its Pictures
         // button opens the Changes window over the middle; Escape closes it
         Expect.That(k.Run("create Bush in World with Shape mesh=sphere color=#20A020", Who.Check).Ok, "a bush");
+        Expect.That(k.Run("set World/Bush.Transform.localScale (2, 2, 2)", Who.Check).Ok, "its scale, set for the first time");
         using var focus = new StudioShell(k) { Panels = PanelMode.Focus };
         var f = new EditorChecks.Driver(focus, c);
         void FIdle(int n = 2) { for (int i = 0; i < n; i++) f.Frame(new ShellInput { Pointer = new(-1, -1), Dt = 1 / 60f }); }
@@ -79,6 +80,8 @@ static class ChangesPanelChecks
         f.Click(focus.Find("history")!.Value.Center);
         FIdle();
         Expect.That(focus.Showing == StudioShell.Menu.History && focus.Find("history pictures") != null, "History shows the checkpoint row with Pictures");
+        string scaled = focus.Versions.Rows.FirstOrDefault(r => r.What.Contains("scale"))?.What;
+        Expect.Equal("set scale to 2, 2, 2", scaled, "a field set for the first time reads \"set … to\", not \"nothing →\"");
         f.Click(focus.Find("history pictures")!.Value.Center);
         FIdle();
         var focusTitles = focus.ChangesTab.PictureTitles.ToList();

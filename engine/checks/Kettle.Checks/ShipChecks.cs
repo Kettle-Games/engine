@@ -48,6 +48,14 @@ static class ShipChecks
         // what a clean machine lacks
         foreach (var lib in new[] { "vcruntime140.dll", "MSVCP140.dll", "VCRUNTIME140_1.dll", "libSDL3.so", "libvulkan.so.1" })
             Expect.That(!Binaries.IsSystem(lib, lib.EndsWith(".dll")), lib + " isn't counted as the system's");
+        Expect.That(Binaries.IsSystem("ncrypt.dll", true), "ncrypt.dll (.NET's cryptography) is part of Windows");
+        // a game's managed plugin (Bards' Newtonsoft.Json, MeltySynth) imports mscoree.dll: IL, not a native need
+        string plugin = typeof(Binaries).Assembly.Location;
+        Expect.That(Binaries.Read(plugin).Managed && !sdlWin.Managed, "a .NET assembly is told from native code");
+        string folder = Paths.Scratch("ship-managed-plugin");
+        File.Copy(plugin, Path.Combine(folder, "Plugin.dll"), overwrite: true);
+        var (managedProblems, _, _) = Binaries.CheckFolder(folder, windows: true);
+        Expect.That(managedProblems.Count == 0, "a managed plugin in a Windows folder: " + string.Join("; ", managedProblems));
         Expect.Equal("Meadow", Builder.ProgramName("Meadow"), "program name");
         Expect.Equal("My-Game-2", Builder.ProgramName("My Game: 2"), "program name");
         Expect.Equal("kettle-player", Builder.ProgramName("???"), "program name");

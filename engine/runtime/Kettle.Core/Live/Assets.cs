@@ -189,6 +189,7 @@ public sealed partial class Runtime
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "data asset types are the game's, rooted in the player build")]
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "data asset types are the game's, rooted in the player build")]
     static object LoadData(Runtime r, string path, Type type)
     {
         if (!typeof(ScriptableObject).IsAssignableFrom(type)) return null;
@@ -202,7 +203,19 @@ public sealed partial class Runtime
         string typeName = data.Get("type")?.AsString;
         var made = typeName == null ? null : r.Types.AssetType(typeName);
         if (made == null) { r.Warn($"asset {path}: no data type \"{typeName}\" loaded"); return null; }
-        if (!type.IsAssignableFrom(made)) { r.Warn($"asset {path} is a {typeName}, not a {type.Name}"); return null; }
+        if (!type.IsAssignableFrom(made))
+        {
+            // the same class from another load of the scripts (Play loads them afresh): code still running from the
+            // other load asked for its own type, so it gets one of that (the editor's Windows test lost Bards' outfit
+            // palettes, performance and wheel tables to this); the generation is logged to find who still runs
+            if (type.FullName == made.FullName && !type.IsAbstract)
+            {
+                if (warnedGenerations.Add(type.FullName))
+                    Log.Info($"asset {path}: {type.Name} asked for from {type.Assembly.GetName().Name} ({LoadContextName(type)}), the scripts loaded now are {LoadContextName(made)}");
+                made = type;
+            }
+            else { r.Warn($"asset {path} is a {typeName}, not a {type.Name}"); return null; }
+        }
         var asset = (ScriptableObject)Activator.CreateInstance(made, nonPublic: true)!;
         asset.name = data.Get("name")?.AsString ?? Path.GetFileNameWithoutExtension(path);
         asset.assetPath = path;
@@ -227,6 +240,13 @@ public sealed partial class Runtime
         asset.OnEnable();
         return asset;
     }
+}
+
+public sealed partial class Runtime
+{
+    static readonly HashSet<string> warnedGenerations = new(StringComparer.Ordinal);
+
+    static string LoadContextName(Type t) => global::System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(t.Assembly)?.Name ?? "default";
 }
 
 public sealed partial class ComponentTypes

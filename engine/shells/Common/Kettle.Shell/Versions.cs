@@ -164,6 +164,8 @@ public sealed class Versions
             string comp = Component(first);
             if (ListWords.Applies(first.Old, d[^1].New))
                 return ($"{ListWords.Title(first.Field)}: {ListWords.Change(first.Old, d[^1].New)}", comp == null ? obj : $"{obj} › {comp}");
+            // a field set for the first time (an object just added keeps its defaults until then): no "nothing → "
+            if (first.Old == null) return ($"set {Field(first.Field)} to {Show(d[^1].New)}", comp == null ? obj : $"{obj} › {comp}");
             return ($"changed {Field(first.Field)} {Show(first.Old)} → {Show(d[^1].New)}", comp == null ? obj : $"{obj} › {comp}");
         }
         int made = 0, gone = 0;
