@@ -242,6 +242,10 @@ sealed class ScriptRunner
                 if (w.Length != 2) throw new FormatException("release NAME|all");
                 if (w[1] == "all") Input.Clear(); else { Input.SetAxis(w[1], 0); Input.SetButton(w[1], false); }
                 return 0;
+            case "gamekey" when w.Length == 3 && w[2] is "down" or "up":
+                // gamekey SCANCODE down|up: a key held for the game (its input actions read it), as on a keyboard
+                Kettle.Platform.Keyboard.Hold(int.Parse(w[1], CultureInfo.InvariantCulture), w[2] == "down");
+                return 0;
             case "press":
                 if (w.Length != 2) throw new FormatException("press NAME");
                 Input.Tap(w[1]);
