@@ -1215,3 +1215,15 @@ its ribbon, it read as a dry path (the far one hidden by the view). Now:
 - render-view-overlay: "10 frames allocate 6856 B" on macOS only, 0 here. Not reproducible on Linux; the check now
   splits each frame's bytes into queuing the looks (DrawInView) and drawing (RenderAndRead) and names the frames, so
   the next Mac run says which.
+
+## For the Coordinator (send_message to its session was refused: trusted device)
+
+render merges origin/main from now on (next is gone). Ready to merge into main:
+- Props LOD and draw distance (35 m simple meshes, 250 m cut-off, 0 B a frame): woods' 363 props 49 → 15 ms (software GPU).
+- `measure render N LABEL` (hook: hosts/Editor/ScriptRunner.cs); woods checks budget the frame before vs with the
+  woods: Overworld 493 → 591 ms, Meadow 64 → 85 ms (software GPU).
+- Woods density: groves, tighter cores, crowns overlapping.
+- Mac terrain-scale: the settle budget adds 1.5× the machine's measured send time. Mac render-view-overlay: not
+  reproducible on Linux; the check now splits bytes into queuing and drawing. Both await engine-apple on main.
+- For another lane: Bards' stopped Overworld allocates ~0.7–1 MB a frame in its scripts' beginCameraRendering
+  callbacks (scatter fields, grass), before any woods; the renderer's own gather is 0 B.
