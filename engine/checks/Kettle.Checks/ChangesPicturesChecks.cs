@@ -81,6 +81,13 @@ static class ChangesPicturesChecks
             }
         }
 
+        // drawn with the studio open first: its view mustn't be the pictures' camera (the panel's path drew from it once)
+        File.WriteAllText(Path.Combine(boDir, "studio.kcmd"), "shell studio\nframes 2\nchanges pictures since\nframes 2\n");
+        var (sc, st) = MeadowChecks.Kettle("--headless", "--project", boDir, "--script", "studio.kcmd", "--size", "640x360");
+        Expect.Equal(0, sc, "bo's studio drew the pictures\n" + st);
+        string inStudio = Path.Combine(root, "since-in-studio.png");
+        File.Copy(Path.Combine(boDir, "build", "changes", "since", "meadow", "after.png"), inStudio);
+
         // bo's editor draws them (headless, with a renderer)
         File.WriteAllText(Path.Combine(boDir, "pictures.kcmd"), string.Join("\n",
             "frames 2",
@@ -96,6 +103,8 @@ static class ChangesPicturesChecks
         Expect.That(text.Contains("1 conflict") && text.Contains("World/Oak.Shape.color"), "the conflict, in words\n" + text);
 
         string Dir(string kind) => Path.Combine(boDir, "build", "changes", kind, "meadow");
+        int studioDiffers = Differ(inStudio, Path.Combine(Dir("since"), "after.png"));
+        Expect.That(studioDiffers < 100, $"the studio's pictures are the same as the script's ({studioDiffers} pixels differ): framed by the changes, not the editor's view");
         var seen = new List<string>();
         foreach (var kind in new[] { "since", "incoming", "conflict" })
         {
