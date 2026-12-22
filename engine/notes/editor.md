@@ -5,6 +5,10 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 51 (History's words):** a field set for the first time (an object just added keeps its defaults until then)
+read "changed scale nothing → 2, 2, 2" in the History popover; it reads "set scale to 2, 2, 2" now, like the toasts.
+`editor-changes-pictures` checks it.
+
 **Round 50 (the change pictures in the real Studio; no Save):** the Round 48 shot was Studio's developer layout
 (`panels all`, what the host picks for --script and --headless runs), not the Focus layout people use (R10 boards).
 In Focus the pictures now live where EditorSpec already shows history: the History popover (the clock in the people
