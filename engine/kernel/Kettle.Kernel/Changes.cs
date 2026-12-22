@@ -19,7 +19,7 @@ public sealed class Changes
     public Changes(Kernel kernel) { k = kernel; }
 
     public SourceControl Git => git ??= (k.Workspace.Root == null ? null : SourceControl.Find(k.Workspace.Root))
-        ?? throw new CommandError("this project isn't in a git repository (or git isn't installed)");
+        ?? throw new CommandError("this project isn't in a git repository (or git isn't installed): `git init` in its folder, then `changes setup` and `changes save \"first\"`");
 
     // ---- what changed ----
 

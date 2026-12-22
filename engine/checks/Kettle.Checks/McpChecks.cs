@@ -34,8 +34,8 @@ static partial class McpChecks
     static JsonObject Call(Func<string, string> s, int id, string tool, JsonObject args)
         => Reply(s, new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = args } }.ToJsonString())["result"]!.AsObject();
 
-    static string TextOf(JsonObject result) => string.Join("\n", result["content"]!.AsArray().Where(c => c!["type"]!.GetValue<string>() == "text").Select(c => c!["text"]!.GetValue<string>()));
-    static bool Refused(JsonObject result) => result["isError"]!.GetValue<bool>();
+    internal static string TextOf(JsonObject result) => string.Join("\n", result["content"]!.AsArray().Where(c => c!["type"]!.GetValue<string>() == "text").Select(c => c!["text"]!.GetValue<string>()));
+    internal static bool Refused(JsonObject result) => result["isError"]!.GetValue<bool>();
 
     [Check("mcp-protocol", Order = 95)]
     static void Protocol()
@@ -97,7 +97,7 @@ static partial class McpChecks
     }
 
     /// <summary>The MCP server as a separate program on stdin/stdout, the way Claude Code starts it.</summary>
-    sealed class Server : IDisposable
+    internal sealed class Server : IDisposable
     {
         readonly Process p;
         readonly StringBuilder err = new();
@@ -122,7 +122,9 @@ static partial class McpChecks
             var line = p.StandardOutput.ReadLineAsync();
             if (!line.Wait(TimeSpan.FromSeconds(seconds)) || line.Result == null)
                 throw new CheckFailed($"no answer to {method} in {seconds} s{(p.HasExited ? " (the server ended)" : "")}:\n{string.Join("\n", Errors.Split('\n').TakeLast(15))}");
-            var reply = JsonNode.Parse(line.Result)!.AsObject();
+            JsonObject reply;
+            try { reply = JsonNode.Parse(line.Result)!.AsObject(); }
+            catch (System.Text.Json.JsonException) { throw new CheckFailed($"{method}: the server wrote something that isn't the protocol to stdout: {line.Result}"); }
             Expect.Equal(n, reply["id"]!.GetValue<int>(), "the reply's id");
             if (reply["error"] is { } e) throw new CheckFailed($"{method}: {e.ToJsonString()}");
             return reply["result"]!.AsObject();

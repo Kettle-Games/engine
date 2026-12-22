@@ -1353,3 +1353,14 @@ different instance now resets it.
   but the wide preset (140 s) would then render from the start. I picked the setting that covers every preset; it can be
   changed with `KETTLE_CLIP_STANDBY`.
 
+### Goal 5: agent-readable errors (Dec 22)
+
+- `checks/Kettle.Checks/McpErrorChecks.cs` holds the wrong calls as (tool, args, words the answer must have). To add
+  one, add a line. Every answer is written to `answers.md` in the check's scratch folder; read it when wording changes.
+- The survey found the open/crash/stdout bugs before any wording problem. The check would also catch stdout pollution
+  (`Server.Send` now names a non-protocol line instead of failing to parse it).
+- Kernel wording changed in CommandText(Help).cs, Changes*.cs, LiveBridge.cs (bookmarks), TerrainBrush.cs and
+  Kernel.cs (end); I told engine. Core: `ChoicesAttribute` and `FieldBinding.Choices`. Render: `[Choices]` on
+  Shape.mesh.
+- `duplicate` isn't a command. The run tool's description listed it; it now lists add and remove instead.
+
