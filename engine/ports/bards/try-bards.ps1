@@ -65,7 +65,7 @@ if ($onWindows -and -not $together) {
     }
     if (-not $vc) {
         Fail ("building the game needs Microsoft's C++ build tools, and none were found.`n" +
-              "  Install 'Build Tools for Visual Studio 2022' from https://visualstudio.microsoft.com/downloads/`n" +
+              "  Install 'Build Tools for Visual Studio' (2022 or 2026) from https://visualstudio.microsoft.com/downloads/`n" +
               "  with the 'Desktop development with C++' workload (or add that workload to your Visual Studio),`n" +
               "  then run this again.")
     }
