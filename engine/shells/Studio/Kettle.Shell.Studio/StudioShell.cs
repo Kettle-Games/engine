@@ -138,7 +138,10 @@ public sealed partial class StudioShell : IShell
         ItemGhost(input, renderer);
         TimeFrame();
         if (MeasureFrame(input)) { ui.End(); return; }   // Measure without the editor: nothing of it drawn
-        if (Panels == PanelMode.Focus) { FocusFrame(input, c, renderer); DragChip(); chrome.DrawTip(ui, c.Width); ui.End(); return; }
+        // F4 (or the run pill's Game) in the developer layout too: its Game view is the focus layout's, only the game
+        viewKeyTaken = false;
+        if (Panels != PanelMode.Focus && !ui.Typing && input.Tapped(ViewKeys.F4)) { SetGameView(!GameView); viewKeyTaken = true; }
+        if (Panels == PanelMode.Focus || GameView) { FocusFrame(input, c, renderer); DragChip(); chrome.DrawTip(ui, c.Width); ui.End(); return; }
         // docked edge to edge (Dark), or floating with the theme's margin round and between them (Frost)
         float m = Theme.Margin;
         var all = new Rect(0, 0, screenW, screenH).Inset(m);
@@ -188,6 +191,7 @@ public sealed partial class StudioShell : IShell
     /// <summary>The Game view (F4, the run pill's Game): only the game through its own camera, and the run pill.
     /// Play goes to it, Stop back to the Editor (EditorSpec 4.2).</summary>
     public bool GameView { get; private set; }
+    bool viewKeyTaken;   // F4 already handled this frame (the developer layout's)
     /// <summary>Q: picking only, no handles (W, E and R pick the gizmo's tool).</summary>
     public bool SelectOnly;
     /// <summary>X: the handles along the selection's own axes instead of the world's.</summary>
@@ -252,7 +256,7 @@ public sealed partial class StudioShell : IShell
         // Ctrl P: play or stop; F2: pause (before Play too); F3: one frame; F4: Editor | Game
         if (keys && input.Tapped(ViewKeys.P) && input.Is(ViewKeys.Ctrl)) { PlayStop(); keys = false; }
         if (keys && input.Tapped(ViewKeys.L) && input.Is(ViewKeys.Ctrl)) { ToggleSaveEdits(); keys = false; }
-        if (keys && input.Tapped(ViewKeys.F4)) SetGameView(!GameView);
+        if (keys && !viewKeyTaken && input.Tapped(ViewKeys.F4)) SetGameView(!GameView);
         // the run stopped (or someone in the session stopped it) in the Game view: back to the Editor
         if (GameView && ranLastFrame && !Running) SetGameView(false);
         ranLastFrame = Running;

@@ -5,6 +5,11 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 54 (F4 in the developer layout):** engine found `hotkey f4` did nothing in a headless script. Scripts and
+headless runs use the developer layout (PanelMode.All), which had no F4 and ignored the run pill's Game. It now shows
+the focus layout's Game view (only the game and the run pill), and F4 brings its panels back; editor-live-edit checks
+both ways.
+
 **Round 53 (one UI, U7; the editor's fonts):** the plan is in docs/UI.md. `bards-ui-pixels` (slow, local; needs Bards
 beside the engine and bards-convert's output) draws Bards' title, HUD, map, journal and settings in the built player
 and compares them with a baseline recorded before the merge, in the checks' cache (never in the repository); the

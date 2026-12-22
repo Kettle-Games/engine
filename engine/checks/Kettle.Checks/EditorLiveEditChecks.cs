@@ -156,6 +156,16 @@ static partial class EditorChecks
         studio.Frame(rest with { Down = ViewKeys.F4, Hit = ViewKeys.F4 }, c, null);
         Run(5);
         Expect.That(!studio.GameView && Shown("scene panel") && studio.Running, "F4: the Editor again, still running");
+        // the developer layout (scripts and headless runs) has the same Game view
+        studio.Panels = PanelMode.All;
+        studio.Frame(rest with { Down = ViewKeys.F4, Hit = ViewKeys.F4 }, c, null);
+        Run(5);
+        Expect.That(studio.GameView && Shown("game") && !Shown("tab Changes"), "F4 in the developer layout: Game, only the run pill");
+        studio.Frame(rest with { Down = ViewKeys.F4, Hit = ViewKeys.F4 }, c, null);
+        Run(5);
+        Expect.That(!studio.GameView && Shown("tab Changes") && studio.Running, "and F4 again: its panels");
+        studio.Panels = PanelMode.Focus;
+        Run(2);
 
         // the game's spawned objects in the hierarchy, marked runtime, with Keep
         k.Run("add Camera Spawner", Who.Script);
