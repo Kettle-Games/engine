@@ -1,10 +1,10 @@
 # The engine's CI. Lives in engine/ci/; the Coordinator places it in .github/workflows/ (outside this lane).
-# The repo is public, so standard runners are free: it runs on every push to `next` and the lane branches.
+# The repo is public, so standard runners are free: it runs on every push to `main` and the lane branches.
 # Started by hand (workflow_dispatch), the inputs choose which jobs run. Going over a budget fails like a test.
 name: engine
 on:
   push:
-    branches: [next, editor, render, net]
+    branches: [main, editor, render, net]
   workflow_dispatch:
     inputs:
       linux:
@@ -20,9 +20,9 @@ on:
         type: boolean
         default: true
 
-# A newer push to a lane branch cancels the run still going on an older one; on `next` every merge runs to the end.
+# A newer push to a lane branch cancels the run still going on an older one; on `main` every merge runs to the end.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/next' && github.sha || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || '' }}
   cancel-in-progress: true
 
 jobs:

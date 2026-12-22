@@ -11,6 +11,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 
 | What | File |
 |---|---|
+| **Taking over**: what to read, the user's standing decisions, the lanes and the workflow | [docs/Working.md](docs/Working.md) |
 | **The goals**: Kettle's flagship features, why our own engine, the costs | [docs/Goals.md](docs/Goals.md) |
 | **Waiting on you**: decisions, things only you can do, defaults to overturn | [engine/QUESTIONS.md](engine/QUESTIONS.md) (top) |
 | **The plan**: layers, formats, milestones and their checks | [engine/PLAN.md](engine/PLAN.md) |
@@ -55,6 +56,6 @@ are the summary. Anything for the user goes to "Waiting on you".
 
 ## Folders
 
-- `engine/`: Kettle (branch `next`, becoming `main` when the user says so).
-- `src/`, `hosts/`, `projects/`, `tests/`, `tools/` at the root: the old engine that runs Bards on `main` today.
+- `engine/`: Kettle (branch `main`; developed on `next` until 22 Dec 2026).
+- `src/`, `hosts/`, `projects/`, `tests/`, `tools/` at the root: the old engine that ran Bards before Kettle, kept for history.
   Its plan, status and questions are in [docs/archive/old-engine/](docs/archive/old-engine/), kept for history.
