@@ -9,6 +9,11 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 
 ## Start here
 
+**On Windows, no terminal needed:** double-click `Kettle Editor.cmd` (the editor on the Meadow example),
+`Play Bards.cmd` or `Bards in Studio.cmd` at the top of this folder. Each gets the latest Kettle first and offers to
+install what's missing. Don't have Kettle yet? Download [Get Kettle.cmd](https://github.com/Kettle-Games/engine/raw/main/Get%20Kettle.cmd)
+and double-click it.
+
 | What | File |
 |---|---|
 | **Taking over**: what to read, the user's standing decisions, the lanes and the workflow | [docs/Working.md](docs/Working.md) |
