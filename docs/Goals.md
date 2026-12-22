@@ -248,8 +248,10 @@ How: the systems that are clunky in other engines are rebuilt as data and comman
   deleted later, all undoable commands (`terrain-layers`). The first generator lays a road along points: a smooth
   curve, graded level across with banks, painted, in its own layer, one undo (`terrain-road`, `bards-terrain-road`); it can draw into the game's own road
   mask, so Bards' roads come out with their ruts and pebbles, and it mows the grass. A river generator cuts a bed
-  and banks and lays water (`terrain-river`).
-- **Terrain gap:** rivers drawn smoothly in the game's own water look; woods and other generators a game teaches.
+  and banks and lays the game's own water, clearing grass and props (`terrain-river`). A woods generator scatters
+  the game's own trees with natural spacing, undergrowth and forest floor, keeping off roads, rivers and slopes, drawn
+  by GPU instancing at 0 B a frame (`terrain-woods`).
+- **Terrain gap:** level of detail and draw distance for scattered props; more generators a game teaches.
 - **UI have:** flexbox layout, styles as data, SDF shapes, glass with a real blurred backdrop, gamepad focus, world
   and VR panels; the editor itself is built with it.
 - **UI gap:** one UI system for the editor and games (today two modules: the editor's `UI` and the games' `GameUI`),
