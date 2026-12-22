@@ -1,0 +1,2 @@
+# double-click launchers: Windows wants CRLF
+*.cmd text eol=crlf
