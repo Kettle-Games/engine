@@ -2,17 +2,18 @@
 
 ## Try it
 
-Bards on Kettle, on Windows, from a fresh clone: install the .NET 10 SDK and Visual Studio's C++ build tools, then
-from the repository's top folder run
+Bards on Kettle, on Windows: double-click Get Kettle.cmd (it puts engine, meadow and bards-kettle side by side in
+C:\Projects), install the .NET 10 SDK and Visual Studio's C++ build tools, then double-click Play Bards.cmd in
+C:\Projects\bards-kettle, or from that folder run
 
 ```powershell
-.\engine\ports\bards\try-bards.ps1
+.\try-bards.ps1
 ```
 
 It finds Bards at `C:\Projects\bards` (or takes a folder), only reads it, converts it into
 `%LOCALAPPDATA%\Kettle\bards`, builds the game and asks whether to play it or open it in the Studio editor.
-Linux and macOS: `./engine/ports/bards/try-bards.sh`. The steps, what you should see and the known gaps:
-[ports/bards/TryBards.md](ports/bards/TryBards.md).
+Linux and macOS: `./try-bards.sh` in bards-kettle. The steps, what you should see and the known gaps:
+TryBards.md in Kettle-Games/bards-kettle (Bards' port, beside this repository).
 
 **What to try first**
 1. Run the command, press **p**, then **Play Offline**. You're in Swell by the caravan and the horse.
@@ -733,7 +734,7 @@ runner; the UI overlay is now made only when a shell is used.
   - On converted Bards: the first copy is 1,119 files in 0.4 s, and a second machine joins and syncs in 14 s.
   - `live-sessions-share` runs on Windows CI too: a second copy joins by the printed link, at the machine's network
     address. Run twice, the second time only what changed is copied.
-  - How to, with the firewall prompts and what to expect: [ports/bards/TrySession.md](ports/bards/TrySession.md).
+  - How to, with the firewall prompts and what to expect: TrySession.md in bards-kettle.
 - Built Bards for two over 11.5 game minutes (`net-bards-soak`, Bards only): one hosts, one joins by the room code,
   both walk, ride, sing and open the caravan, map and journal. Memory stays flat (live heap +25 KB a game minute
   late in the run; the working set steady at about 0.5 GB) and so does bandwidth (2.0 KB/s one way, 0.7 KB/s the
@@ -756,7 +757,7 @@ runner; the UI overlay is now made only when a shell is used.
   - The SessionController replacement now goes through the manager's HostRoom, RoomCode and JoinRoom, and shows a
     Steam code when the lobby opens.
   - Checked against the stand-in Steam (`netcode-rooms`). The LAN path is unchanged (`net-bards-room`).
-  - Real Steam with two accounts is the user's check: [ports/bards/TrySession.md](ports/bards/TrySession.md#play-through-steam).
+  - Real Steam with two accounts is the user's check: TrySession.md in bards-kettle ("Play through Steam").
 
 **Not yet**
 - The joiner needs their own copy of the project (git); the session shares saved scenes, not project files.

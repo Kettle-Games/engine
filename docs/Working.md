@@ -23,8 +23,8 @@ git clone https://github.com/Kettle-Games/engine.git
 3. [engine/PLAN.md](../engine/PLAN.md): the layers, formats and milestones, and which lane owns each item.
 4. [engine/STATUS.md](../engine/STATUS.md): what works today, with pictures, and what runs on each platform.
 5. The lane's working log in `engine/notes/` (engine, editor, render, net): its detailed history.
-6. For Bards: [engine/ports/bards/README.md](../engine/ports/bards/README.md) and
-   [TryBards.md](../engine/ports/bards/TryBards.md).
+6. For Bards: README.md and TryBards.md in Kettle-Games/bards-kettle (Bards' port, private), cloned beside this
+   repository.
 
 ## 3. What the user has decided
 
@@ -34,7 +34,7 @@ These are standing decisions. Follow them, and don't reopen them unless the user
 - **Kettle is a general game engine, not a Bards engine.** Bards is its first game. Say "Bards running on Kettle". No
   Bards names or Bards-only behaviour goes in `engine/` (runtime, kernel, platform, modules, hosts, pipeline). A
   game's look and logic come through neutral engine features, converter mappings or the game's own folder
-  (`engine/ports/bards`).
+  (Bards' port, Kettle-Games/bards-kettle).
 - **Porting Bards:** its code isn't precious and its design is still changing. Keep the human decisions (gameplay,
   feel, look, content, tuning), and port the visuals, character controller, horse and caravan faithfully, so they
   look and feel the same. Rewrite messy or Unity-quirk code cleanly, and drop dead or dev-only code.
@@ -67,7 +67,7 @@ work, merges lanes into `main` and keeps the documents current.
 
 | Lane | Branch | Owns |
 |---|---|---|
-| Engine | pushes `main` directly | `engine/kernel`, `engine/runtime`, `engine/platform`, `engine/pipeline`, `engine/hosts/Player*`, `engine/checks` (the harness), `engine/ports`, the other modules (Terrain, Physics, Audio, Input, Animation, Capture, Unity, XR, GameUI), `engine/natives` |
+| Engine | pushes `main` directly | `engine/kernel`, `engine/runtime`, `engine/platform`, `engine/pipeline`, `engine/hosts/Player*`, `engine/checks` (the harness), Bards' port (Kettle-Games/bards-kettle), the other modules (Terrain, Physics, Audio, Input, Animation, Capture, Unity, XR, GameUI), `engine/natives` |
 | Editor | `editor` | `engine/shells`, `engine/hosts/Editor`, `engine/modules/UI` |
 | Render | `render` | `engine/modules/Render` (the renderer and shaders); terrain drawing, brushes and generators, through hooks in `engine/modules/Terrain` and the kernel |
 | Net | `net` | `engine/modules/Net`, `kettle serve`, `kettle mcp`, live sessions, history and changes (`engine/kernel`'s history files by agreement) |

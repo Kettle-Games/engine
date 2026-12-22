@@ -1,8 +1,0 @@
-<Project>
-  <!-- Bards' port checks, built into the engine's Kettle.Checks when this repository is beside the engine's (or listed
-       in KETTLE_GAMES): see the README. Paths.Game("KETTLE_BARDS_PORT", "bards-kettle") finds this folder. -->
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)**/*.cs" LinkBase="games/bards-kettle" />
-    <AssemblyMetadata Include="kettle-game:bards-kettle" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))" />
-  </ItemGroup>
-</Project>

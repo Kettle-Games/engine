@@ -158,7 +158,7 @@ public static class ShaderCompiler
     /// <summary>The projects whose details keep their SPIR-V beside them (as the engine's shaders do): the games and
     /// ports kept in their own repositories beside the engine's (a folder there with shaders/details and a
     /// kettle.project.json or port.json), those KETTLE_GAMES lists (separated by ;), and any under the engine's
-    /// <c>games/</c> and <c>ports/</c>.</summary>
+    /// <c>games/</c>.</summary>
     public static IEnumerable<string> KeptDetailProjects(string engineRoot)
     {
         static bool Kept(string p) => Directory.Exists(System.IO.Path.Combine(p, "shaders", "details"))
@@ -167,7 +167,7 @@ public static class ShaderCompiler
         var tops = new List<string>();
         string beside = System.IO.Path.GetFullPath(System.IO.Path.Combine(engineRoot, "..", ".."));
         tops.Add(beside);
-        foreach (string top in new[] { "games", "ports" }) tops.Add(System.IO.Path.Combine(engineRoot, top));
+        tops.Add(System.IO.Path.Combine(engineRoot, "games"));
         var found = new List<string>();
         foreach (string g in (Environment.GetEnvironmentVariable("KETTLE_GAMES") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             if (Directory.Exists(g)) found.Add(System.IO.Path.GetFullPath(g));

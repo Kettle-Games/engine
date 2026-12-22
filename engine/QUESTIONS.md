@@ -22,14 +22,13 @@ only in their notes. Below it, the judgement calls taken while working unattende
    build jobs, so we could drop our own packages ([natives/jolt/README.md](natives/jolt/README.md)).
 
 **Only you can do**
-- **Games split (22 Dec):** let the split lane's session attach Kettle-Games/bards-kettle (push) and
-  Kettle-Games/meadow (it was refused, and meadow wasn't visible yet). The engine side is on `split` and green.
-  Moving the port and Meadow out waits for this.
-8. **Try Bards on your PC** (`.\engine\ports\bards\try-bards.ps1`, [ports/bards/TryBards.md](ports/bards/TryBards.md)). Ultra (milestone 15)
+- **Games split (22 Dec):** let the split lane's session attach Kettle-Games/meadow (push) once it exists. Bards'
+  port has moved to Kettle-Games/bards-kettle; Meadow is still in `engine/games/Meadow` until then.
+8. **Try Bards on your PC** (`Play Bards.cmd` or `.\try-bards.ps1` in `C:\Projects\bards-kettle`, its TryBards.md; Get Kettle.cmd fetches it). Ultra (milestone 15)
    waits for this.
 9. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
    places, a sunset at a known hour.
-10. **Second machine, Steam and devices:** a two-machine session ([ports/bards/TrySession.md](ports/bards/TrySession.md)), a Steam
+10. **Second machine, Steam and devices:** a two-machine session (TrySession.md in bards-kettle), a Steam
    test with two accounts, a real headset. You have an iPhone and an Apple developer account: what's left is a
    signing key and provisioning profile from it, added as CI secrets, for builds that install on your iPhone.
 11. **Two branches waiting for you:** `claude/dreamy-ride-9ngtos` (`docs/Authorship.md`) and
@@ -38,8 +37,8 @@ only in their notes. Below it, the judgement calls taken while working unattende
 **Defaults taken that you can overturn**
 12. HDR output off by default. The editor follows your spec over the boards in four places (Play an equal third of
     the run pill; the camera list centred on its button; Terrain in the tool pill; Move the default tool). Go Mono
-    (BSD) for monospace text. Bards' look numbers kept as Kettle's own documented defaults. The Bards port folder
-    inside `engine/` (`engine/ports/bards`).
+    (BSD) for monospace text. Bards' look numbers kept as Kettle's own documented defaults. Bards' port in its own
+    repository, Kettle-Games/bards-kettle (private), outside the engine's.
 
 **Decided 21 Dec** (for the record): physics stays on Jolt, built ourselves for iPhone and the web as our own NuGet
 package, with no Evergine. Kettle is a general engine; Bards-only code moves to its port folder. The net lane builds
@@ -361,7 +360,7 @@ From 19 Dec each lane writes its new notes in its own file in [notes/](notes/REA
   relies on the colour clamp (it can look soft while it moves). Motion vectors come with skinned animation.
 - FSR's RCAS sharpening defaults to 1 stop below the most, not AMD's 0.2: with 0.2 the upscaled picture came out
   half again as sharp as the full-size one (overshoot on soft, foggy scenes). `SceneRenderer.Sharpness` changes it.
-- Milestone 13: converted Bards content isn't committed. `engine/games/Bards/` is ignored by git (its port, port.json and replacements/, is in `engine/ports/bards/`), and the checks
+- Milestone 13: converted Bards content isn't committed. `engine/games/Bards/` is ignored by git (its port, port.json and replacements/, is in Bards' port repository, Kettle-Games/bards-kettle), and the checks
   convert into a scratch folder. Bards' licence isn't written down, and the engine repository may be public. Pictures
   of the converted Bards are in `docs/status` (m13-overworld*.png), as for other milestones; they can come out if
   Bards should stay private.
@@ -505,7 +504,7 @@ The user's guidance (relayed 2026-12-19): keep the human decisions (gameplay rul
 numbers, names players see), not the "how". The visuals, the character controller, the horse, the caravan and most
 systems are the reference and port **faithfully**: the same numbers, timings, camera and look. Only dev tools,
 scaffolding, duplicated code and code that works around Unity are rewritten **cleanly**. The plan lives in
-`ports/bards/port.json`; replacements live in `ports/bards/replacements/`. Each choice is listed here to overrule.
+bards-kettle's `port.json`; replacements live in its `replacements/`. Each choice is listed here to overrule.
 
 - **SoundGym dropped** (`Assets/Scripts/SoundGym/`, 279 of the compiler errors): an IMGUI sound-testing tool for
   development. Kettle won't grow IMGUI for it. It can be rebuilt on GameUI if wanted.
@@ -583,7 +582,7 @@ scaffolding, duplicated code and code that works around Unity are rewritten **cl
   (as Unity always does). A Local/Global switch for rotate can come with the inspector work.
 - The Kettle.Shell module budget is now 96 KB (was 64): it's editor-only and never ships in a game.
 - **Input glyphs**: Kettle-Games/core's InputFamily, InputFamilies, InputGlyphs and InputGlyphsSO (Bards takes them
-  from the com.kettle.inputicons package) are replacements in `ports/bards/replacements/InputIcons/`, on Kettle's
+  from the com.kettle.inputicons package) are replacements in bards-kettle's `replacements/InputIcons/`, on Kettle's
   input: the pad's make comes from SDL (`Gamepad.make`) instead of Unity layout names, and a pad's face buttons are
   named for its make ("Cross"). Quest is the family on Android. The glyph table (Resources/InputGlyphs.asset) and its
   sprites don't load yet: data assets and sprites are the converter's next piece, and until then prompts show the

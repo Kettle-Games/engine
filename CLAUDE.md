@@ -12,7 +12,10 @@ project at `C:\Projects\bards` on the user's PC) is the first game being brought
 - **Never modify `C:\Projects\bards`.** Kettle reads Bards' scripts and assets in place. If something can't be
   solved in Kettle, write it under "Waiting on you" in `engine/QUESTIONS.md`.
 - **No Bards-specific code or names in the engine** (runtime, kernel, platform, modules, hosts, pipeline). Bards-only
-  parts live in `engine/ports/bards`.
+  parts live in Bards' port, its own repository Kettle-Games/bards-kettle (beside the engine: `../bards-kettle`).
+- **Games live in their own repositories**, never in this one: Meadow is Kettle-Games/meadow (`../meadow`, pinned for
+  CI in `engine/checks/meadow.ref`), Bards' port is Kettle-Games/bards-kettle. Only small fixtures under
+  `engine/checks/fixtures`.
 - **Porting Bards:** keep its look, feel and tuning (visuals, character controller, horse, caravan faithfully).
   Rewrite its messy code cleanly rather than growing Unity compatibility for one-off quirks.
 - **Don't copy Unity's source** (UnityCsReference, URP/Core shader includes, NGO): their licences forbid it.

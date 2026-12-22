@@ -3,5 +3,5 @@ obj/
 .artifacts/
 .kettle/
 build/
-# converted Bards content stays out of git (an older layout converted into games/Bards); its port (ports/bards) is ours
+# converted game content stays out of git (an older layout converted Bards into games/Bards); ports live in their own repositories
 games/Bards/

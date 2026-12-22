@@ -280,7 +280,7 @@ Not flagship goals, but rules every design keeps (from the 2026-12-18 vision, no
 
 - **A general engine.** One of each part, for any of the user's games: 3D now, 2D later, any genre. Bards is the
   first game and the proving ground, never the definition: what only one game needs lives in that game's port
-  folder (`engine/ports/<game>`) or an optional module, and a check fails if a game's name appears in engine code.
+  repository (Bards' port is Kettle-Games/bards-kettle, beside the engine's) or an optional module, and a check fails if a game's name appears in engine code.
 - **Familiar to Unity developers.** Components, Start/Update, Transform and prefabs, so the first week is mostly
   recognition. The Unity converter is a bridge for bringing projects in, not the foundation.
 - **Saved and live are separate.** Commands change the saved data; the running game is derived from it and can be

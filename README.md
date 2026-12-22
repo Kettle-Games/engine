@@ -9,10 +9,17 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 
 ## Start here
 
-**On Windows, no terminal needed:** double-click `Kettle Editor.cmd` (the editor on the Meadow example),
-`Play Bards.cmd` or `Bards in Studio.cmd` at the top of this folder. Each gets the latest Kettle first and offers to
-install what's missing. Don't have Kettle yet? Download [Get Kettle.cmd](https://github.com/Kettle-Games/engine/raw/main/Get%20Kettle.cmd)
-and double-click it.
+**On Windows, no terminal needed:** download [Get Kettle.cmd](https://github.com/Kettle-Games/engine/raw/main/Get%20Kettle.cmd)
+and double-click it. It puts the engine, Meadow (the example game) and Bards' port side by side in `C:\Projects`
+(`engine`, `meadow`, `bards-kettle`). Then double-click `Kettle Editor.cmd` here (the editor on a copy of Meadow), or
+`Play Bards.cmd` / `Bards in Studio.cmd` in `C:\Projects\bards-kettle`. Each gets the latest copies first and offers
+to install what's missing.
+
+**Games live in their own repositories**, beside this one: [Kettle-Games/meadow](https://github.com/Kettle-Games/meadow)
+(the engine's test game; CI checks it out at the commit [engine/checks/meadow.ref](engine/checks/meadow.ref) names)
+and Kettle-Games/bards-kettle (Bards' port, private). The engine's repository holds the engine and small test
+fixtures only. A game's `checks/kettle-checks.props` puts its own checks into the engine's check runner when it is
+beside the engine (or listed in `KETTLE_GAMES`); `KETTLE_MEADOW` and `KETTLE_BARDS_PORT` point elsewhere.
 
 | What | File |
 |---|---|
@@ -21,7 +28,7 @@ and double-click it.
 | **Waiting on you**: decisions, things only you can do, defaults to overturn | [engine/QUESTIONS.md](engine/QUESTIONS.md) (top) |
 | **The plan**: layers, formats, milestones and their checks | [engine/PLAN.md](engine/PLAN.md) |
 | **What works today**: per milestone, with pictures; what runs on each platform | [engine/STATUS.md](engine/STATUS.md) |
-| **Try it**: Bards on your PC; a shared session | [engine/ports/bards/TryBards.md](engine/ports/bards/TryBards.md), [engine/ports/bards/TrySession.md](engine/ports/bards/TrySession.md) |
+| **Try it**: Bards on your PC; a shared session | TryBards.md and TrySession.md in Kettle-Games/bards-kettle |
 | **Rules for agents** working in this repository | [CLAUDE.md](CLAUDE.md) |
 | **Driving Kettle as an agent** (`kettle mcp`, for Claude Code, voice and AI tools): run, look, change, check, undo | [engine/docs/Agents.md](engine/docs/Agents.md) |
 
@@ -48,7 +55,7 @@ and double-click it.
 | Voice tools on Windows that can drive Kettle live (OpenAI Skydive, Codex voice, Claude Code `/voice`) | [engine/docs/research/voice-tools.md](engine/docs/research/voice-tools.md) |
 | Jolt built ourselves for iPhone and the browser: why nobody had, how, upkeep | [engine/natives/jolt/README.md](engine/natives/jolt/README.md) |
 | The Unity API Bards uses (for the converter) | [engine/docs/bards-unity-api.md](engine/docs/bards-unity-api.md) |
-| Bards' port: what is Bards-only and lives outside the engine | [engine/ports/bards/README.md](engine/ports/bards/README.md) |
+| Bards' port: what is Bards-only and lives outside the engine | README.md in Kettle-Games/bards-kettle (private), beside this repository |
 | Libraries and their licences | [engine/THIRD_PARTY.md](engine/THIRD_PARTY.md) |
 
 ## Working logs
