@@ -1,4 +1,0 @@
-{ "id": "gltf-import", "title": "Import the test model", "who": "agent", "state": "done",
-  "branch": "agent/gltf", "updated": "2026-12-18T10:30:00Z",
-  "landed": ["M14 glTF import: reader, GltfImport, ModelAnimator"],
-  "screenshots": ["../../docs/status/gltf-poses.png", "../../docs/status/gltf-import-close.png"] }
