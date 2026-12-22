@@ -52,6 +52,11 @@ public sealed class UiOverlay : IBackdropOverlay, IDisposable, IPictureAtlas
     /// <summary>The grey behind an asset's picture (the thumbnail stage's backdrop, and a tile still waiting for one).</summary>
     public static readonly Color PictureBackdrop = new(0.23f, 0.25f, 0.28f);
     public int PictureSlots => PictureColumns * PictureRows;
+    /// <summary>Under the square tiles, wide pictures two to a row (<see cref="IPictureAtlas.WideWidth"/> ×
+    /// <see cref="IPictureAtlas.WideHeight"/>): the atlas is 1024 × 1600.</summary>
+    public const int WideColumns = 2, WideRows = 2;
+    public int WideSlots => WideColumns * WideRows;
+    const int AtlasW = PictureColumns * PictureSize, AtlasH = PictureRows * PictureSize + WideRows * IPictureAtlas.WideHeight;
     GpuTexture pictures;
     byte[] pictureMirror;          // the whole atlas on the CPU, streamed whole when a tile changes
     bool picturesDirty;
@@ -61,27 +66,50 @@ public sealed class UiOverlay : IBackdropOverlay, IDisposable, IPictureAtlas
     public void SetPicture(int slot, ReadOnlySpan<byte> rgba)
     {
         if ((uint)slot >= (uint)PictureSlots) throw new ArgumentOutOfRangeException(nameof(slot));
-        int stride = PictureColumns * PictureSize * 4, row = PictureSize * 4;
+        int row = PictureSize * 4;
         if (rgba.Length < PictureSize * row) throw new ArgumentException($"a picture is {PictureSize}x{PictureSize} RGBA8");
+        Put(rgba, slot % PictureColumns * PictureSize, slot / PictureColumns * PictureSize, PictureSize, PictureSize);
+    }
+
+    /// <summary>Puts a wide picture (RGBA8, sRGB, <see cref="IPictureAtlas.WideWidth"/> × <see cref="IPictureAtlas.WideHeight"/>)
+    /// in wide slot <paramref name="slot"/>; like <see cref="SetPicture"/>, when a picture is made, not per frame.</summary>
+    public void SetWidePicture(int slot, ReadOnlySpan<byte> rgba)
+    {
+        if ((uint)slot >= (uint)WideSlots) throw new ArgumentOutOfRangeException(nameof(slot));
+        const int w = IPictureAtlas.WideWidth, h = IPictureAtlas.WideHeight;
+        if (rgba.Length < w * h * 4) throw new ArgumentException($"a wide picture is {w}x{h} RGBA8");
+        Put(rgba, slot % WideColumns * w, PictureRows * PictureSize + slot / WideColumns * h, w, h);
+    }
+
+    void Put(ReadOnlySpan<byte> rgba, int x, int y, int w, int h)
+    {
+        int stride = AtlasW * 4, row = w * 4;
         bool first = pictureMirror == null;
-        pictureMirror ??= new byte[stride * PictureRows * PictureSize];
-        int x0 = slot % PictureColumns * row, y0 = slot / PictureColumns * PictureSize;
-        for (int y = 0; y < PictureSize; y++) rgba.Slice(y * row, row).CopyTo(pictureMirror.AsSpan((y0 + y) * stride + x0, row));
+        pictureMirror ??= new byte[stride * AtlasH];
+        for (int j = 0; j < h; j++) rgba.Slice(j * row, row).CopyTo(pictureMirror.AsSpan((y + j) * stride + x * 4, row));
         if (first)
         {
             device.WaitIdle();
             pictures.Dispose();
-            pictures = device.CreateTexture(PictureColumns * PictureSize, PictureRows * PictureSize, GpuFormat.Rgba8Srgb, pictureMirror, "ui pictures");
+            pictures = device.CreateTexture(AtlasW, AtlasH, GpuFormat.Rgba8Srgb, pictureMirror, "ui pictures");
         }
         else picturesDirty = true;
+    }
+
+    public Rect WidePictureUv(int slot)
+    {
+        const int w = IPictureAtlas.WideWidth, h = IPictureAtlas.WideHeight;
+        float tx = 0.5f / AtlasW, ty = 0.5f / AtlasH;
+        float x = slot % WideColumns * w / (float)AtlasW, y = (PictureRows * PictureSize + slot / WideColumns * h) / (float)AtlasH;
+        return new Rect(x + tx, y + ty, (float)w / AtlasW - 2 * tx, (float)h / AtlasH - 2 * ty);
     }
 
     /// <summary>Tile <paramref name="slot"/>'s texture coordinates (0..1 over the atlas, before the shader's +2).</summary>
     public Rect PictureUv(int slot)
     {
-        float w = 1f / PictureColumns, h = 1f / PictureRows;
+        float w = (float)PictureSize / AtlasW, h = (float)PictureSize / AtlasH;
         // half a texel in from the edges, so linear filtering never bleeds a neighbour in
-        float tx = 0.5f / (PictureColumns * PictureSize), ty = 0.5f / (PictureRows * PictureSize);
+        float tx = 0.5f / AtlasW, ty = 0.5f / AtlasH;
         return new Rect(slot % PictureColumns * w + tx, slot / PictureColumns * h + ty, w - 2 * tx, h - 2 * ty);
     }
 

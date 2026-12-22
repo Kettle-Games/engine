@@ -48,7 +48,7 @@ static partial class EditorChecks
         var k = rig.K;
         Expect.That(k.Run("select World/Oak", Who.Check).Ok, "select the oak");
         string[] levelLabels = { "Select", "Pine", "Undo", "Save", "tab Inspector", "tab History", "x +", "turn -", "grid 2", "Delete" };
-        string[] studioLabels = { "Save", "Step", "new object", "hierarchy World/Oak", "tab Console", "inspector name", "inspector parent", "add component", "inspector delete" };
+        string[] studioLabels = { "Checkpoint", "Step", "new object", "hierarchy World/Oak", "tab Console", "inspector name", "inspector parent", "add component", "inspector delete" };
         try
         {
             foreach (var theme in ThemeData.BuiltIn) { Theme.Use(ThemeData.Load(theme)); Scales(k, levelLabels, studioLabels, theme); }
@@ -419,7 +419,7 @@ static partial class EditorChecks
                     shell.Frame(Idle, c, null);
                     shell.Frame(Idle, c, null);
                     Fits(c, $"{name} {shell.Name}");
-                    var save = shell.Find("Save")!.Value;
+                    var save = shell.Find(shell is StudioShell ? "Checkpoint" : "Save")!.Value;
                     float m = Theme.Margin;
                     Expect.That(name == "frost" ? save.Y >= m && shell.ViewRect.X > 190 + m : save.Y < 12, $"{name} {shell.Name}: the top bar {(m > 0 ? "floats" : "is docked")} (Save at {save})");
                     if (shell is StudioShell)
