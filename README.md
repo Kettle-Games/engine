@@ -44,7 +44,7 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 | Jolt built ourselves for iPhone and the browser: why nobody had, how, upkeep | [engine/natives/jolt/README.md](engine/natives/jolt/README.md) |
 | The Unity API Bards uses (for the converter) | [engine/docs/bards-unity-api.md](engine/docs/bards-unity-api.md) |
 | Bards' port: what is Bards-only and lives outside the engine | [engine/ports/bards/README.md](engine/ports/bards/README.md) |
-| Libraries and their licences | [engine/THIRD_PARTY.md](engine/THIRD_PARTY.md) (Kettle), [THIRD_PARTY.md](THIRD_PARTY.md) (the old engine) |
+| Libraries and their licences | [engine/THIRD_PARTY.md](engine/THIRD_PARTY.md) |
 
 ## Working logs
 
@@ -57,5 +57,6 @@ are the summary. Anything for the user goes to "Waiting on you".
 ## Folders
 
 - `engine/`: Kettle (branch `main`; developed on `next` until 22 Dec 2026).
-- `src/`, `hosts/`, `projects/`, `tests/`, `tools/` at the root: the old engine that ran Bards before Kettle, kept for history.
+- The old engine that ran Bards before Kettle was removed on 22 Dec 2026; it is in the git history (before that
+  date's "Remove the old engine" commit).
   Its plan, status and questions are in [docs/archive/old-engine/](docs/archive/old-engine/), kept for history.

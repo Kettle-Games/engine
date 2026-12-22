@@ -1,4 +1,0 @@
-{ "commands": [
-  { "f": 150, "do": "editor", "open": true, "terrain": true, "game-input": false, "brush-at": "760,610", "brush-radius": "16" },
-  { "f": 151, "do": "terrain-layer", "add": "Paths" }
-] }

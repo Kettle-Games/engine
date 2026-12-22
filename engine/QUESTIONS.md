@@ -7,10 +7,8 @@ only in their notes. Below it, the judgement calls taken while working unattende
 ## Waiting on you (kept current; last updated 22 Dec 2026)
 
 **Decisions**
-1. **After Kettle became `main`** (your call, 22 Dec: `next` merged into `main` keeping its history, then removed):
-   the old engine's folders at the root (`src/`, `hosts/`, `projects/`, `tests/`, `tools/`) are kept for now. Remove
-   them? And where is Bards authored from now: Unity, reconverted each time (today), or the converted project
-   ([docs/ReplacingMain.md](docs/ReplacingMain.md) §4)?
+1. **Where Bards is authored now** that Kettle is `main` (22 Dec; the old engine was removed, kept in history): Unity,
+   reconverted each time (today), or the converted project ([docs/ReplacingMain.md](docs/ReplacingMain.md) §4)?
 2. **Share-ready MP4 without ffmpeg** (goal 4): build an encoder ourselves as our own NuGet package, or use each
    platform's own encoder (Media Foundation, VideoToolbox, Android's MediaCodec).
 3. **The web build:** build SDL for the browser ourselves, the same narrow exception as Jolt ([docs/Web.md](docs/Web.md)).
