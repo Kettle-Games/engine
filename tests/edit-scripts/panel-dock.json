@@ -1,6 +1,0 @@
-{ "commands": [
-  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [14] },
-  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
-  { "f": 30, "do": "editor", "mode": "edit" },
-  { "f": 31, "do": "editor", "history": "true" }
-] }

@@ -1,8 +1,0 @@
-{ "commands": [
-  { "f": 3, "do": "call", "component": "DayNightCycle", "method": "SetHour", "args": [13] },
-  { "f": 4, "do": "call", "component": "DayNightCycle", "method": "SetPaused", "args": [true] },
-  { "f": 5, "do": "editor", "open": "true" },
-  { "f": 6, "do": "plan-window", "open": "true", "select": "Canyon Wall" },
-  { "f": 140, "do": "terrain-regen" },
-  { "f": 150, "do": "plan-report" }
-] }
