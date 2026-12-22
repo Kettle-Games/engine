@@ -105,9 +105,10 @@ be re-rendered offline, perfectly, at any size and framing, with sound in lockst
     quality in the background (`capture-clip`).
   - **Social presets:** `capture social vertical|square|wide`, with the camera reframed to keep what was seen, not
     cropped, the UI on or off, length limits, and −14 LUFS loudness (`capture-social`).
+  - Clips after long sessions save quickly: a standby process follows the game about 150 s behind, so a clip draws
+    only its last minutes (after 10 minutes, 37 s instead of 85 s), byte-identical to a render from the start
+    (`capture-clip-standby`).
 - **Gap:**
-  - A clip after a long session is slow to save (about 45 s after 10 minutes of play, 4.5 min after an hour),
-    because it re-runs from the start; periodic snapshots would fix it.
   - **Share-ready MP4 without installing anything:** today `--mp4` needs the user's own ffmpeg. **Blocked** on a
     decision: no encoder has a NuGet package (open question: our own NuGet build of an encoder, or the platform's
     own encoder APIs, Media Foundation on Windows and VideoToolbox on Mac).
@@ -166,8 +167,9 @@ kept per object ("Save play mode edits"); a script moving something is never mis
     version kept (`outside-assets`).
   - Rewind to a time ("ten minutes ago", "14:32", a checkpoint): the open scenes, one object and its children, or one
     file, keeping later unrelated edits, as one undoable step (`rewind`).
-- **Gap:**
-  - The renderer and audio reloading a texture or sound live when it changes outside Kettle.
+  - Textures, models, materials and sounds changed outside Kettle reload live in the running game
+    (`render-outside-reload`).
+- **Gap:** none known.
 
 ## 7. Outside AI tools drive the game live, voice included
 
@@ -219,7 +221,9 @@ and then it comes back as data with both values to pick from.
   - Restore for files that aren't open, one undoable step, IDs kept, Git LFS files whole (`changes-restore-closed`).
   - Pictures of what changed: before and after, incoming changes, and conflicts side by side (mine | theirs) with the
     changed objects outlined (`changes pictures`, `changes-pictures`).
-- **Gap:** those pictures shown in the Changes panel (editor).
+  - Those pictures in Studio: the History popover's "since the last checkpoint" row opens a Changes window
+    (`editor-changes-pictures`).
+- **Gap:** none known.
 
 ## 10. Lean, fast, and yours
 

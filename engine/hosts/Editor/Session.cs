@@ -229,7 +229,14 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     public Kettle.Capture.ReplayBuffer Replay { get; private set; }
 
     /// <summary>Starts the replay buffer (the editor's window and kettle mcp; an offline render plays its own input).</summary>
-    public void KeepReplay() => Replay ??= new Kettle.Capture.ReplayBuffer().Attach(Runtime);
+    public void KeepReplay()
+    {
+        if (Replay != null) return;
+        Replay = new Kettle.Capture.ReplayBuffer().Attach(Runtime);
+        standby = ClipStandby.Attach(this, Replay);   // a clip after a long session runs on from a standby (goal 4)
+    }
+
+    ClipStandby standby;
 
     // `capture clip` and `capture social`: the buffer's run written beside the clip, then rendered offline by another
     // kettle (the editor keeps running): clip.input, clip.steps, render.log, then the masters and manifest.json
@@ -248,6 +255,21 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
         else if (Device != null) { args.Add("--size"); args.Add($"{Device.Width & ~1}x{Device.Height & ~1}"); }
         if (!o.Ui) { args.Add("--layers"); args.Add("no-ui"); }
         if (o.Mp4) args.Add("--mp4");
+        string what = o.Social != null ? $"{o.Social} " : "";
+        string length = double.IsFinite(o.Seconds) ? $"the last {o.Seconds.ToString("0.#", inv)} s" : "the preset's longest";
+        double seconds = o.Social != null ? Kettle.Capture.SocialPreset.Find(o.Social).Length(double.IsFinite(o.Seconds) ? o.Seconds : double.MaxValue, out _) : o.Seconds;
+        if (double.IsFinite(seconds) && standby != null && standby.TryClip(args.Skip(1).ToList(), buffer.FrameSecondsAgo(seconds), folder, code =>
+            {
+                Log.Info($"clip {(code == 0 ? "ready" : "failed (see render.log)")}: {folder}");
+            }))
+            return $"{what}clip of {length} of {buffer.Seconds.ToString("0.#", inv)} s played → {folder} (rendering in the background from the standby re-run; manifest.json when done)";
+        RenderInBackground(args, folder);
+        return $"{what}clip of {length} of {buffer.Seconds.ToString("0.#", inv)} s played → {folder} (rendering in the background; manifest.json when done)";
+    }
+
+    /// <summary>Renders a clip from the start in another kettle (the editor keeps running); its output in render.log.</summary>
+    void RenderInBackground(List<string> args, string folder)
+    {
         string exe = Environment.ProcessPath ?? "kettle";
         var psi = new System.Diagnostics.ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true };
         if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) psi.ArgumentList.Add(typeof(Session).Assembly.Location);
@@ -259,9 +281,6 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
         p.Exited += (_, _) => { lock (log) { log.WriteLine($"exit {p.ExitCode}"); log.Dispose(); } Log.Info($"clip {(p.ExitCode == 0 ? "ready" : "failed (see render.log)")}: {folder}"); };
         p.Start();
         p.BeginOutputReadLine(); p.BeginErrorReadLine();
-        string what = o.Social != null ? $"{o.Social} " : "";
-        string length = double.IsFinite(o.Seconds) ? $"the last {o.Seconds.ToString("0.#", inv)} s" : "the preset's longest";
-        return $"{what}clip of {length} of {buffer.Seconds.ToString("0.#", inv)} s played → {folder} (rendering in the background; manifest.json when done)";
     }
 
     /// <summary>Opens the project, compiles its scripts and starts its first scene. Deterministic sessions run every
@@ -391,6 +410,7 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     {
         if (Capture != null) Log.Info("capture: " + StopCapture());
         Replay?.Detach();
+        standby?.Dispose();
         if (Client != null) { Client.Leave(); Client.Dispose(); }
         Runtime.System<Kettle.Audio.AudioSystem>()?.Dispose();   // before the device, which shuts SDL down
         Renderer?.Dispose();

@@ -68,7 +68,7 @@ static class ChangesPicturesChecks
             {
                 Ok(bo, "changes setup");
                 // ada: the Oak moved and painted green, shared; bo: the Oak painted blue, checkpointed (a conflict to come)
-                Ok(ada, "set World/Oak.Transform.localPosition (-3, 0, 2)");
+                Ok(ada, "set World/Oak.Transform.localPosition (-3, 1, 2)");
                 Ok(ada, "set World/Oak.Shape.color #00FF00");
                 Ok(ada, "changes save \"ada: the oak over there, green\"");
                 Ok(ada, "changes share");
