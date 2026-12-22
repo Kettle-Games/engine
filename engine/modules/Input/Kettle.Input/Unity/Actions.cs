@@ -62,9 +62,27 @@ public sealed class InputAction : IDisposable
 
     public event Action<CallbackContext> started, performed, canceled;
 
+    // actions outlive the scripts that listen to them (an .inputactions asset is loaded once per process, and Unity
+    // scripts often subscribe in Awake and never let go): when scripts are reloaded or Play loads them afresh, their
+    // handlers move to the new code's objects, or go (ScriptHandlers), so input never reaches the old, switched-off ones
+    static readonly List<WeakReference<InputAction>> all = new();
+
+    static InputAction() => ScriptHandlers.Owner(a =>
+    {
+        lock (all)
+            for (int i = all.Count - 1; i >= 0; i--)
+            {
+                if (!all[i].TryGetTarget(out var x)) { all.RemoveAt(i); continue; }
+                x.started = ScriptHandlers.Without(x.started, a);
+                x.performed = ScriptHandlers.Without(x.performed, a);
+                x.canceled = ScriptHandlers.Without(x.canceled, a);
+            }
+    });
+
     public InputAction(string name = null, InputActionType type = InputActionType.Value, string binding = null,
         string interactions = null, string processors = null, string expectedControlType = null)
     {
+        lock (all) all.Add(new WeakReference<InputAction>(this));
         this.name = name ?? "";
         this.type = type;
         this.interactions = interactions;
