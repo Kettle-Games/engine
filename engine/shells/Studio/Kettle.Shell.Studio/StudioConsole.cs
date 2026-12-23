@@ -100,8 +100,9 @@ public sealed partial class StudioShell
             // a fault's stack comes as the next info line, each frame indented
             if (level == "info" && text.StartsWith("  ", StringComparison.Ordinal) && lastFault is { Stack: null } f)
             {
-                f.Stack = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).ToArray();
-                f.Frames = f.Stack.Select(Frame).ToArray();
+                var stack = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).ToArray();
+                f.Frames = stack.Select(Frame).ToArray();
+                f.Stack = stack;   // last: the window reads both from the frame's own thread, by the stack's length
                 FindLine(f);
                 f.Changed();
                 lastFault = null;
@@ -430,11 +431,11 @@ public sealed partial class StudioShell
                 Log.Info(Commands.LastAnswer);
             }
         }
-        if (pane)
+        if (pane && ConsoleChosen is { } shown)   // the list's click may just have let go of it
         {
             var p = new Rect(r.Right - pad - paneW, top, paneW, bottom - top);
             c.Fill(new Rect(p.X - 12, top, 1, bottom - top), new Color(1, 1, 1, 0.10f));
-            ConsolePane(p, ConsoleChosen);
+            ConsolePane(p, shown);
         }
         c.Clip(was);
     }
