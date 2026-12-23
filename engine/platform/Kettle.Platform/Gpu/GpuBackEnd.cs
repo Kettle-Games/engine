@@ -45,6 +45,9 @@ internal abstract unsafe class GpuBackEnd
     public abstract nint EndFrame(SDL_Window* window, GpuTexture present, bool fence);
     public abstract void EndFrameAndRead(GpuTexture target, Span<byte> into);
     public abstract void SubmitAndWait();
+    /// <summary>Ends a frame that threw: closes its pass if one is open, submits what was recorded without showing it,
+    /// and leaves no command buffer behind. Does nothing if the frame was submitted already; never throws.</summary>
+    public abstract void Abandon(bool inPass);
     /// <summary>Streams bytes into a buffer at <paramref name="offset"/>; <paramref name="whole"/> may cycle it.</summary>
     public abstract void Upload(GpuBuffer b, ReadOnlySpan<byte> data, int offset, bool whole);
     /// <summary>Pixels [x, x + w) of rows [y, y + rows), tightly packed in <paramref name="pixels"/>.</summary>

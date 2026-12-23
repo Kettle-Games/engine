@@ -1,4 +1,4 @@
-using System.Text;
+using System.Text.Unicode;
 using SDL;
 using static SDL.SDL3;
 
@@ -39,7 +39,9 @@ public static unsafe class TextInput
             int len = 0;
             while (s[len] != 0) len++;
             if (len == 0) return;
-            count += Encoding.UTF8.GetChars(new ReadOnlySpan<byte>(s, len), typed.AsSpan(count, Math.Min(typed.Length - count, len)));
+            // what fits: a long paste or a burst from an input method in one frame can hold more than the buffer
+            Utf8.ToUtf16(new ReadOnlySpan<byte>(s, len), typed.AsSpan(count), out _, out int chars);
+            count += chars;
         }
         else if (e->Type == SDL_EventType.SDL_EVENT_KEY_DOWN)
         {
