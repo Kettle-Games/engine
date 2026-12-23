@@ -69,7 +69,7 @@ The first fix is to have `scripts-report.md` list each of these, before building
 
 ## 2. Design questions
 
-Each question has 2–3 options, a recommendation (**Rec.**) and who builds it. "Yours" means it needs the user's
+Each question (D1–D23) has 2–3 options, a recommendation (**Rec.**) and who builds it. "Yours" means it needs the user's
 decision.
 
 ### D1. Where Unity's oddities live
@@ -291,6 +291,90 @@ continues on the thread pool. Size M, engine lane.
 | Addressables | Skip; convert to Resources-style paths |
 | UnityEditor in game code | Leave to the port; the report lists each use |
 | Area lights, occlusion culling, static batching | Skip; they don't change how a game plays |
+
+### D23. Editing in both Unity and Kettle (Bards first)
+
+For now the user edits Bards in both editors. Unity stays the source. The converted project
+(`Kettle-Games/bards-kettle`) gets edited in Kettle too. Converting from Unity again must not lose Kettle's edits.
+
+**What already makes this possible:**
+
+| Part | Where |
+|---|---|
+| Stable IDs: each object's ID is a hash of its Unity scene GUID and file ID | `Conv/UnityConverter.cs` `Id()` |
+| A three-way merge of scenes, prefabs and JSON by object and component ID, one property at a time | `kernel/Kettle.Kernel/Merge.cs` (goal 9) |
+| A `kettle` git merge driver, conflicts in the Changes panel | `kettle merge-driver`, `changes-*` checks |
+| Kettle edits are kernel commands with history | goal 6 |
+
+**The options:**
+
+| Option | How | For | Against |
+|---|---|---|---|
+| **A. Replay** | Kettle's edits are kept as kernel commands keyed by stable IDs, and replayed onto each new conversion | uses the history as it is | commands depend on what came before them; the list only grows; hard to see what's kept |
+| **B. Vendor branch** | bards-kettle keeps a `unity` branch of pure conversions. A reconversion commits there, then is merged into `main` with Kettle's merge | the parts exist; plain git; every change reviewable | needs the last pure conversion kept (the branch) |
+| **C. Overlay files** | the converted scene is never edited; Kettle writes its edits to a separate overrides file per scene | clean split | every scene becomes two files; the editor and kernel must write to the overlay; doesn't fit the one-file format |
+
+**Rec.: B.** It is how vendor branches already work in git, and Kettle has the merge.
+
+**How B works:**
+
+1. `kettle try --update` (or a new `kettle reconvert`) converts into the `unity` branch. It records the Unity commit
+   and the converter's version, and commits.
+2. That commit is merged into `main`.
+   - Scenes, prefabs and JSON merge property by property through the `kettle` driver.
+   - A property only Unity changed is taken. One only Kettle changed is kept. Both changed: a conflict.
+3. Conflicts keep Kettle's value until the person picks, and they show in the Changes panel and a report. The
+   person is asked when:
+   - both sides changed the same value;
+   - Unity deleted an object Kettle edited;
+   - Kettle deleted an object Unity changed;
+   - a Kettle-added child's Unity parent is gone.
+4. A converter upgrade also shows up as changes on the Unity side. Only values Kettle also edited become questions,
+   which is right.
+
+**Scripts:**
+
+| Case | What happens |
+|---|---|
+| Edited in Unity only | The rewrite is deterministic, so the new output replaces the old (git's text merge) |
+| Edited in both | Git's line merge of the rewritten files; overlaps are ordinary git conflicts |
+| Kettle takes a script over for good | It moves into the port's `replacements/`; the Unity copy is ignored from then on |
+| Scripts only Kettle has | Live in a folder the converter never writes |
+
+**Who owns what** (one rule per file or object):
+
+| Owner | Meaning |
+|---|---|
+| Unity | The converter writes it; Kettle edits merge on top |
+| Kettle-only | Never written by the converter (new objects, scripts and files) |
+| Adopted | Was Unity's; the converter stops writing it (`drop`/`replacements` in port.json, or a per-object flag) |
+
+**What can't round-trip:**
+
+- Kettle's edits never go back into Unity. Bards' Unity project is read-only.
+- Kettle-only features have no Unity form: terrain brushes and layers, props, Kettle shaders and details, labels.
+- Converted binaries (models, pictures, audio) merge as whole files. Kettle edits to them become conflicts, unless
+  the file is adopted.
+- Values the converter only approximates (averaged vertex colours, a capsule made upright) can be edited in Kettle.
+  Unity's change to the source then comes back as a conflict.
+- IDs change when Unity re-creates an object rather than editing it:
+  - moving it to another scene;
+  - unpacking and re-making a prefab;
+  - restructuring a prefab, which renumbers instance file IDs.
+
+  Kettle's edits on such an object become "object deleted" conflicts. Merge's path matching could offer to carry
+  them over.
+
+**Needed before this is safe:**
+
+- A check that converting the same Unity commit twice gives byte-identical files (`unity-reconvert-stable`).
+- A check that edits a converted scene in Kettle, changes the Unity source, reconverts, and expects:
+  - the Kettle edit kept;
+  - Unity's other change taken;
+  - one conflict where both sides changed the same value.
+
+  Fixture: a small hand-made Unity project in the checks, as `unity-convert` uses today.
+- The unity lane (converter, `--update`) and the net lane (merge, Changes panel). Size: M–L.
 
 ## 3. The matrix
 
@@ -649,7 +733,7 @@ Checks are the names in `engine/checks` (`[Check("…")]`).
 
 ## Next
 
-- **Building waits on the user's answers to the D questions.** D6, D9 and D16 come first; D1–D4 shape most of the
+- **Building waits on the user's answers to the D questions.** D6, D9, D16 and D23 come first; D1–D4 shape most of the
   rest.
 - **No sample corpus yet.** Possible MIT-licensed projects to test against, all unread and unconverted:
   NaughtyCharacter (third-person, Animator), unity2d-prototype (2D, URP, TextMeshPro), 2D-Platformer-Unity (Tilemap,
