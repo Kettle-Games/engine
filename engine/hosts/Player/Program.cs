@@ -105,6 +105,7 @@ static class Player
             bool fullscreen = args.Contains("--fullscreen") || (!args.Contains("--windowed")
                 && (!headless && WindowRequests.Remembered() is { } kept ? kept : window == "fullscreen"));
             string shaders = Path.Combine(project.Root, "shaders");
+            Exception lost = null;
             if (args.Contains("--xr"))
             {
                 int code = RunXr(project, runtime, xrRig, scene, shaders, int.Parse(ArgValue(args, "--frames") ?? "0"), quality);
@@ -313,25 +314,50 @@ static class Player
                 var windowRequests = new WindowRequests(device, renderer, fullscreen);
                 var clock = Stopwatch.StartNew();
                 double last = 0;
+                // each part of a frame on its own (FrameGuard): one that throws is logged and the game goes on
+                const int Controls = 0, Game = 1, Draw = 2;
+                var guard = new FrameGuard("the controls", "the game", "drawing");
                 while (!Application.QuitRequested && device.Pump())
                 {
-                    if (recording == null || !recording.Playing) InputDevices.Read();
-                    gameUi.Width = device.Width; gameUi.Height = device.Height; Screen.width = device.Width; Screen.height = device.Height;
-                    gameUi.ReadWindow();
-                    if (Keyboard.Pressed(Keyboard.Key.F8) && recording is { Playing: false }) Log.Info($"mark {recording.Mark()} at frame {runtime.Frame}");
+                    try
+                    {
+                        if (recording == null || !recording.Playing) InputDevices.Read();
+                        gameUi.Width = device.Width; gameUi.Height = device.Height; Screen.width = device.Width; Screen.height = device.Height;
+                        gameUi.ReadWindow();
+                        if (Keyboard.Pressed(Keyboard.Key.F8) && recording is { Playing: false }) Log.Info($"mark {recording.Mark()} at frame {runtime.Frame}");
+                        guard.Fine(Controls);
+                    }
+                    catch (Exception e) { guard.Caught(Controls, e); }
                     double now = clock.Elapsed.TotalSeconds;
-                    runtime.Tick(now - last);
+                    try { runtime.Tick(now - last); guard.Fine(Game); }
+                    catch (Exception e) { guard.Caught(Game, e); }
                     last = now;
-                    windowRequests.Apply();
-                    renderer.Resize(device.Width, device.Height);
-                    DrawGameUi(gameUi, renderer, ref uiOverlay.Overlay);
-                    if (runtime.ActiveScene != null) renderer.Render(runtime.ActiveScene);
+                    try
+                    {
+                        windowRequests.Apply();
+                        renderer.Resize(device.Width, device.Height);
+                        DrawGameUi(gameUi, renderer, ref uiOverlay.Overlay);
+                        if (runtime.ActiveScene != null) renderer.Render(runtime.ActiveScene);
+                        guard.Fine(Draw);
+                    }
+                    catch (Exception e)
+                    {
+                        guard.Caught(Draw, e);
+                        if (guard.FailingFor(Draw) > 10 && guard.InARow(Draw) > 100) { lost = e; break; }   // nothing seen for ten seconds
+                        Thread.Sleep(5);   // no display to wait for: not flat out
+                    }
                     Profiler.Frame();
                     // Application.targetFrameRate: wait out the rest of the frame
                     if (Application.targetFrameRate > 0)
                         while (clock.Elapsed.TotalSeconds < now + 1.0 / Application.targetFrameRate) Thread.Sleep(1);
                 }
                 Application.NotifyQuitting();
+                if (lost != null)
+                {
+                    string report = CrashReport.Write(lost.ToString());
+                    PlayerPrefs.Save();
+                    device.ShowError(project.Name, $"The game can't draw any more and has to close.\n\n{lost.Message}" + (report != null ? $"\n\nReport: {report}" : ""));
+                }
                 audio.Dispose();   // before the window closes SDL
             }
             net.Shutdown();
@@ -340,11 +366,12 @@ static class Player
             // the leak report (L21): what's still alive once everything is let go
             physicsSystem.Dispose();
             if (Leaks.Report() is { } leaked) Log.Error("leak report: " + leaked);
-            return 0;
+            return lost == null ? 0 : 1;
         }
         catch (Exception e) when (e is IOException or FormatException or InvalidOperationException or UnauthorizedAccessException)
         {
             Log.Error(e.Message);
+            Log.Info(e.ToString());   // where, for the log
             return 1;
         }
     }

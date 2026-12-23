@@ -210,7 +210,7 @@ static class ReliabilityCoreChecks
         }
     }
 
-    [Check("reliability-made-badly", Order = 21, Errors = ["thrown when made", "BadStatics"])]
+    [Check("reliability-made-badly", Order = 21, Errors = ["thrown when made"])]
     static void MadeBadly()
     {
         ThrowsWhenMade.Armed = true;
@@ -233,7 +233,7 @@ static class ReliabilityCoreChecks
         finally { ThrowsWhenMade.Armed = false; }
     }
 
-    [Check("reliability-reload-spawns", Order = 21, Errors = ["BadStatics"])]
+    [Check("reliability-reload-spawns", Order = 21)]
     static void ReloadSpawns()
     {
         using var r = Make();
@@ -244,6 +244,99 @@ static class ReliabilityCoreChecks
         r.Step(1);
         Expect.That(s.Find("One").GetComponent<SpawnsWhenOff>() != null, "the scripts are swapped");
         Expect.That(s.Count >= 102, "what they made on the way is there");
+    }
+
+    // one class whose statics can't be set up costs only its own: the others' still carry over a reload
+    [Check("reliability-bad-statics", Order = 21, Errors = ["BadStatics"])]
+    static void BadStatics()
+    {
+        string dir = Paths.Scratch("reliability-bad-statics");
+        const string code = """
+            using Kettle;
+            public static class ABadStatics { public static int Number = Fail(); static int Fail() => throw new System.InvalidOperationException("on purpose"); }
+            public static class Score { public static int Points; }
+            public sealed class Adds : Behaviour { protected override void Update() => Score.Points += 1; }
+            """;
+        string file = Path.Combine(dir, "Scripts.cs");
+        File.WriteAllText(file, code);
+        using var host = new Kettle.Pipeline.ScriptHost(dir, "BadStaticsCheck", new[] { typeof(Behaviour).Assembly, typeof(Kettle.Platform.PlatformInfo).Assembly }.Select(a => a.Location));
+        using var r = new Runtime { Deterministic = true };
+        host.Load();
+        r.Types.Register(host.Assembly);
+        r.WatchStatics(host.Assembly);
+        r.Load(Scene("a", Obj("One", "Adds")), "a");
+        r.Step(5);
+        File.WriteAllText(file, code.Replace("+= 1", "+= 100"));
+        Expect.That(host.Reload(r) != null, "and load again");
+        r.Step(1);
+        var points = (int)host.Assembly.GetType("Score")!.GetField("Points")!.GetValue(null)!;
+        Expect.Equal(105, points, "the other class kept its statics");
+    }
+
+    [Check("reliability-frame-guard", Order = 21, Errors = ["on purpose"])]
+    static void Guard()
+    {
+        var guard = new FrameGuard("one", "two");
+        int said = 0;
+        guard.New += _ => { said++; throw new Exception("the toast fails too"); };
+        int drawn = 0, errors = Log.Errors;
+        for (int i = 0; i < 50; i++)
+        {
+            try { if (i is >= 10 and < 30) throw new InvalidOperationException("on purpose " + i); guard.Fine(0); }
+            catch (Exception e) { guard.Caught(0, e); }
+            try { drawn++; guard.Fine(1); }
+            catch (Exception e) { guard.Caught(1, e); }
+            if (i == 29) Expect.That(guard.InARow(0) == 20 && guard.FailingFor(0) >= 0 && guard.InARow(1) == 0, "it counts the frames that failed");
+        }
+        Expect.Equal(50, drawn, "the next step runs every frame");
+        Expect.That(guard.InARow(0) == 0 && guard.FailingFor(0) == 0, "and forgets them once one finishes");
+        Expect.That(said == 1 && Log.Errors == errors + 1, "the same error is said once, not twenty times");
+    }
+
+    [Check("reliability-log", Order = 21)]
+    static void Logging()
+    {
+        int heard = 0;
+        Action<string, string> throws = (_, _) => throw new InvalidOperationException("a listener on purpose");
+        Action<string, string> logs = (_, _) => Log.Info("a listener that logs");
+        Action<string, string> hears = (_, m) => { if (m == "said") heard++; };
+        Log.Written += throws; Log.Written += logs; Log.Written += hears;
+        try { Log.Info("said"); }
+        finally { Log.Written -= throws; Log.Written -= logs; Log.Written -= hears; }
+        Expect.Equal(1, heard, "a listener that throws or logs takes nothing from the next");
+    }
+
+    // a script that calls itself without end ends the process, which nothing inside it can catch: the process that
+    // started the editor writes the report
+    [Check("reliability-editor-dies", Slow = true, Order = 40)]
+    static void EditorDies()
+    {
+        string root = Paths.Scratch("reliability-editor-dies");
+        string home = Path.Combine(root, "home"), project = Path.Combine(root, "Garden");
+        Directory.CreateDirectory(home);
+        var (code, text) = MeadowChecks.Kettle("new", project);
+        Expect.Equal(0, code, "kettle new\n" + text);
+        Directory.CreateDirectory(Path.Combine(project, "scripts"));
+        File.WriteAllText(Path.Combine(project, "scripts", "Endless.cs"), """
+            using Kettle;
+            public sealed class EndlessScript : Behaviour { protected override void Update() => Deeper(1); static int Deeper(int n) => Deeper(n + 1) + n; }
+            """);
+        string script = Path.Combine(root, "play.kcmd");
+        File.WriteAllText(script, "add Camera EndlessScript\nplay\nwait 5\n");
+        var psi = new System.Diagnostics.ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { MeadowChecks.EditorPath(), "--project", project, "--headless", "--script", script, "--out", root }) psi.ArgumentList.Add(a);
+        psi.Environment["KETTLE_EDITOR_SETTINGS"] = Path.Combine(home, "editor.json");
+        psi.Environment.Remove("DOTNET_MODIFIABLE_ASSEMBLIES");
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        var err = p.StandardError.ReadToEndAsync();
+        text = p.StandardOutput.ReadToEnd() + err.Result;
+        p.WaitForExit();
+        Expect.That(p.ExitCode != 0, "the editor died\n" + text);
+        var reports = Directory.GetFiles(home, "crash-*.txt");
+        Expect.Equal(1, reports.Length, "one crash report\n" + text);
+        string report = File.ReadAllText(reports[0]);
+        Expect.That(report.Contains("EndlessScript.Deeper"), "it names the script's method\n" + report);
+        Note.Add(report.Split('\n').FirstOrDefault(l => l.Contains("overflow")) ?? "exit " + p.ExitCode);
     }
 
     [Check("reliability-bad-picture", Order = 21)]
@@ -262,11 +355,4 @@ static class ReliabilityCoreChecks
             Expect.That(r.Asset($"pictures/{cut}.png", typeof(Sprite)) == null, "nor a sprite");
         }
     }
-}
-
-/// <summary>A game's class whose statics can't be set up (read by the engine as it loads the scripts).</summary>
-static class BadStatics
-{
-    public static int Number = Fail();
-    static int Fail() => throw new InvalidOperationException("thrown when made, statics");
 }

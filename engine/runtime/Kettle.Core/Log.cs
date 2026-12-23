@@ -6,6 +6,7 @@ public static class Log
 {
     static readonly object gate = new();
     static StreamWriter file;
+    static bool fileFailed, telling;
     public static int Warnings, Errors;
 
     public static void ToFile(string path)
@@ -14,9 +15,32 @@ public static class Log
         {
             file?.Dispose();
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-            file = new StreamWriter(path, append: false) { AutoFlush = true };
+            // others may read it while it's written (the crash supervisor, a person, an agent)
+            file = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)) { AutoFlush = true };
+            fileFailed = false;
+            FilePath = Path.GetFullPath(path);
         }
     }
+
+    /// <summary>The file it's kept in, or null.</summary>
+    public static string FilePath { get; private set; }
+
+    /// <summary>Keeps this run's log as a file of its own in <paramref name="folder"/>, the newest <paramref name="keep"/>
+    /// runs' kept. Without a writable folder it goes to the console only.</summary>
+    public static void ToFolder(string folder, string file = null, int keep = 20)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            foreach (var old in Directory.GetFiles(folder, "kettle-*.log").OrderDescending(StringComparer.Ordinal).Skip(keep - 1))
+                try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            ToFile(file ?? NewFile(folder));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { Console.Error.WriteLine("no log file: " + e.Message); }
+    }
+
+    /// <summary>A name for this run's log: when it started, and its process (two may start in one second).</summary>
+    public static string NewFile(string folder) => Path.Combine(folder, $"kettle-{DateTime.Now:yyyyMMdd-HHmmss}-{Environment.ProcessId}.log");
 
     public static void Info(string message) => Write("info", message);
     public static void Warn(string message) { Interlocked.Increment(ref Warnings); Write("warn", message); }
@@ -50,9 +74,20 @@ public static class Log
         {
             string line = level == "info" ? message : level + ": " + message;
             recent[recentNext++ % recent.Length] = line;
-            if (Echo || level != "info") Console.WriteLine(line);
-            file?.WriteLine(line);
-            Written?.Invoke(level, message);
+            // saying something never fails what said it: a console whose window closed, a full disk or a listener's fault
+            // costs that output only
+            if (Echo || level != "info") try { Console.WriteLine(line); } catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+            if (file != null)
+                try { file.WriteLine(line); }
+                catch (Exception e) when (e is IOException or ObjectDisposedException) { if (!fileFailed) { fileFailed = true; Console.Error.WriteLine("the log file can't be written: " + e.Message); } }
+            if (!telling && Written is { } told)   // a listener that logs isn't told of its own line, without end
+            {
+                telling = true;
+                foreach (var h in told.GetInvocationList())
+                    try { ((Action<string, string>)h)(level, message); }
+                    catch (Exception e) { try { file?.WriteLine($"error: a log listener threw: {e}"); } catch (Exception f) when (f is IOException or ObjectDisposedException) { } }
+                telling = false;
+            }
         }
     }
 }

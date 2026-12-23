@@ -242,8 +242,24 @@ sealed class ShellHost : IDisposable
         Log.Info("offered the last session's crash report: " + crash);
     }
 
+    /// <summary>The shell drawn from nothing again: its frames keep failing, so what it held of the view is let go (it holds
+    /// nothing of the game's).</summary>
+    public void Remake()
+    {
+        if (Current is not { } was || was is StartShell) return;
+        Log.Warn($"the {was.Name} shell keeps failing: made afresh");
+        Switch(was.Name);
+    }
+
+    /// <summary>An error the window's loop carried on past, said once in a toast.</summary>
+    public void SayError()
+    {
+        if (Current is StudioShell studio && Log.FilePath is { } log)
+            studio.Toasts.Offer("Something failed and Kettle carried on", "Open log", () => OpenFile(log), Kettle.Kernel.Who.Kernel, Icon.Error, bold: "failed", hold: 4);
+    }
+
     /// <summary>Opens a file with the system's own viewer (the crash report).</summary>
-    static void OpenFile(string path)
+    internal static void OpenFile(string path)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)

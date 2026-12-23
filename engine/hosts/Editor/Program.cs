@@ -647,6 +647,7 @@ static class Cli
 
     static int Open(string[] args, bool headless, string script, string project, string copy)
     {
+        if (!headless) HotPatchLaunch.KeepLog();
         var steps = new System.Text.StringBuilder();
         double stepAt = SinceStart();
         steps.Append(FormattableString.Invariant($"runtime start {stepAt:0}"));
@@ -698,6 +699,7 @@ static class Cli
         var idle = new Kettle.Shells.ShellInput { Pointer = new(-1, -1) };
         var clock = System.Diagnostics.Stopwatch.StartNew();
         bool opened = false;
+        Exception lost = null;
         // goal 1's "editor open": from the process starting to the first frame drawn (the check editor-loop reads it)
         void Opened()
         {
@@ -731,15 +733,17 @@ static class Cli
             // scripts saved from the IDE reload under the running game (a moment after the last change)
             long changedAt = 0;
             session.Kernel.Workspace.Versions?.Watch();   // project files saved by other programs (KernelOutside.cs)
-            using var watcher = session.Project.Scripts == null ? null : new FileSystemWatcher(session.Project.PathOf(session.Project.Scripts), "*.cs")
-            {
-                IncludeSubdirectories = true, EnableRaisingEvents = true,
-            };
+            using var watcher = session.Project.Scripts == null || !Directory.Exists(session.Project.PathOf(session.Project.Scripts)) ? null
+                : new FileSystemWatcher(session.Project.PathOf(session.Project.Scripts), "*.cs") { IncludeSubdirectories = true };
             if (watcher != null)
             {
+                // too many changes at once (a branch switched): which ones is lost, that there were some isn't
+                watcher.Error += (_, _) => Interlocked.Exchange(ref changedAt, Environment.TickCount64);
                 FileSystemEventHandler changed = (_, _) => Interlocked.Exchange(ref changedAt, Environment.TickCount64);
                 watcher.Changed += changed; watcher.Created += changed; watcher.Deleted += changed;
                 watcher.Renamed += (_, _) => Interlocked.Exchange(ref changedAt, Environment.TickCount64);
+                try { watcher.EnableRaisingEvents = true; }
+                catch (Exception e) when (e is IOException or ArgumentException) { Log.Warn("scripts aren't watched for changes: " + e.Message); }
             }
             double last = 0;
             // the pointer in points: the mouse comes in window coordinates (pixels on Windows, points on macOS)
@@ -749,73 +753,118 @@ static class Cli
             int themeTick = 0;
             device.StartTextInput();
             int windowFrames = 0;
+            // each part of a frame on its own (FrameGuard): one that throws is logged and the window goes on
+            const int Controls = 0, Reloading = 1, Keeping = 2, Game = 3, Ui = 4, Draw = 5;
+            var guard = new FrameGuard("the controls", "loading the scripts", "keeping your work", "the game", "the editor", "drawing") { New = _ => shells.SayError() };
             while (device.Pump() && !shells.QuitAsked)
             {
                 // the start window chose a project: this window closes, the project's opens
                 if (shells.Current is Kettle.Shells.Start.StartShell { Chosen: { } chosen }) { StartWindow.Chosen = chosen; break; }
-                // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
-                if (Kettle.Platform.Keyboard.FullscreenPressed()) shells.ToggleFullscreen();   // F11, Alt+Enter
-                int zoom = ScaleKeys();
-                if (zoom != 0)
+                var input = idle;
+                try
                 {
-                    uiScale = zoom == 2 ? null : Math.Clamp(MathF.Round(shells.Scale * 4 + zoom) / 4, 0.5f, 4);
-                    settings.UiScale = uiScale;
-                    try { EditorSettingsFile.Save(settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                    // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
+                    if (Kettle.Platform.Keyboard.FullscreenPressed()) shells.ToggleFullscreen();   // F11, Alt+Enter
+                    int zoom = ScaleKeys();
+                    if (zoom != 0)
+                    {
+                        uiScale = zoom == 2 ? null : Math.Clamp(MathF.Round(shells.Scale * 4 + zoom) / 4, 0.5f, 4);
+                        settings.UiScale = uiScale;
+                        try { EditorSettingsFile.Save(settings); } catch (IOException e) { Log.Warn($"editor settings not saved: {e.Message}"); }
+                    }
+                    shells.SetScale(uiScale ?? device.DisplayScale);   // a no-op unless it changed
+                    if (++themeTick % 30 == 0) shells.WatchTheme();      // a theme file edited live
+                    var p = Pointer();
+                    var viewKeysWas = viewKeys;
+                    viewKeys = ViewKeysDown();
+                    input = new Kettle.Shells.ShellInput
+                    {
+                        Pointer = p,
+                        Pressed = Kettle.Platform.Mouse.Pressed(Kettle.Platform.Mouse.Button.Left),
+                        Released = Kettle.Platform.Mouse.Released(Kettle.Platform.Mouse.Button.Left),
+                        Held = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Left),
+                        RightHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Right),
+                        MiddleHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Middle),
+                        Delta = p - pointer,
+                        Dt = (float)Math.Clamp(clock.Elapsed.TotalSeconds - last, 0, 0.1),
+                        Down = viewKeys,
+                        Hit = viewKeys & ~viewKeysWas,
+                        Wheel = Kettle.Platform.Mouse.Wheel,
+                        Typed = Kettle.Platform.TextInput.Typed.Length > 0 ? new string(Kettle.Platform.TextInput.Typed) : null,
+                        Keys = (Kettle.Shells.ShellKeys)(int)Kettle.Platform.TextInput.Pressed,
+                        // fingers on a touch screen: the first moves the mouse (SDL); a second pinches and pans with it
+                        Fingers = Kettle.Platform.Touch.Count,
+                        Finger2 = Kettle.Platform.Touch.Count > 1 ? Kettle.Platform.Touch.Position(1) * device.PixelDensity / shells.Scale : default,
+                    };
+                    pointer = p;
+                    guard.Fine(Controls);
                 }
-                shells.SetScale(uiScale ?? device.DisplayScale);   // a no-op unless it changed
-                if (++themeTick % 30 == 0) shells.WatchTheme();      // a theme file edited live
-                var p = Pointer();
-                var viewKeysWas = viewKeys;
-                viewKeys = ViewKeysDown();
-                var input = new Kettle.Shells.ShellInput
-                {
-                    Pointer = p,
-                    Pressed = Kettle.Platform.Mouse.Pressed(Kettle.Platform.Mouse.Button.Left),
-                    Released = Kettle.Platform.Mouse.Released(Kettle.Platform.Mouse.Button.Left),
-                    Held = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Left),
-                    RightHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Right),
-                    MiddleHeld = Kettle.Platform.Mouse.Held(Kettle.Platform.Mouse.Button.Middle),
-                    Delta = p - pointer,
-                    Dt = (float)Math.Clamp(clock.Elapsed.TotalSeconds - last, 0, 0.1),
-                    Down = viewKeys,
-                    Hit = viewKeys & ~viewKeysWas,
-                    Wheel = Kettle.Platform.Mouse.Wheel,
-                    Typed = Kettle.Platform.TextInput.Typed.Length > 0 ? new string(Kettle.Platform.TextInput.Typed) : null,
-                    Keys = (Kettle.Shells.ShellKeys)(int)Kettle.Platform.TextInput.Pressed,
-                    // fingers on a touch screen: the first moves the mouse (SDL); a second pinches and pans with it
-                    Fingers = Kettle.Platform.Touch.Count,
-                    Finger2 = Kettle.Platform.Touch.Count > 1 ? Kettle.Platform.Touch.Position(1) * device.PixelDensity / shells.Scale : default,
-                };
-                pointer = p;
+                catch (Exception e) { guard.Caught(Controls, e); }
                 long at = Interlocked.Read(ref changedAt);
                 if (at != 0 && Environment.TickCount64 - at > 250 && Interlocked.CompareExchange(ref changedAt, 0, at) == at)
-                    session.ReloadScripts();
-                session.PumpSession();
-                if (session.Kernel.Session == null)
+                    try { session.ReloadScripts(); guard.Fine(Reloading); }
+                    catch (Exception e) { guard.Caught(Reloading, e); }
+                try
                 {
-                    session.Kernel.Changes.Idle(DateTime.UtcNow);   // a checkpoint by itself once idle (goal 6)
-                    session.Kernel.CheckOutside();   // a texture saved in another program: a step on the history (goal 6)
+                    session.PumpSession();
+                    if (session.Kernel.Session == null)
+                    {
+                        session.Kernel.Changes.Idle(DateTime.UtcNow);   // a checkpoint by itself once idle (goal 6)
+                        session.Kernel.CheckOutside();   // a texture saved in another program: a step on the history (goal 6)
+                    }
+                    guard.Fine(Keeping);
                 }
+                catch (Exception e) { guard.Caught(Keeping, e); }
                 if (runner != null && waiting == 0 && !runner.Done) waiting = runner.Advance();
-                if (runner == null || runner.Done) InputDevices.Read();   // the script's input until it ends, then yours
+                if (runner == null || runner.Done)
+                    try { InputDevices.Read(); } catch (Exception e) { guard.Caught(Controls, e); }   // the script's input until it ends, then yours
                 double now = clock.Elapsed.TotalSeconds;
-                session.FollowGame();
-                session.Runtime.Tick(now - last);
+                try
+                {
+                    session.FollowGame();
+                    session.Runtime.Tick(now - last);
+                    guard.Fine(Game);
+                }
+                catch (Exception e) { guard.Caught(Game, e); }
                 last = now;
                 if (waiting > 0) waiting--;
-                session.Renderer.Resize(device.Width, device.Height);
-                shells.Frame(input);
-                // F9 starts and stops a capture of the view; F8 marks a moment in it
-                if (Keyboard.Pressed(Keyboard.Key.F9))
+                try
                 {
-                    if (session.Capture == null) Log.Info("capture → " + session.StartCapture(Path.Combine(session.Project.Root, "build", "captures", DateTime.Now.ToString("yyyy-MM-dd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".y4m")));
-                    else Log.Info("capture: " + session.StopCapture());
+                    session.Renderer.Resize(device.Width, device.Height);
+                    shells.Frame(input);
+                    guard.Fine(Ui);
                 }
-                if (Keyboard.Pressed(Keyboard.Key.F8) && session.Capture != null) { session.Capture.Mark("mark"); Log.Info($"mark at frame {session.Capture.Rendered}"); }
-                session.RenderFrame();
+                catch (Exception e)
+                {
+                    guard.Caught(Ui, e);
+                    if (guard.InARow(Ui) == 3)   // not a passing state: the shell starts over
+                        try { shells.Remake(); }
+                        catch (Exception again) { guard.Caught(Ui, again); }
+                }
+                try
+                {
+                    // F9 starts and stops a capture of the view; F8 marks a moment in it
+                    if (Keyboard.Pressed(Keyboard.Key.F9))
+                    {
+                        if (session.Capture == null) Log.Info("capture → " + session.StartCapture(Path.Combine(session.Project.Root, "build", "captures", DateTime.Now.ToString("yyyy-MM-dd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".y4m")));
+                        else Log.Info("capture: " + session.StopCapture());
+                    }
+                    if (Keyboard.Pressed(Keyboard.Key.F8) && session.Capture != null) { session.Capture.Mark("mark"); Log.Info($"mark at frame {session.Capture.Rendered}"); }
+                    session.RenderFrame();
+                    guard.Fine(Draw);
+                }
+                catch (Exception e) { guard.Caught(Draw, e); }
+                // nothing seen for ten seconds: the window is no use to anyone. What was done is kept, and it says so
+                if (guard.FailingFor(Ui) > 10 && guard.InARow(Ui) > 100 || guard.FailingFor(Draw) > 10 && guard.InARow(Draw) > 100)
+                {
+                    lost = guard.Last;
+                    break;
+                }
+                if (guard.InARow(Ui) + guard.InARow(Draw) > 0) Thread.Sleep(5);   // no display to wait for: not flat out
                 Opened();
                 // the start window's picture of this project, once it has settled
-                if (++windowFrames == 180 && !startWindow) StartWindow.TakePicture(session);
+                if (++windowFrames == 180 && !startWindow)
+                    try { StartWindow.TakePicture(session); } catch (Exception e) { Log.Warn("no picture for the start window: " + e.Message); }
             }
         }
         if (headless && shells.Current is Kettle.Shells.Start.StartShell { Chosen: { } picked }) StartWindow.Chosen = picked;
@@ -827,10 +876,19 @@ static class Cli
             Directory.CreateDirectory(output);
             File.WriteAllLines(Path.Combine(output, "shell-commands.kcmd"), sent);
         }
-        int saved = session.Kernel.Save();
+        int saved = 0;
+        bool unwritten = false;
+        try { saved = session.Kernel.Save(); }
+        catch (Exception e) when (!headless) { unwritten = true; Log.Error($"not everything was written on closing ({e.Message}); the project's log has it, and the next start reads it"); }
         if (!headless && session.Kernel.Session == null)
             try { if (session.Kernel.Changes.Auto("closing") is { } c) Log.Info("checkpoint " + c + " (closing)"); }
-            catch (Kettle.Kernel.CommandError e) { Log.Warn("checkpoint on closing: " + e.Message); }
+            catch (Exception e) { Log.Warn("checkpoint on closing: " + e.Message); }
+        if (lost != null)
+        {
+            string report = CrashReport.Write(lost.ToString());
+            session.Device?.ShowError("Kettle", $"Kettle can't draw any more and has to close.{(unwritten ? "" : " Your work is kept.")}\n\n{lost.Message}" + (report != null ? $"\n\nReport: {report}" : ""));
+            return 1;
+        }
         foreach (var p in session.Runtime.Problems) Log.Warn("problem: " + p);
         if (runner?.Failure != null) { Log.Error(runner.Failure); return 1; }
         if (runner != null)
