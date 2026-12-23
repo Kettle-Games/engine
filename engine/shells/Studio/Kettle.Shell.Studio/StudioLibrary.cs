@@ -273,7 +273,7 @@ public sealed partial class StudioShell
         var middle = new Rect(cats.Right + 24, top, (pane ? r.Right - pad - paneW - 24 : r.Right - pad) - (cats.Right + 24), bottom - top);
         FilterLibrary(query);
         LibraryTiles(middle, input);
-        if (pane)
+        if (pane && LibraryAsset != null)   // a click on its tile just now closes it
         {
             var p = new Rect(r.Right - pad - paneW, top, paneW, bottom - top);
             c.Fill(new Rect(p.X - 12, top, 1, bottom - top), new Color(1, 1, 1, 0.10f));

@@ -240,6 +240,8 @@ static partial class EditorChecks
         Click("library list");
         Expect.That(studio.LibraryList && At(rock).H < 40 && At(rock).W > At("library search").W * 0.5f, "list: one row per asset");
         Click("library grid");
+        Click(pine);
+        Expect.That(studio.LibraryAsset == null && Shown("library search") && !Shown("uses Pine"), "clicking the open asset again closes its pane, not the editor");
 
         // an asset shown from elsewhere (an inspector's asset field) is scrolled to among them all, and marked
         Click("library Everything");

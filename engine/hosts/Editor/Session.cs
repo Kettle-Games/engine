@@ -288,20 +288,47 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     /// frame at the same fixed step whatever the wall clock does (scripts and checks use this).</summary>
     /// <param name="captureAudio">Keep every sample the game mixes (offline only): for a script's <c>wav</c> or an
     /// offline render's sound. Off otherwise, since the kept sound grows for as long as the game runs.</param>
-    public static Session Open(string folder, bool deterministic, bool captureAudio = false)
+    public static Session Open(string folder, bool deterministic, bool captureAudio = false) => Open(Prepare(folder), deterministic, captureAudio);
+
+    /// <summary>A project read and its scripts compiled, nothing running yet: the slow part of opening one the first
+    /// time (its files indexed, every script compiled), which touches no window, device or runtime.</summary>
+    public sealed record Prepared(Project Project, Kernel Kernel, ScriptHost Scripts) : IDisposable
+    {
+        /// <summary>For one that is never opened (<see cref="Open(Prepared, bool, bool)"/> takes it over).</summary>
+        public void Dispose() { Kernel.Dispose(); Scripts?.Dispose(); }
+    }
+
+    /// <summary>Reads a project and compiles its scripts, on any thread (the start window does it on a worker, so it
+    /// stays up meanwhile); then <see cref="Open(Prepared, bool, bool)"/> on the main thread.</summary>
+    public static Prepared Prepare(string folder)
     {
         var project = Project.Load(folder);
-        // the game's shader and property names (shader-map.json, a port's), before any scene, material or script uses them
-        int aliased = Kettle.Render.ShaderMap.Load(project.Root);
-        if (aliased > 0) Log.Info($"shader map: {aliased} name(s)");
         var kernel = Kettle.Kernel.Kernel.Open(project.Root);
         try
         {
             var host = project.Scripts == null ? null : new ScriptHost(project.PathOf(project.Scripts), project.Name + ".Scripts",
                 new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly, typeof(InputRecording).Assembly, typeof(PlatformInfo).Assembly, typeof(Kettle.Net.NetworkObject).Assembly, typeof(Kettle.Animation.Animator).Assembly, typeof(Kettle.Terrain.Terrain).Assembly, typeof(Kettle.GameUI.Ui).Assembly, typeof(Kettle.GameUI.GameUiModule).Assembly, typeof(Kettle.XR.XrOrigin).Assembly }.Select(a => a.Location),
                 plugins: project.Plugins == null ? null : project.PathOf(project.Plugins), cache: Path.Combine(project.Root, ".kettle", "cache", "scripts"));
-            var scripts = host?.Load();
+            host?.Load();
             if (host != null) Log.Info($"{(host.FromCache ? "loaded" : "compiled")} {host.Files} script file{(host.Files == 1 ? "" : "s")}{(host.FromCache ? " (compiled before, from the cache)" : "")}");
+            return new Prepared(project, kernel, host);
+        }
+        catch
+        {
+            kernel.Dispose();
+            throw;
+        }
+    }
+
+    public static Session Open(Prepared prepared, bool deterministic, bool captureAudio = false)
+    {
+        var (project, kernel, host) = prepared;
+        // the game's shader and property names (shader-map.json, a port's), before any scene, material or script uses them
+        int aliased = Kettle.Render.ShaderMap.Load(project.Root);
+        if (aliased > 0) Log.Info($"shader map: {aliased} name(s)");
+        try
+        {
+            var scripts = host?.Assembly;
             var runtime = new Runtime { Deterministic = deterministic, Editing = true };   // the editor: OnValidate as things load and change
             if (host != null) runtime.FreshStatics = () => host.Fresh(runtime);   // Play starts the scripts' statics over
             RenderModule.Register(runtime.Types);
@@ -336,7 +363,7 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
         }
         catch
         {
-            kernel.Dispose();
+            prepared.Dispose();
             throw;
         }
     }

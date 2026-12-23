@@ -87,6 +87,26 @@ static partial class EditorChecks
         start3.OpenFolder(meadow);
         Expect.Equal(Path.GetFullPath(meadow), start3.Chosen, "Open folder with a Kettle project opens it");
 
+        // a project that takes a while to open: the window stays up saying so, takes no other click, and stays if it can't
+        var start5 = new StartShell(k, prefs);
+        var d5 = new Driver(start5, c);
+        StartShell.Opening opening = null;
+        int asked = 0;
+        start5.Open = f => { asked++; return opening = new StartShell.Opening { Name = "Meadow" }; };
+        d5.Click(start5.Find("project Meadow")!.Value.Center);
+        start5.Frame(rest, c, null);
+        Expect.That(opening != null && start5.Chosen == null && start5.Find("opening") != null, "opening: the window stays");
+        d5.Click(start5.Find("project Other")!.Value.Center);
+        Expect.Equal(1, asked, "one project at a time");
+        opening.Failed = true;
+        opening.Done = true;
+        start5.Frame(rest, c, null);
+        Expect.That(start5.Chosen == null, "couldn't open: back to the list");
+        d5.Click(start5.Find("project Meadow")!.Value.Center);
+        opening.Done = true;
+        start5.Frame(rest, c, null);
+        Expect.Equal(Path.GetFullPath(meadow), start5.Chosen, "ready: it opens");
+
         // New project: a name and where, then Create makes it and opens it
         var start4 = new StartShell(k, prefs);
         var d4 = new Driver(start4, c);
