@@ -86,12 +86,13 @@ public sealed class Y4mWriter : IDisposable
     public long Frames { get; private set; }
     public readonly string Path;
 
-    public Y4mWriter(string path, int width, int height, int fps)
+    /// <param name="into">Where the video goes instead of a file at <paramref name="path"/>.</param>
+    public Y4mWriter(string path, int width, int height, int fps, Stream into = null)
     {
         if (width % 2 != 0 || height % 2 != 0) throw new ArgumentException($"video size {width}x{height}: width and height must be even");
         Path = path; Width = width; Height = height; Fps = fps;
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
-        stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
+        if (into == null) Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
+        stream = into ?? new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20);
         var header = Encoding.ASCII.GetBytes($"YUV4MPEG2 W{width} H{height} F{fps}:1 Ip A1:1 C420jpeg XYSCSS=420JPEG XCOLORRANGE=LIMITED\n");
         stream.Write(header);
         planes = new byte[width * height * 3 / 2];
