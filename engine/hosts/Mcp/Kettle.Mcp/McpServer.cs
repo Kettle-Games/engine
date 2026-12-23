@@ -41,7 +41,7 @@ public sealed class McpServer
         this.name = name; this.version = version; this.instructions = instructions;
     }
 
-    /// <summary>Serves until the input ends (the agent went away). <paramref name="idle"/> runs every few milliseconds
+    /// <summary>Serves until the input ends or the output is closed (the agent went away). <paramref name="idle"/> runs every few milliseconds
     /// while no request is waiting.</summary>
     public void Serve(Stream input, Stream output, Action idle = null, int idleMs = 15)
     {
@@ -59,7 +59,9 @@ public sealed class McpServer
         {
             if (!queue.TryTake(out var line, idleMs)) { idle?.Invoke(); continue; }
             if (string.IsNullOrWhiteSpace(line)) continue;
-            if (Handle(line) is { } reply) w.WriteLine(reply);
+            if (Handle(line) is not { } reply) continue;
+            try { w.WriteLine(reply); }
+            catch (IOException) { return; }   // the agent went away while it was being answered: the same as its input ending
         }
     }
 
@@ -84,10 +86,7 @@ public sealed class McpServer
             while (!http.Queue.IsCompleted)
             {
                 if (!http.Queue.TryTake(out var job, idleMs)) { idle?.Invoke(); continue; }
-                string reply;
-                try { reply = Handle(job.line); }
-                catch (Exception e) { job.done.TrySetException(e); continue; }
-                job.done.TrySetResult(reply);
+                job.done.TrySetResult(Handle(job.line));
             }
         }
         finally { listener.Stop(); }
@@ -119,6 +118,7 @@ public sealed class McpServer
             return notification ? null : new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result }.ToJsonString();
         }
         catch (JsonException e) { return Error(id, -32700, "not JSON-RPC: " + e.Message); }
+        catch (ArgumentException e) { return Error(id, -32700, "not JSON-RPC: " + e.Message); }   // a key given twice: JsonNode says so only when it's read
         catch (InvalidOperationException e) { return Error(id, -32602, e.Message); }
     }
 
