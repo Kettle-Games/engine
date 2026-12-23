@@ -71,6 +71,8 @@ work, merges lanes into `main` and keeps the documents current.
 | Editor | `editor` | `engine/shells`, `engine/hosts/Editor`, `engine/modules/UI` |
 | Render | `render` | `engine/modules/Render` (the renderer and shaders); terrain drawing, brushes and generators, through hooks in `engine/modules/Terrain` and the kernel |
 | Net | `net` | `engine/modules/Net`, `kettle serve`, `kettle mcp`, live sessions, history and changes (`engine/kernel`'s history files by agreement) |
+| Unity compatibility | `unity` | `engine/modules/Unity` (the converter and Unity-named API), the Unity sample corpus and its checks; runtime gaps it finds, by agreement with engine |
+| Games split (short-lived) | `split` | moving Meadow and Bards' port out to their own repositories |
 
 If you need a small change in another lane's folder, make it and name it in your report (a "hook outside my
 folders"). For anything bigger, ask that lane.

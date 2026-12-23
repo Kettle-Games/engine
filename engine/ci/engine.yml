@@ -4,7 +4,7 @@
 name: engine
 on:
   push:
-    branches: [main, editor, render, net]
+    branches: [main, editor, render, net, unity, split]
   workflow_dispatch:
     inputs:
       linux:
@@ -51,6 +51,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - run: dotnet build engine/Kettle.slnx
+      # the double-click launchers run in Windows PowerShell 5.1: their script must parse there
+      - name: Launchers parse
+        shell: powershell
+        run: |
+          foreach ($f in 'engine/launch/launch.ps1', 'engine/ports/bards/try-bards.ps1') {
+            $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$e)
+            if ($e) { $e; exit 1 }; "$f parses"
+          }
       # D3D12's debug layer (SDL's debug mode, KETTLE_GPU_DEBUG) names a bad call instead of a "device removed" later;
       # it needs Windows' Graphics Tools, so it's on only where the runner has them
       - name: GPU debug layer, if the runner has Graphics Tools
