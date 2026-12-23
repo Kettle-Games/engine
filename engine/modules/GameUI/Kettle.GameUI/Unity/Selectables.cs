@@ -249,9 +249,9 @@ public class ToggleGroup : Behaviour
     readonly List<Toggle> toggles = new();
     internal void Register(Toggle t) { if (!toggles.Contains(t)) toggles.Add(t); }
     internal void Unregister(Toggle t) => toggles.Remove(t);
-    internal void TurnOthersOff(Toggle keep) { foreach (var t in toggles) if (t != keep) t.isOn = false; }
+    internal void TurnOthersOff(Toggle keep) { foreach (var t in toggles.ToArray()) if (t != keep && toggles.Contains(t)) t.isOn = false; }   // (a listener may take toggles out)
     public bool AnyTogglesOn() => toggles.Any(t => t.isOn);
-    public void SetAllTogglesOff(bool sendCallback = true) { foreach (var t in toggles) if (sendCallback) t.isOn = false; else t.SetIsOnWithoutNotify(false); }
+    public void SetAllTogglesOff(bool sendCallback = true) { foreach (var t in toggles.ToArray()) if (sendCallback) t.isOn = false; else t.SetIsOnWithoutNotify(false); }
 }
 
 /// <summary>Unity's Slider: a value between <see cref="minValue"/> and <see cref="maxValue"/>, dragged with the pointer

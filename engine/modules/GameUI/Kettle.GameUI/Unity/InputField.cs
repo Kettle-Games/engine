@@ -129,6 +129,7 @@ public class TMP_InputField : Selectable
     internal void Type(UiInput input, float dt)
     {
         if (input == null) return;
+        caret = Math.Clamp(caret, 0, text.Length);   // the saved text can be set past the property (the editor)
         if (Edge(input, UiKey.Escape, dt, repeat: false))
         {
             if (restoreOriginalTextOnEscape) text = original;
@@ -179,7 +180,7 @@ public class TMP_InputField : Selectable
     void Insert(string typed)
     {
         var s = text;
-        int at = caret;
+        int at = Math.Clamp(caret, 0, s.Length);
         foreach (char raw in typed)
         {
             if (char.IsControl(raw) && !(raw == '\n' && lineType == LineType.MultiLineNewline)) continue;
@@ -195,7 +196,9 @@ public class TMP_InputField : Selectable
 
     char Validate(string s, int at, char c)
     {
-        if (onValidateInput != null) return onValidateInput(s, at, c);
+        if (onValidateInput != null)
+            try { return onValidateInput(s, at, c); }
+            catch (Exception e) { Runtime.CallbackThrew(onValidateInput.Target, "onValidateInput", e); return '\0'; }
         return characterValidation switch
         {
             CharacterValidation.Digit or CharacterValidation.Integer => char.IsDigit(c) || (c == '-' && at == 0 && characterValidation == CharacterValidation.Integer) ? c : '\0',

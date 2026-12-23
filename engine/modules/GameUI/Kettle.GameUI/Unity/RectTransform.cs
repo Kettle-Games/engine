@@ -97,7 +97,12 @@ public sealed class RectTransform : Transform
 
     internal Vector2 Size(Vector2 parentSize) => (anchorMax - anchorMin) * parentSize + sizeDelta;
 
-    Vector2 ParentSize() => entity.parent?.transform is RectTransform p ? new Vector2(p.rect.width, p.rect.height) : Vector2.Zero;
+    Vector2 ParentSize()
+    {
+        if (entity.parent?.transform is not RectTransform p) return Vector2.Zero;
+        var r = p.rect;   // read once: it asks its own parent, so twice a level would double with every level
+        return new Vector2(r.width, r.height);
+    }
 
     // the anchor reference point in the parent's space: between the anchors, by the pivot
     Vector2 Reference()

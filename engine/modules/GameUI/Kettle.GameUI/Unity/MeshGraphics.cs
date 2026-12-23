@@ -118,11 +118,21 @@ public abstract class MaskableGraphic : Graphic
         var size = new Vector2(local.width, local.height);
         if (dirtyAt != builtAt || size != builtFor)
         {
-            OnPopulateMesh(mesh);
-            foreach (var c in entity.components)
-                if (c is IMeshModifier m && c is Behaviour { enabled: true }) m.ModifyMesh(mesh);
             builtAt = dirtyAt;
             builtFor = size;
+            Behaviour making = this;
+            try
+            {
+                OnPopulateMesh(mesh);
+                for (int i = 0; i < entity.components.Count; i++)
+                    if (entity.components[i] is IMeshModifier m && (making = entity.components[i]).enabled) m.ModifyMesh(mesh);
+            }
+            catch (Exception e)
+            {
+                // a game's own graphic: it draws nothing, and the rest of the UI goes on
+                mesh.Clear();
+                Runtime.CallbackThrew(making, "making its mesh", e);
+            }
         }
         if (mesh.indices.Count < 3 || local.width <= 0 || local.height <= 0) return;
         var tint = Ui(Color.white, alpha);
@@ -134,7 +144,10 @@ public abstract class MaskableGraphic : Graphic
         var verts = mesh.verts;
         var idx = mesh.indices;
         for (int i = 0; i + 2 < idx.Count; i += 3)
+        {
+            if ((uint)idx[i] >= (uint)verts.Count || (uint)idx[i + 1] >= (uint)verts.Count || (uint)idx[i + 2] >= (uint)verts.Count) continue;   // a corner it never added
             canvas.MeshTriangle(tex, Vertex(verts[idx[i]]), Vertex(verts[idx[i + 1]]), Vertex(verts[idx[i + 2]]));
+        }
 
         UiVertex Vertex(in UIVertex v)
         {
