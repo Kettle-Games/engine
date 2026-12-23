@@ -5,6 +5,17 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 56 (from the PC session; Bards from the start window):** two things the user hit opening Bards.
+(1) A second click on the asset open in the library closed the editor: the click clears `LibraryAsset` while the tiles
+draw, and `Library()` then drew the pane for it (`Files.Get(null)`: "Value cannot be null. (Parameter 'key')"). The pane
+is skipped that frame; editor-shell clicks an open asset again. (2) Choosing a project closed the start window before
+the project was read and its scripts compiled, so a first open had no window (49 s for Bards). `Session.Open` is now
+`Session.Prepare` (the kernel and the compiled scripts, any thread) and `Session.Open(prepared)` (main thread): the start
+window prepares on a worker, stays up with an Opening card, and stays with "Couldn't open NAME" when it fails. What's
+left without a window is the scene, device and shell starting (under 4 s for Bards). An exception once the editor has
+drawn a frame now leaves a crash file with its stack (`Cli.Run` logged only the message). Checks: editor-start-window,
+editor-shell. Picture: docs/status/editor/start-window-opening.png.
+
 **Round 55 (the start window, like Unity Hub):** `kettle` with no arguments, or a window without `--project`, opens the
 start window: the projects opened before, newest first (a picture of each as it last looked, the name, the folder,
 when), Open folder, New project, and a project taken off the list. The list is in the user's prefs.json

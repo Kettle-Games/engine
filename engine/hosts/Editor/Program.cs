@@ -57,9 +57,14 @@ static class Cli
         catch (Exception e) when (e is InvalidOperationException or FormatException or ArgumentException or IOException)
         {
             Log.Error(e.Message);
+            // once a project is open and drawing, this is the engine's fault, not a wrong argument: a crash file with the stack
+            if (drawing && CrashReport.Write(e.ToString()) is { } file) Log.Error("crashed; the report is " + file);
             return 1;
         }
     }
+
+    /// <summary>The editor has drawn a frame: an exception from here on is a crash (<see cref="Run"/>).</summary>
+    static bool drawing;
 
     static void Help() => Console.WriteLine("""
         kettle                                           the start window: recent projects, Open folder, New project
@@ -651,7 +656,8 @@ static class Cli
         double stepAt = SinceStart();
         steps.Append(FormattableString.Invariant($"runtime start {stepAt:0}"));
         void Step(string what) { double now = SinceStart(); steps.Append(FormattableString.Invariant($", {what} {now - stepAt:0}")); stepAt = now; }
-        using var session = Session.Open(copy ?? project, deterministic: headless);
+        using var session = StartWindow.Take(project) is { } ready ? Session.Open(ready, deterministic: headless)   // the start window read it already
+            : Session.Open(copy ?? project, deterministic: headless);
         Step("project and scripts");
         bool startWindow = StartWindow.IsStart(project);
         if (!headless && !startWindow) RecentProjectsFile.Touch(session.Project.Root, session.Project.Name);   // the start window's list
@@ -693,6 +699,7 @@ static class Cli
         shells.Panels = Arg(args, "--panels") is { } panelsArg ? Kettle.Shells.EditorSettings.ParsePanels(panelsArg)
             : settings.Panels ?? (script == null && !headless ? Kettle.Shells.PanelMode.Focus : Kettle.Shells.PanelMode.All);
         shells.Switch(Arg(args, "--shell") ?? (headless ? "none" : "level"));
+        if (!headless && shells.Current is Kettle.Shells.Start.StartShell startShell) startShell.Open = StartWindow.Prepare;
         var runner = scriptPath == null ? null : new ScriptRunner(session, shells, File.ReadAllLines(scriptPath), output);
         Step("shells");
         var idle = new Kettle.Shells.ShellInput { Pointer = new(-1, -1) };
@@ -702,7 +709,7 @@ static class Cli
         void Opened()
         {
             if (opened) return;
-            opened = true;
+            opened = drawing = true;
             Step("first frame");
             Log.Info(FormattableString.Invariant($"editor: first frame {SinceStart():0} ms after the process started ({steps} ms)"));
         }
