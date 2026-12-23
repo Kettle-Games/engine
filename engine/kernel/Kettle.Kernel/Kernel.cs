@@ -41,7 +41,7 @@ public sealed partial class Kernel : IDisposable
         var w = new Workspace(project.Root);
         var (added, removed) = w.Files.Load();
         var k = new Kernel(project, w, new CommandLog(Path.Combine(project.Root, ".kettle", "session.log")));
-        if (StartScene(project) is { } start) k.ActiveScene = w.Open(start).Path;
+        k.ActiveScene = OpenStartScene(project, w);
         foreach (var a in added) Kettle.Log.Info($"new file {a} (from outside the editor) added to the index");
         foreach (var r in removed) Kettle.Log.Info($"file {r} is gone from disk; dropped from the index");
         foreach (var (from, to) in w.Files.Moved) Kettle.Log.Info($"file {from} was moved to {to} outside the editor; it keeps its ID");
@@ -52,14 +52,24 @@ public sealed partial class Kernel : IDisposable
         return k;
     }
 
-    /// <summary>The project's start scene, or (when that file was moved or deleted) the first listed scene still on
-    /// disk; null when none is. A missing start scene mustn't keep the project from opening.</summary>
-    static string StartScene(Kettle.Project project)
+    /// <summary>Opens the project's start scene, or (when that file was moved, deleted or can't be read) the first listed
+    /// scene that can be; null when none can. A missing or damaged start scene mustn't keep the project from opening.</summary>
+    static string OpenStartScene(Kettle.Project project, Workspace w)
     {
-        if (project.StartScene == null || File.Exists(project.PathOf(project.StartScene))) return project.StartScene;
-        string other = project.Scenes.FirstOrDefault(s => File.Exists(project.PathOf(s)));
-        Kettle.Log.Warn($"start scene {project.StartScene} isn't on disk; opening {other ?? "no scene"} (set \"start\" in {Kettle.Project.FileName})");
+        if (project.StartScene is not { } start) return null;
+        bool there = File.Exists(project.PathOf(start));
+        if (there && TryOpen(w, start)) return start;
+        string other = project.Scenes.FirstOrDefault(s => s != start && File.Exists(project.PathOf(s)) && TryOpen(w, s));
+        Kettle.Log.Warn($"start scene {start} {(there ? "can't be read" : "isn't on disk")}; opening {other ?? "no scene"} (set \"start\" in {Kettle.Project.FileName})");
         return other;
+    }
+
+    /// <summary>Opens a scene while the project opens: one that can't be read (a merge's conflict marks, a file cut short)
+    /// is said and left alone, not the whole project's end.</summary>
+    static bool TryOpen(Workspace w, string path)
+    {
+        try { w.Open(path); return true; }
+        catch (Exception e) when (Disk.Unreadable(e)) { Kettle.Log.Error($"{path} can't be opened: {e.Message}"); return false; }
     }
 
     /// <summary>A kernel over one in-memory scene: no folder, no log (checks, tools).</summary>
@@ -92,8 +102,12 @@ public sealed partial class Kernel : IDisposable
             if (e.Forward != null) ScenesNamed(e.Forward.ToValue(), scenes);
             if (e.Inverse != null) ScenesNamed(e.Inverse.ToValue(), scenes);
         }
+        bool unread = false;
         foreach (var path in scenes)
-            if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) Workspace.Open(path);
+            if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) unread |= !TryOpen(Workspace, path);
+        // unsaved edits to a scene that can't be read now can't be applied: the next save would drop them for good
+        if (unread && store.Unsaved > 0 && Disk.KeepAside(Project.Root, "history.jsonl", File.ReadAllBytes(store.Path)) is { } kept)
+            Kettle.Log.Warn($"the unsaved edits to it are kept in {kept}");
         bool seams = false;
         foreach (var path in Workspace.Scenes.Keys.ToList())
         {
@@ -138,7 +152,7 @@ public sealed partial class Kernel : IDisposable
         if (c == null || WithoutFiles(c) is not { } rest) return;
         reapplyScenes.Clear(); ScenesNamed(rest.ToValue(), reapplyScenes);
         foreach (var path in reapplyScenes)
-            if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) Workspace.Open(path);
+            if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) TryOpen(Workspace, path);
         try { rest.Apply(Workspace, reapplied); }
         catch (CommandError e) { Kettle.Log.Warn($"an unsaved step couldn't be recovered: {e.Message}"); }
         reapplied.Clear();
@@ -151,14 +165,17 @@ public sealed partial class Kernel : IDisposable
         var scenes = new HashSet<string>();
         foreach (var line in pending)
         {
-            var cmd = Command.FromValue(line.Get("cmd"));
+            string label = SessionServer.S(line, "label");
+            Command cmd;
+            try { cmd = Command.FromValue(line.Get("cmd")); }
+            catch (Exception e) when (Disk.Unreadable(e)) { Kettle.Log.Warn($"{Log.Path}: \"{label}\" can't be read: {e.Message}"); continue; }
             // a change to a scene that isn't open yet (one opened beside the start scene) opens it first
             scenes.Clear(); ScenesNamed(line.Get("cmd"), scenes);
             foreach (var path in scenes)
-                if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) Workspace.Open(path);
+                if (!Workspace.Scenes.ContainsKey(path) && File.Exists(Workspace.Abs(path))) TryOpen(Workspace, path);
             // a line that no longer applies (a file it used has gone since) is skipped, not the whole recovery
-            try { Apply(cmd, ParseWho(line.Get("who")?.AsString), "recovered: " + line.Get("label")?.AsString, EntryKind.Do, 0, log: false); }
-            catch (CommandError e) { Kettle.Log.Warn($"{Log.Path}: \"{line.Get("label")?.AsString}\" couldn't be recovered: {e.Message}"); }
+            try { Apply(cmd, ParseWho(SessionServer.S(line, "who")), "recovered: " + label, EntryKind.Do, 0, log: false); }
+            catch (CommandError e) { Kettle.Log.Warn($"{Log.Path}: \"{label}\" couldn't be recovered: {e.Message}"); }
         }
         Recovered = pending.Count;
         Kettle.Log.Info($"recovered {pending.Count} unsaved change(s) from {Log.Path}");
@@ -213,8 +230,8 @@ public sealed partial class Kernel : IDisposable
         e.Keys = g.Deltas.Select(d => d.Key).ToHashSet();
         History.Pushed(e);
         Logged(g.Who, g.Label, e.Forward, log: true);
-        Publish(e);
         AfterFileCommand(e.Forward);
+        Publish(e);
         return e;
     }
 
@@ -224,7 +241,7 @@ public sealed partial class Kernel : IDisposable
         var g = group ?? throw new CommandError("no group to cancel");
         group = null;
         var discard = new List<Delta>();
-        for (int i = g.Inverse.Count - 1; i >= 0; i--) { g.Inverse[i].Apply(Workspace, discard); AfterFiles(g.Inverse[i]); }
+        for (int i = g.Inverse.Count - 1; i >= 0; i--) { Group.TakeBack(g.Inverse[i], Workspace, discard); AfterFiles(g.Inverse[i]); }
         History.Store?.Cancelled();
     }
 
@@ -239,7 +256,7 @@ public sealed partial class Kernel : IDisposable
         {
             if (FileIndex.TypeOf(path) == "scene" || !File.Exists(Workspace.Abs(path))) { v.Saw(path); continue; }
             try { v.Wrote(path, FileVersions.Hash(File.ReadAllBytes(Workspace.Abs(path)))); }
-            catch (IOException) { }
+            catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
@@ -249,15 +266,27 @@ public sealed partial class Kernel : IDisposable
         if (History.Store != null && HasFileCommand(c)) History.Store.Doing(Workspace, c);
     }
 
+    /// <summary>Changes the data (and, for a file command, the files); returns the inverse. When it throws nothing has
+    /// changed, so there is nothing unfinished for the next open to take back; an open group is dropped whole, whatever
+    /// went wrong (left open, it would swallow every later edit).</summary>
+    Command Change(Command command, List<Delta> deltas)
+    {
+        Command inverse;
+        try { BeforeFiles(command); inverse = command.Apply(Workspace, deltas); }
+        catch
+        {
+            if (group != null) CancelGroup(); else History.Store?.Cancelled();
+            throw;
+        }
+        AfterFiles(command);
+        return inverse;
+    }
+
     Entry Apply(Command command, Who who, string label, EntryKind kind, long of, bool log)
     {
         SaveBeforeMoving(command);
         var deltas = new List<Delta>();
-        Command inverse;
-        BeforeFiles(command);
-        try { inverse = command.Apply(Workspace, deltas); }
-        catch (CommandError) when (group != null) { CancelGroup(); throw; }
-        AfterFiles(command);
+        var inverse = Change(command, deltas);
         if (group != null && kind == EntryKind.Do)
         {
             group.Forward.Add(command); group.Inverse.Add(inverse); group.Deltas.AddRange(deltas);
@@ -268,8 +297,8 @@ public sealed partial class Kernel : IDisposable
         e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Pushed(e);
         Logged(who, label, command, log);
-        Publish(e);
         AfterFileCommand(command);
+        Publish(e);
         return e;
     }
 
@@ -282,9 +311,7 @@ public sealed partial class Kernel : IDisposable
         NotInGroup();
         SaveBeforeMoving(command);
         var deltas = new List<Delta>();
-        BeforeFiles(command);
-        var inverse = command.Apply(Workspace, deltas);
-        AfterFiles(command);
+        var inverse = Change(command, deltas);
         var e = History.NewEntry(EntryKind.Shared, who, label);
         e.Forward = command; e.Inverse = inverse; e.Reverse = inverse; e.Deltas = deltas; e.Frame = Frame;
         e.Keys = deltas.Select(d => d.Key).ToHashSet();
@@ -336,10 +363,13 @@ public sealed partial class Kernel : IDisposable
         _ => false,
     };
 
-    /// <summary>Writes the file index if it changed (after a file command); the scenes stay as they are, saved or not.</summary>
+    /// <summary>Writes the file index if it changed (after a file command); the scenes stay as they are, saved or not. The
+    /// command is done by then: an index that can't be written is said, and written with the next one or the next save.</summary>
     public void SaveFiles()
     {
-        if (Workspace.Root != null && Workspace.Files.Dirty) Workspace.Files.Save();
+        if (Workspace.Root == null || !Workspace.Files.Dirty) return;
+        try { Workspace.Files.Save(); }
+        catch (CommandError e) { Kettle.Log.Error(e.Message); }
     }
 
     /// <summary>Publishes an entry to the feed; a file move of the active scene (or its undo) takes the active scene along.</summary>
@@ -360,9 +390,7 @@ public sealed partial class Kernel : IDisposable
         var target = History.UndoStack[^1];
         SaveBeforeMoving(target.Inverse);
         var deltas = new List<Delta>();
-        BeforeFiles(target.Inverse);
-        var redoCommand = target.Inverse.Apply(Workspace, deltas);
-        AfterFiles(target.Inverse);
+        var redoCommand = Change(target.Inverse, deltas);
         History.PopUndo();
         target.Forward = redoCommand;    // the same edit, re-captured against the data as it is now
         var e = History.NewEntry(EntryKind.Undo, who, "undo " + target.Label);
@@ -370,8 +398,8 @@ public sealed partial class Kernel : IDisposable
         e.Of = target.Seq; e.Deltas = deltas; e.Frame = Frame; e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Record(e);
         Logged(who, e.Label, target.Inverse, log: true);
-        Publish(e);
         AfterFileCommand(target.Inverse);
+        Publish(e);
         return e;
     }
 
@@ -382,17 +410,15 @@ public sealed partial class Kernel : IDisposable
         var target = History.RedoStack[^1];
         SaveBeforeMoving(target.Forward);
         var deltas = new List<Delta>();
-        BeforeFiles(target.Forward);
-        target.Inverse = target.Forward.Apply(Workspace, deltas);
-        AfterFiles(target.Forward);
+        target.Inverse = Change(target.Forward, deltas);
         History.PopRedo();
         var e = History.NewEntry(EntryKind.Redo, who, "redo " + target.Label);
         e.Reverse = target.Inverse;
         e.Of = target.Seq; e.Deltas = deltas; e.Frame = Frame; e.Keys = deltas.Select(d => d.Key).ToHashSet();
         History.Record(e);
         Logged(who, e.Label, target.Forward, log: true);
-        Publish(e);
         AfterFileCommand(target.Forward);
+        Publish(e);
         return e;
     }
 
@@ -481,7 +507,8 @@ public sealed partial class Kernel : IDisposable
         Publish(e);   // context changes are in the feed, not in the undo timeline
     }
 
-    /// <summary>Writes every changed file and empties the command log. Returns how many files were written.</summary>
+    /// <summary>Writes every changed file and empties the command log. Returns how many files were written. Throws
+    /// <see cref="CommandError"/> when one can't be: every edit is then still unsaved, and still in the log.</summary>
     public int Save()
     {
         // the history notes the save (flushed to the disk) before the scenes are written; the scenes are written to the
@@ -506,7 +533,9 @@ public sealed partial class Kernel : IDisposable
         {
             (string line, Who who, Action<Answer> reply) item;
             lock (postLock) { if (posted.Count == 0) return; item = posted.Dequeue(); }
-            var a = Run(item.line, item.who);
+            Answer a;
+            try { a = Run(item.line, item.who); }
+            catch (Exception e) { item.reply?.Invoke(Answer.No("a fault in Kettle: " + e.Message)); throw; }   // whoever waits for it is let go
             item.reply?.Invoke(a);
         }
     }

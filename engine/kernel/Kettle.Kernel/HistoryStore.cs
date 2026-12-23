@@ -45,12 +45,34 @@ public sealed class HistoryStore : IDisposable
     void Write(Value v)
     {
         if (loading || disposed) return;   // after the kernel is closed, a late write (a session's last message) goes nowhere
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
-        using (var f = new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
-        using (var w = new StreamWriter(f))
-            w.WriteLine(v.ToJson());
+        waiting.Add(v.ToJson());
         lines++; sinceSave++;
-        Durable.Soon(Path);
+        Flush();
+    }
+
+    readonly List<string> waiting = new();   // lines not in the file yet: more than one only while it can't be written
+    bool told;
+    List<string> seam;                       // while a seam is made (CutTail): the lines the file keeps before it
+
+    /// <summary>Writes the waiting lines. What they tell of has been done already, so a file that can't be written (a full
+    /// disk) mustn't leave that half-done: it is said once, and the lines go with the next one that can.</summary>
+    void Flush()
+    {
+        if (waiting.Count == 0 || seam != null) return;
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+            using (var f = new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0))
+                CommandLog.AppendWhole(f, waiting);
+            waiting.Clear();
+            told = false;
+            Durable.Soon(Path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (!told) Log.Error($"{Path} can't be written ({e.Message}): undo after reopening would miss the edits since");
+            told = true;
+        }
     }
 
     internal void Pushed(Entry e) { Write(Line("push", e)); Resolved(); }
@@ -86,9 +108,9 @@ public sealed class HistoryStore : IDisposable
             string copy = null;
             if (File.Exists(abs))
             {
-                Directory.CreateDirectory(DoingDir);
                 copy = (++copies).ToString(CultureInfo.InvariantCulture) + ".bak";
-                File.Copy(abs, System.IO.Path.Combine(DoingDir, copy), overwrite: true);
+                try { Disk.Retry(() => { Directory.CreateDirectory(DoingDir); File.Copy(abs, System.IO.Path.Combine(DoingDir, copy), overwrite: true); return true; }); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Disk.Error(path, "changed (no copy of it could be kept first)", e); }
             }
             files.Add(Value.Object(("path", Value.Of(path)), ("copy", copy == null ? Value.Null : Value.Of(copy))));
         }
@@ -107,13 +129,16 @@ public sealed class HistoryStore : IDisposable
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>A line's (or command's) kind, or null for one that has none (damaged).</summary>
+    static string OpOf(Value v) => v?.Get("op") is { Kind: ValueKind.String } op ? op.AsString : null;
+
     /// <summary>The project files a command's file parts change (a label changes only the index: none).</summary>
     internal static void Touched(Value v, List<string> into)
     {
         if (v == null) return;
         if (v.Kind == ValueKind.Array) { foreach (var x in v.Items) Touched(x, into); return; }
         if (v.Kind != ValueKind.Object) return;
-        string op = v.Get("op")?.AsString;
+        string op = OpOf(v);
         if (op == "group") { Touched(v.Get("commands"), into); return; }
         if (op == null || !op.StartsWith("file-", StringComparison.Ordinal) || op == "file-label") return;
         foreach (var key in op == "file-move" ? new[] { "from", "to" } : op == "file-duplicate" ? new[] { "to" } : new[] { "path" })
@@ -127,11 +152,19 @@ public sealed class HistoryStore : IDisposable
         string path = System.IO.Path.Combine(kettleDir, "history.jsonl"), dir = System.IO.Path.Combine(kettleDir, "doing");
         if (!File.Exists(path)) return 0;
         var open = new List<Value>();
-        foreach (var l in CommandLog.SharedLines(path))
+        var all = Disk.Retry(() => CommandLog.SharedLines(path));
+        bool torn = false;
+        for (int i = 0; i < all.Count; i++)
         {
             Value v;
-            try { v = Value.ParseJson(l); } catch (Exception) { break; }
-            switch (v.Get("op")?.AsString)
+            try { v = Value.ParseJson(all[i]); }
+            catch (Exception)
+            {
+                if (i == all.Count - 1) { torn = true; break; }   // cut short by the kill: the entry never came
+                open.Clear();   // damaged further up: what it said is unknown, and no file is changed on a guess
+                continue;
+            }
+            switch (OpOf(v))
             {
                 case "doing": open.Add(v); break;
                 case "push" or "record" or "apply" or "state" or "resolved": open.Clear(); break;
@@ -140,31 +173,42 @@ public sealed class HistoryStore : IDisposable
         if (open.Count == 0) return 0;
         for (int i = open.Count - 1; i >= 0; i--)
         {
-            var files = open[i].Get("files").Items.ToList();
+            var files = (open[i].Get("files") ?? Value.Null).Items.ToList();
             for (int j = files.Count - 1; j >= 0; j--)
             {
-                string rel = files[j].Get("path").AsString, abs = System.IO.Path.Combine(root, rel);
+                if (files[j].Get("path") is not { Kind: ValueKind.String } p) continue;
+                string rel = p.AsString, abs = System.IO.Path.Combine(root, rel);
+                byte[] before = null;
                 try
                 {
                     if (files[j].Get("copy") is { Kind: ValueKind.String } c)
                     {
                         string copy = System.IO.Path.Combine(dir, c.AsString);
-                        if (File.Exists(copy)) { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(abs)!); AtomicFile.Write(abs, File.ReadAllBytes(copy)); }
+                        if (File.Exists(copy)) { before = Disk.Read(copy, rel); Disk.Write(abs, before, rel); }
                         else Log.Warn($"{rel}: the copy kept before an unfinished edit is gone; the file stays as it is");
                     }
-                    else if (File.Exists(abs)) File.Delete(abs);   // made by the unfinished edit
+                    else if (File.Exists(abs)) Disk.Delete(abs, rel);   // made by the unfinished edit
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn($"{rel}: couldn't be put back ({e.Message})"); }
+                catch (CommandError e)
+                {
+                    // the copies go below: this one is the only one of the file as it was
+                    string kept = before == null ? null : Disk.KeepAside(root, rel, before);
+                    Log.Warn($"{rel}: an unfinished edit couldn't be taken back ({e.Message}){(kept == null ? "" : $"; the file as it was is {kept}")}");
+                }
             }
         }
-        // resolved: a line of its own (after a whole line: one a kill cut short stays alone)
-        using (var f = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
-        using (var w = new StreamWriter(f))
-        {
-            if (f.Length > 0 && !CommandLog.EndsWithNewline(path)) w.WriteLine();
-            w.WriteLine(Value.Object(("op", Value.Of("resolved"))).ToJson());
-        }
-        try { Directory.Delete(dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } 
+        // resolved: a line of its own. One the kill cut short is taken out first: reading stops at such a line, so this
+        // one would never be seen, and the next open would take the same files back again
+        string resolved = Value.Object(("op", Value.Of("resolved"))).ToJson();
+        if (torn) Disk.Write(path, string.Join('\n', all.Take(all.Count - 1).Append(resolved)) + "\n", path);
+        else
+            using (var f = Disk.Retry(() => new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
+            using (var w = new StreamWriter(f))
+            {
+                if (f.Length > 0 && !CommandLog.EndsWithNewline(path)) w.WriteLine();
+                w.WriteLine(resolved);
+            }
+        try { Directory.Delete(dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         Log.Info($"{open.Count} file edit(s) a killed editor hadn't finished were taken back (their entries never came)");
         return open.Count;
     }
@@ -184,7 +228,7 @@ public sealed class HistoryStore : IDisposable
             byte[] bytes = null;
             foreach (var (path, text) in written) if (path == d.Path) bytes = System.Text.Encoding.UTF8.GetBytes(text);
             if (bytes == null && !File.Exists(w.Abs(d.Path))) continue;
-            string hash = bytes != null ? Hash(bytes) : LastSaved.TryGetValue(d.Path, out var was) ? was : Hash(File.ReadAllBytes(w.Abs(d.Path)));
+            string hash = bytes != null ? Hash(bytes) : LastSaved.TryGetValue(d.Path, out var was) ? was : Hash(Disk.Read(w.Abs(d.Path), d.Path));
             scenes.Add((d.Path, Value.Of(hash)));
             changed |= !LastSaved.TryGetValue(d.Path, out var before) || before != hash;
             Keep(hash, bytes, w.Abs(d.Path));
@@ -219,7 +263,7 @@ public sealed class HistoryStore : IDisposable
         {
             string abs = w.Abs(d.Path);
             if (!File.Exists(abs)) continue;
-            byte[] bytes = File.ReadAllBytes(abs);
+            byte[] bytes = Disk.Read(abs, d.Path);
             string hash = Hash(bytes);
             scenes.Add((d.Path, Value.Of(hash)));
             changed |= !LastSaved.TryGetValue(d.Path, out var was) || was != hash;
@@ -252,8 +296,9 @@ public sealed class HistoryStore : IDisposable
     {
         string copy = SavedCopy(hash);
         if (File.Exists(copy)) return;
-        Directory.CreateDirectory(savedDir);
-        AtomicFile.Write(copy, bytes ?? File.ReadAllBytes(abs));
+        // without it a later change outside Kettle can't be undone; that mustn't keep the scene itself from being saved
+        try { Disk.Write(copy, bytes ?? Disk.Read(abs, abs), copy); }
+        catch (CommandError e) { Log.Warn(e.Message); }
     }
 
     string SavedCopy(string hash) => System.IO.Path.Combine(savedDir, hash + ".json");
@@ -323,49 +368,61 @@ public sealed class HistoryStore : IDisposable
 
     /// <summary>Rebuilds <paramref name="h"/> from the file, up to its last finished save (nothing is applied: the files
     /// hold it). Returns how many entries came back; the lines after that save wait for <see cref="Recover"/>. A line
-    /// that can't be read (the last one, cut short by a kill) ends the reading there.</summary>
+    /// after it that can't be read (the last one, cut short by a kill) ends the reading there; one before it (the file
+    /// was damaged) ends how far back undo goes, and the history after it stands.</summary>
     public int Load(History h)
     {
         tail.Clear();
         if (!File.Exists(Path)) return 0;
-        var all = CommandLog.SharedLines(Path);
-        var values = new List<Value>(all.Count);
+        var all = Disk.Retry(() => CommandLog.SharedLines(Path));
+        var values = new List<Value>(all.Count);   // null: a line that can't be read
         foreach (var l in all)
         {
-            try { values.Add(Value.ParseJson(l)); }
-            catch (Exception) { Log.Warn($"{Path}: line {values.Count + 1} can't be read (cut short by a kill?); the history before it stands"); break; }
+            Value v = null;
+            try { v = Value.ParseJson(l); } catch (Exception) { }
+            values.Add(v is { Kind: ValueKind.Object } ? v : null);
         }
-        static bool IsSave(Value v) => v.Get("op")?.AsString == "saved";
+        static bool IsSave(Value v) => OpOf(v) == "saved" && v.Get("scenes") is { Kind: ValueKind.Object };
         int baseline = values.FindLastIndex(IsSave);
         if (baseline < 0) { Reset(); return 0; }
+        int cut = values.FindIndex(baseline, v => v == null);
+        if (cut >= 0)
+        {
+            Log.Warn($"{Path}: line {cut + 1} can't be read (cut short by a kill?); the history before it stands");
+            values.RemoveRange(cut, values.Count - cut);
+        }
         // a save cut short after it: which scenes it had written (LoadHistory takes those back to the last save)
         pendingSave.Clear();
         for (int i = baseline + 1; i < values.Count; i++)
-            if (values[i].Get("op")?.AsString == "saving")
-            {
-                pendingSave.Clear();
-                foreach (var m in values[i].Get("scenes").Members) pendingSave[m.Key] = m.Value.AsString;
-            }
+            if (OpOf(values[i]) == "saving" && values[i].Get("scenes") is { } half)
+                foreach (var m in half.Members) if (m.Value.Kind == ValueKind.String) pendingSave.Add((m.Key, m.Value.AsString));
         loading = true;
         int n = 0, used = 0;
+        bool damaged = false;
         try
         {
             for (int i = 0; i < values.Count; i++)
             {
                 if (i > baseline)
                 {
-                    if (values[i].Get("op")?.AsString != "saving") tail.Add((all[i], values[i]));
+                    if (OpOf(values[i]) != "saving") tail.Add((all[i], values[i]));
                     used = i + 1;
                     continue;
                 }
-                try { n += Apply(h, values[i], null); }
-                catch (Exception x) when (x is FormatException or ArgumentException or CommandError or KeyNotFoundException or InvalidOperationException)
-                {
-                    Log.Warn($"{Path}: line {i + 1} ({x.Message}); the history before it stands");
-                    tail.Clear();
-                    break;
-                }
                 used = i + 1;
+                try
+                {
+                    if (values[i] == null) throw new FormatException("not JSON");
+                    n += Apply(h, values[i], null);
+                }
+                catch (Exception x) when (Disk.Unreadable(x))
+                {
+                    // undo walks back from the newest edit, so what comes after this line can still be undone
+                    Log.Warn($"{Path}: line {i + 1} can't be read ({x.Message}); undo reaches back to it");
+                    h.Clear();
+                    n = 0;
+                    damaged = true;
+                }
             }
         }
         finally { loading = false; }
@@ -373,7 +430,9 @@ public sealed class HistoryStore : IDisposable
         baseLines = Math.Min(used, baseline + 1);
         HasBaseline = true;
         if (used < all.Count) Rewrite(all.Take(used));   // drop what can't be read: later lines go after a whole one
-        if (tail.Count == 0 && lines > CompactLines) Compact(h);
+        if (tail.Count == 0 && (lines > CompactLines || damaged))
+            try { Compact(h); }
+            catch (CommandError e) { Log.Warn(e.Message); }   // longer than it need be, till the next open
         return n;
     }
 
@@ -381,14 +440,15 @@ public sealed class HistoryStore : IDisposable
     int baseLines;
 
     /// <summary>Unsaved edits the file holds after its baseline save (a killed editor's): see <see cref="Recover"/>.</summary>
-    public int Unsaved => tail.Count(t => t.v.Get("op")?.AsString is "push" or "record" or "apply");
+    public int Unsaved => tail.Count(t => OpOf(t.v) is "push" or "record" or "apply");
 
-    /// <summary>Takes the unsaved lines off the end of the file (a seam's step goes before them); <see cref="Recover"/>
-    /// with <c>rewrite</c> puts them back after it.</summary>
+    /// <summary>Takes the unsaved lines off the end of the history (a seam's step goes before them); <see cref="Recover"/>
+    /// with <c>rewrite</c> puts them back after it. The file changes once, there: until then it holds the unsaved edits
+    /// as they were, so a kill meanwhile loses none.</summary>
     internal void CutTail()
     {
         if (tail.Count == 0) return;
-        Rewrite(CommandLog.SharedLines(Path).Take(baseLines));
+        seam = Disk.Retry(() => CommandLog.SharedLines(Path)).Take(baseLines).ToList();
     }
 
     /// <summary>Applies the unsaved edits after the baseline save again, in order (<paramref name="apply"/> changes the
@@ -402,22 +462,23 @@ public sealed class HistoryStore : IDisposable
             foreach (var (raw, v) in tail)
             {
                 try { Apply(h, v, apply); }
-                catch (Exception x) when (x is FormatException or ArgumentException or KeyNotFoundException or InvalidOperationException)
+                catch (Exception x) when (Disk.Unreadable(x))
                 {
                     Log.Warn($"{Path}: an unsaved step couldn't be read back ({x.Message}); the ones before it stand");
                     break;
                 }
-                if (rewrite)
-                {
-                    using var f = new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-                    using var wr = new StreamWriter(f);
-                    wr.WriteLine(raw);
-                }
-                if (v.Get("op")?.AsString is "push" or "record" or "apply") n++;
+                if (seam != null) waiting.Add(raw);
+                if (OpOf(v) is "push" or "record" or "apply") n++;
             }
         }
         finally { loading = false; }
-        if (rewrite) { lines = CommandLog.SharedLines(Path).Count; Durable.Soon(Path); }
+        if (seam != null)
+        {
+            seam.AddRange(waiting);
+            Rewrite(seam);
+            waiting.Clear();
+            seam = null;
+        }
         tail.Clear();
         return n;
     }
@@ -426,7 +487,7 @@ public sealed class HistoryStore : IDisposable
     /// command it applied: a push's, the undone entry's inverse, the redone entry's forward, a shared edit's).</summary>
     int Apply(History h, Value v, Action<Command> apply)
     {
-        switch (v.Get("op").AsString)
+        switch (OpOf(v))
         {
             case "state":
                 h.Clear();
@@ -459,9 +520,9 @@ public sealed class HistoryStore : IDisposable
             }
             case "mark": h.LoadedMark(v.Get("name").AsString, (long)v.Get("at").AsNumber); return 0;
             case "apply": if (v.Get("fwd") is { Kind: ValueKind.Object } c) apply?.Invoke(Command.FromValue(c)); return 0;
-            case "saved":
+            case "saved" when v.Get("scenes") is { } scenes:
                 LastSaved.Clear();
-                foreach (var m in v.Get("scenes").Members) LastSaved[m.Key] = m.Value.AsString;
+                foreach (var m in scenes.Members) LastSaved[m.Key] = m.Value.AsString;
                 return 0;
             default: return 0;
         }
@@ -473,16 +534,17 @@ public sealed class HistoryStore : IDisposable
     public (string saved, bool changed, bool halfSaved) Outside(Workspace w, string scene)
     {
         if (!LastSaved.TryGetValue(scene, out var hash) || !File.Exists(w.Abs(scene))) return (null, false, false);
-        string now = Hash(File.ReadAllBytes(w.Abs(scene)));
+        string now = Hash(Disk.Read(w.Abs(scene), scene));
         if (now == hash) return (null, false, false);
         string copy = SavedCopy(hash);
-        string saved = File.Exists(copy) ? File.ReadAllText(copy) : null;
-        bool half = pendingSave.TryGetValue(scene, out var p) && p == now;
+        string saved = File.Exists(copy) ? Disk.ReadText(copy, copy) : null;
+        bool half = pendingSave.Contains((scene, now));
         return (saved, !half, half);
     }
 
-    /// <summary>A save cut short after its <c>saving</c> line: each scene's hash as it was to be written.</summary>
-    readonly Dictionary<string, string> pendingSave = new();
+    /// <summary>Saves cut short after their <c>saving</c> line (a kill, a scene that couldn't be written): each scene's
+    /// hash as it was to be written.</summary>
+    readonly HashSet<(string scene, string hash)> pendingSave = new();
 
     // ---- compacting ----
 
@@ -503,13 +565,12 @@ public sealed class HistoryStore : IDisposable
 
     void Rewrite(IEnumerable<string> keep)
     {
-        string tmp = Path + ".tmp";
-        File.WriteAllLines(tmp, keep);
-        File.Move(tmp, Path, overwrite: true);
-        lines = File.ReadAllLines(Path).Length;
+        var all = keep.ToList();
+        Disk.Write(Path, string.Join('\n', all) + "\n", Path);
+        lines = all.Count;
     }
 
-    void Reset() { if (File.Exists(Path)) File.Delete(Path); lines = 0; }
+    void Reset() { if (File.Exists(Path)) Disk.Delete(Path, Path); lines = 0; }
 
-    public void Dispose() => disposed = true;
+    public void Dispose() { Flush(); disposed = true; }
 }
