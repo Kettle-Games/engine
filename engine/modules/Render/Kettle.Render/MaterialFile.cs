@@ -20,7 +20,8 @@ public static class MaterialFile
         try
         {
             var r = new Utf8JsonReader(data);
-            return r.Read() && r.TokenType == JsonTokenType.StartObject && r.Read() && r.ValueTextEquals("kettle") && r.Read() && r.ValueTextEquals("material");
+            return r.Read() && r.TokenType == JsonTokenType.StartObject && r.Read() && r.TokenType == JsonTokenType.PropertyName && r.ValueTextEquals("kettle")
+                && r.Read() && r.TokenType == JsonTokenType.String && r.ValueTextEquals("material");
         }
         catch (JsonException) { return false; }
     }
