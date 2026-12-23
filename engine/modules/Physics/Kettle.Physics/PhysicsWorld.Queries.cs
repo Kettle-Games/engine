@@ -55,6 +55,14 @@ namespace Kettle.Physics
         /// <summary>Casts: drop hits that start overlapping (the single-hit SphereCast/BoxCast/CapsuleCast).</summary>
         static bool curSkipInitial;
 
+        /// <summary>Drops what the last query found: its bodies' objects may be of a scene, or of scripts, that are gone.</summary>
+        internal void ForgetHits()
+        {
+            Array.Clear(Hits);
+            HitCount = 0;
+            if (cur == this) { cur = null; curFilter = null; }
+        }
+
         void Begin(IHitFilter filter, Collect mode, bool hitTriggers, bool allLayers = false)
         {
             cur = this; curFilter = filter; curMode = mode; curBest = float.MaxValue;

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Kettle.Mcp;
 using Kettle.Pipeline;
@@ -76,6 +77,76 @@ static class ReliabilityPipelineChecks
         Expect.Equal(66, (int)Get(scene, "count"), "the old code keeps running");
         Expect.That(host.Reload(runtime) != null, "and it reloads once the file is free");
     }
+
+    // every engine cache of what reflection says about a script's types is filled: copying, JsonUtility, audio, the network
+    const string Cached = """
+        using Kettle; using Kettle.Audio; using Kettle.Net;
+        public sealed class Walker : NetworkBehaviour
+        {
+            public int step = 1; public int count;
+            void OnAudioFilterRead(float[] data, int channels) { }
+            protected override void Update() => count += step;
+        }
+        """;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static WeakReference FillCaches(string dir, IEnumerable<string> refs)
+    {
+        using var host = new ScriptHost(dir, "LetGoCheck", refs);
+        Use(host);
+        host.Dispose();
+        return host.Previous;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void Use(ScriptHost host)
+    {
+        var (runtime, scene) = Start(host.Load());
+        using var done = runtime;
+        var a = scene.Find("A");
+        var walker = a.components.First(c => c.GetType().Name == "Walker");
+        Kettle.Object.Instantiate(a);
+        Expect.That(JsonUtility.ToJson(walker).Contains("step"), "written as JSON");
+        const BindingFlags any = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        typeof(Kettle.Net.NetworkBehaviour).Assembly.GetType("Kettle.Net.RpcTable")!.GetMethod("Of", any)!.Invoke(null, [walker.GetType()]);
+        var source = a.AddComponent<Kettle.Audio.AudioSource>();
+        Expect.That(typeof(Kettle.Audio.AudioSource).GetMethod("Filters", any)!.Invoke(source, null) != null, "its audio filter is found");
+    }
+
+    [Check("reliability-script-let-go", Order = 60)]
+    static void ScriptLetGo()
+    {
+        // the engine keeps nothing of scripts that are done: each reload would hold another copy of the game's code
+        string dir = Paths.Scratch("reliability-script-let-go");
+        File.WriteAllText(Path.Combine(dir, "Walker.cs"), Cached);
+        var refs = Refs.Append(typeof(Kettle.Audio.AudioSource).Assembly.Location).Append(typeof(Kettle.Net.NetworkBehaviour).Assembly.Location);
+        var context = FillCaches(dir, refs);
+        for (int i = 0; i < 10 && context.IsAlive; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        if (context.IsAlive) throw new CheckFailed("the scripts are still held:\n" + WhoHolds.Report());
+    }
+
+    [Check("reliability-script-field-added", Order = 60)]
+    static void FieldAdded() => ReliabilityModuleChecks.InChild("reliability-script-field-added", () =>
+    {
+        // a field patched into a running script is copied and written like the ones it had
+        string dir = Paths.Scratch("reliability-script-field-added"), file = Path.Combine(dir, "Walker.cs");
+        File.WriteAllText(file, Code);
+        using var host = new ScriptHost(dir, "AddedCheck", Refs);
+        var (runtime, scene) = Start(host.Load());
+        using var done = runtime;
+        var a = scene.Find("A");
+        Kettle.Object.Instantiate(a);
+        JsonUtility.ToJson(a.components.First(c => c.GetType().Name == "Walker"));
+        File.WriteAllText(file, Code.Replace("public int count;", "public int count; public int extra = 1;"));
+        Expect.That(host.Reload(runtime) != null, "it reloads: " + string.Join("; ", host.Errors));
+        Expect.Equal(1, host.Patches, "by a patch");
+        var walker = a.components.First(c => c.GetType().Name == "Walker");
+        var extra = walker.GetType().GetField("extra")!;
+        extra.SetValue(walker, 42);
+        var copy = Kettle.Object.Instantiate(a).components.First(c => c.GetType().Name == "Walker");
+        Expect.Equal(42, (int)extra.GetValue(copy)!, "a copy has the new field's value");
+        Expect.That(JsonUtility.ToJson(walker).Contains("extra"), "and JSON has it");
+    }, patches: true);
 
     [Check("reliability-script-folder-gone", Order = 60)]
     static void FolderGone()

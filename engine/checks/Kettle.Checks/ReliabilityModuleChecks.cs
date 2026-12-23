@@ -24,7 +24,7 @@ static class ReliabilityModuleChecks
 
     /// <summary>Runs <paramref name="body"/> in a child process: this runner again, with only the check
     /// <paramref name="check"/>. A child that dies or fails its check fails this one, with the last it said.</summary>
-    static void InChild(string check, Action body)
+    internal static void InChild(string check, Action body, bool patches = false)
     {
         const string Variable = "KETTLE_RELIABILITY_CHILD";
         if (Environment.GetEnvironmentVariable(Variable) == check) { body(); return; }
@@ -33,6 +33,7 @@ static class ReliabilityModuleChecks
         if (Path.GetFileNameWithoutExtension(exe) == "dotnet") psi.ArgumentList.Add(typeof(ReliabilityModuleChecks).Assembly.Location);
         psi.ArgumentList.Add(check);
         psi.Environment[Variable] = check;
+        if (patches) psi.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"] = "debug";
         string temp = Paths.Scratch("child-" + check);   // its scratch folders are its own
         psi.Environment["TMP"] = psi.Environment["TEMP"] = psi.Environment["TMPDIR"] = temp;
         using var p = Process.Start(psi)!;

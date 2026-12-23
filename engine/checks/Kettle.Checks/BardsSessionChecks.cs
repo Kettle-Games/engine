@@ -316,11 +316,11 @@ static class BardsSessionChecks
         foreach (var d in Directory.GetDirectories(from))
         {
             string name = Path.GetFileName(d), at = Path.Combine(to, name);
-            if (name is "models" or "StreamingAssets" or "collision" or "shots") Directory.CreateSymbolicLink(at, d);   // terrains: the agent's strokes
+            if (name is "models" or "StreamingAssets" or "collision" or "shots") Paths.Link(at, d);   // terrains: the agent's strokes
             else if (name == ".kettle")
             {
                 Directory.CreateDirectory(at);
-                if (Directory.Exists(Path.Combine(d, "cache"))) Directory.CreateSymbolicLink(Path.Combine(at, "cache"), Path.Combine(d, "cache"));
+                if (Directory.Exists(Path.Combine(d, "cache"))) Paths.Link(Path.Combine(at, "cache"), Path.Combine(d, "cache"));
             }
             else CopyTree(d, at);
         }

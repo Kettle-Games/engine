@@ -71,6 +71,8 @@ namespace Kettle.GameUI
             if (canvases) Drawer.Draw(ui.Canvas, Width, Height);
         }
 
+        void IRuntimeSystem.RuntimeDone() { if (GameUi.Current == this) GameUi.Current = null; }
+
         bool up, down, left, right, submit, cancel;
 
         /// <summary>Fills <see cref="Input"/> from the window: the mouse as a pointer, arrows and the runtime's

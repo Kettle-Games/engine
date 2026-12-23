@@ -46,7 +46,7 @@ on the editor before round 10.
 | ![a hill raised in Studio](docs/status/bards/try-studio-brush.jpg) | ![the console](docs/status/bards/try-studio-console.jpg) |
 
 **23 Dec, reliability sweep** (after the first PC test's crashes): an error in one frame no longer ends the editor or a
-game, whatever ends the editor leaves a report and offers to open again, and about 80 new `reliability-*` checks cover
+game, whatever ends the editor leaves a report and offers to open again, and 104 new `reliability-*` checks cover
 each engine area going wrong. What holds and how to try it: [notes/engine.md](notes/engine.md).
 
 How to check everything: `dotnet build engine/Kettle.slnx && dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow`

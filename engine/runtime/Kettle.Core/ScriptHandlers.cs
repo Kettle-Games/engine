@@ -26,6 +26,15 @@ public static class ScriptHandlers
         foreach (var f in all) f(scripts);
     }
 
+    static readonly List<Action> caches = new();
+
+    /// <summary>A cache of what reflection says about types: <paramref name="clear"/> empties it once a type is patched as
+    /// it runs (a field or a method added), so it's read again. Keep types in one weakly (a ConditionalWeakTable), or
+    /// it holds the scripts' assembly for ever.</summary>
+    public static void Cache(Action clear) { lock (caches) caches.Add(clear); }
+
+    internal static void ClearCaches() { lock (caches) foreach (var c in caches) c(); }
+
     /// <summary><paramref name="d"/> without the handlers whose method or target comes from <paramref name="scripts"/>
     /// (null: from any collectible assembly).</summary>
     public static T Without<T>(T d, Assembly scripts) where T : Delegate

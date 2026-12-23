@@ -250,6 +250,7 @@ namespace Kettle.Physics
         {
             if (disposed) return;
             disposed = true;
+            ForgetHits();
             System.Dispose();
             jobs.Dispose();
             temp.Dispose();

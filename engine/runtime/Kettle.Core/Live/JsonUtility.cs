@@ -52,7 +52,9 @@ public static class JsonUtility
     // ---- members ----
 
     readonly record struct Member(string Name, Type Type, Func<object, object> Get, Action<object, object> Set);
-    static readonly Dictionary<Type, Member[]> members = new();
+    // weak: a script's type kept here would keep its whole assembly after a reload
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, Member[]> members = new();
+    static JsonUtility() => ScriptHandlers.Cache(members.Clear);
 
     static Member[] MembersOf(Type t)
     {
@@ -76,7 +78,9 @@ public static class JsonUtility
                 foreach (var p in t.GetProperties(BindingFlags.Instance | BindingFlags.Public))
                     if (p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0 && p.SetMethod.IsPublic)
                         list.Add(new Member(p.Name, p.PropertyType, p.GetValue, p.SetValue));
-            return members[t] = list.ToArray();
+            var made = list.ToArray();
+            members.AddOrUpdate(t, made);
+            return made;
         }
     }
 

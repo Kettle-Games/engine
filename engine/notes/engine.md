@@ -23,6 +23,14 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   - **Trying it:** `KETTLE_FAULT="5@60-90"` makes a window's step 5 (drawing) throw on those frames; `!` after it is a
     lost GPU, `#` ends the process. `Kettle.Checks --part 2/4` runs a quarter of the suite, so parts can run side by side
     (give each its own TEMP; the `bards-*` slow checks share a folder and stay in one).
+  - **Nothing static belongs to one game:** two runtimes can be in one process (a thumbnail's, a check's), so a list that
+    components join (`XrRig.origins`) is asked for its own runtime's. CI runs the whole suite in one process and caught it.
+  - **Unloaded scripts:** a static that keeps a script's type or object keeps the whole assembly, one more at each full
+    reload. Caches by type are `ConditionalWeakTable`s registered with `ScriptHandlers.Cache` (emptied when a patch adds
+    a field, or copies miss it); a system that is some static's `Current` lets go in `RuntimeDone`. `KETTLE_LEAK_WHO=1`
+    makes the check runner name the static that holds them. **Open:** after `bards-play` and `bards-overworld-alone` one
+    context is still held, by nothing static (`main` had it before the sweep): next is `KETTLE_LEAK_PAUSE=1` and
+    `dotnet-dump`'s `gcroot`.
   - **Not covered:** a script's endless loop still hangs the editor (nothing can stop it from inside); a collider that a
     script moves within its rigidbody's object stays where it was in the body.
 - **When the outside world goes wrong (23 Dec, checks `reliability-*` in ReliabilityPipelineChecks.cs):** scripts that

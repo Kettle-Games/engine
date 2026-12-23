@@ -534,7 +534,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         }
     }
 
-    public void SceneUnloaded(LiveScene scene) => Sync();
+    public void SceneUnloaded(LiveScene scene) { Sync(); world?.ForgetHits(); }
 
     public void Dispose()
     {

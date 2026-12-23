@@ -173,6 +173,8 @@ public sealed class XrRig : IRuntimeSystem
         s.EndFrame();
     }
 
+    void IRuntimeSystem.RuntimeDone() { if (Current == this) Current = null; }
+
     void IRuntimeSystem.SceneUnloaded(LiveScene scene)
     {
         for (int i = origins.Count - 1; i >= 0; i--) if (origins[i].isDestroyed) origins.RemoveAt(i);

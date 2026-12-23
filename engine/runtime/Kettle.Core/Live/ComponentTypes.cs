@@ -506,6 +506,7 @@ public sealed partial class ComponentTypes
     {
         var again = new List<ComponentType>();
         foreach (var c in byType.Values.Where(c => type.IsAssignableFrom(c.Type)).ToList()) again.Add(Add(c.Again()));
+        ScriptHandlers.ClearCaches();
         FieldBinding.Forget(type.Assembly);   // the saved-field lists of its plain classes and assets, read again when asked
         return again;
     }

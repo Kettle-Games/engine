@@ -23,7 +23,7 @@ static class BardsTerrainChecks
         foreach (var d in Directory.GetDirectories(converted))
         {
             string name = Path.GetFileName(d), to = Path.Combine(root, name);
-            if (name is "models" or "StreamingAssets" or "collision" or ".kettle") Directory.CreateSymbolicLink(to, d);   // nothing here writes them
+            if (name is "models" or "StreamingAssets" or "collision" or ".kettle") Paths.Link(to, d);   // nothing here writes them
             else BardsStudioChecks.CopyTree(d, to);
         }
         foreach (var f in Directory.GetFiles(converted)) File.Copy(f, Path.Combine(root, Path.GetFileName(f)));

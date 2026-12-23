@@ -69,7 +69,7 @@ foreach (var (m, a) in checks)
     }
 }
 Kettle.Checks.RenderChecks.Release();   // the shared renderer and device: the runner's, freed before the report
-if (Kettle.Platform.Leaks.Report() is { } left) { failed++; Console.WriteLine("FAIL  leak report at exit: " + left); }
+if (Kettle.Platform.Leaks.Report() is { } left) { failed++; Console.WriteLine("FAIL  leak report at exit: " + left); if (Environment.GetEnvironmentVariable("KETTLE_LEAK_WHO") == "1") Console.WriteLine(Kettle.Checks.WhoHolds.Report()); }
 // KETTLE_LEAK_PAUSE=1: wait at exit (10 min) so a heap dump can show what holds a leak (dotnet-dump collect -p <pid>)
 if (Environment.GetEnvironmentVariable("KETTLE_LEAK_PAUSE") == "1") { Console.WriteLine("PAUSE " + Environment.ProcessId); Thread.Sleep(600000); }
 Console.WriteLine($"{passed} passed, {failed} failed, {skipped} skipped in {total.Elapsed.TotalSeconds:F1} s");
@@ -144,6 +144,15 @@ namespace Kettle.Checks
         public static readonly string Engine = Kettle.Pipeline.Builder.EngineRoot();
         public static string Of(string rel) => Path.Combine(Engine, rel);
         public static string Part = "";
+        /// <summary>A folder that is another folder: on Windows a junction, which needs no administrator (a symbolic link
+        /// does, outside developer mode).</summary>
+        public static void Link(string at, string folder)
+        {
+            if (!OperatingSystem.IsWindows()) { Directory.CreateSymbolicLink(at, folder); return; }
+            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{Path.GetFullPath(at)}\" \"{Path.GetFullPath(folder)}\"") { RedirectStandardOutput = true, RedirectStandardError = true };
+            var ran = Kettle.Pipeline.Tools.Run(psi);
+            if (!Directory.Exists(at)) throw new IOException($"no junction from {at} to {folder}: {ran.Output}");
+        }
         public static string Scratch(string name)
         {
             string d = Path.Combine(Path.GetTempPath(), "kettle-checks" + Part, name);

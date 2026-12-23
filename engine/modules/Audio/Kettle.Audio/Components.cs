@@ -68,7 +68,9 @@ public sealed class AudioSource : Behaviour
     // the behaviours' OnAudioFilterRead methods (found by name, as Unity does) and filter components, in order
     Action<float[], int> filters;
     int filtersFor = -1;
-    static readonly Dictionary<Type, System.Reflection.MethodInfo> filterMethods = new();
+    // weak: a script's type kept here would keep its whole assembly after a reload
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, System.Reflection.MethodInfo> filterMethods = new();
+    static AudioSource() => ScriptHandlers.Cache(filterMethods.Clear);
 
     /// <summary>The filters on one object, each skipped while its behaviour is switched off (read on the audio
     /// thread; a change lands at the next block).</summary>
@@ -96,8 +98,8 @@ public sealed class AudioSource : Behaviour
             if (b is IAudioFilter f) { owners.Add(b); run.Add(f.Process); continue; }
             var t = b.GetType();
             if (!filterMethods.TryGetValue(t, out var m))
-                filterMethods[t] = m = t.GetMethod("OnAudioFilterRead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    null, new[] { typeof(float[]), typeof(int) }, null);
+                filterMethods.AddOrUpdate(t, m = t.GetMethod("OnAudioFilterRead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    null, new[] { typeof(float[]), typeof(int) }, null));
             if (m != null) { owners.Add(b); run.Add((Action<float[], int>)Delegate.CreateDelegate(typeof(Action<float[], int>), b, m)); }
         }
         if (run.Count > 0) filters = new FilterChain(owners.ToArray(), run.ToArray()).Run;
