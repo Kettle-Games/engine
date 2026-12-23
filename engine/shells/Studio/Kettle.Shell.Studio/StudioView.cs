@@ -92,6 +92,7 @@ public sealed partial class StudioShell
     /// two rings and their sides.</summary>
     void Colliders(UiCanvas c)
     {
+        if (k.ActiveScene == null) return;
         RefreshColliders();
         foreach (var (obj, shape, size, center) in colliders)
         {

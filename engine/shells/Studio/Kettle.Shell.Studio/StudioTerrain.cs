@@ -161,7 +161,7 @@ public sealed partial class StudioShell
         if (!wheelOpen || Brush == null) return;
         var c = ui.Canvas;
         const float R = 180, ring = 132, centreR = 58;
-        var at = new Vector2(Math.Clamp(wheelAt.X, R + 8, screenW - R - 8), Math.Clamp(wheelAt.Y, R + 8, screenH - R - 30));
+        var at = new Vector2(MathF.Max(R + 8, MathF.Min(wheelAt.X, screenW - R - 8)), MathF.Max(R + 8, MathF.Min(wheelAt.Y, screenH - R - 30)));
         var disc = new Rect(at.X - R, at.Y - R, 2 * R, 2 * R);
         ui.Panel(disc, R);
         ui.Place("brush wheel", disc);
@@ -395,7 +395,8 @@ public sealed partial class StudioShell
     {
         if (Brush == null) return false;
         if (wheelOpen) { brushAt = null; return true; }   // the wheel has the pointer
-        if (!ReferenceEquals(brushScene, k.ActiveScene)) { FindTerrain(force: true); if (brushOn == null) { PutBrushDown(); return false; } }
+        FindTerrain(force: false);
+        if (brushOn == null) { PutBrushDown(); return false; }   // deleted, undone, or another scene's
         if (input.Key(ShellKeys.Escape)) { if (k.Terrain.Drawing) k.Terrain.Cancel(); else if (picking) picking = false; else PutBrushDown(); return true; }
         if (!overView) brushAt = null;
         if (input.Pressed && brushAt is { } start)
