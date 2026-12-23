@@ -68,7 +68,7 @@ public sealed partial class UnityConverter
         {
             SyntaxNode root;
             try { root = CSharpSyntaxTree.ParseText(File.ReadAllText(Project.FullPath(script))).GetRoot(); }
-            catch (IOException) { continue; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
             foreach (var t in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
                 string name = t.Identifier.Text;

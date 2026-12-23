@@ -30,9 +30,7 @@ public sealed class UnityProject
         if (!Directory.Exists(Path.Combine(Root, "Assets"))) throw new DirectoryNotFoundException($"{root}: not a Unity project (no Assets folder)");
         foreach (var dir in new[] { "Assets", "Packages" })
         {
-            var at = Path.Combine(Root, dir);
-            if (!Directory.Exists(at)) continue;
-            foreach (var meta in Directory.EnumerateFiles(at, "*.meta", SearchOption.AllDirectories))
+            foreach (var meta in ProjectFiles.Under(Path.Combine(Root, dir), "*.meta"))
             {
                 string guid = GuidOf(meta);
                 if (guid != null) pathOf.TryAdd(guid, Path.GetRelativePath(Root, meta[..^5]).Replace('\\', '/'));
@@ -41,7 +39,7 @@ public sealed class UnityProject
         foreach (var (name, dir) in PackageFolders())
         {
             packages["Packages/" + name] = dir;
-            foreach (var meta in Directory.EnumerateFiles(dir, "*.meta", SearchOption.AllDirectories))
+            foreach (var meta in ProjectFiles.Under(dir, "*.meta"))
             {
                 string guid = GuidOf(meta);
                 if (guid != null) pathOf.TryAdd(guid, "Packages/" + name + "/" + Path.GetRelativePath(dir, meta[..^5]).Replace('\\', '/'));
@@ -69,7 +67,7 @@ public sealed class UnityProject
             using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(manifest));
             names = doc.RootElement.GetProperty("dependencies").EnumerateObject().Select(p => p.Name).Where(n => !n.StartsWith("com.unity.", StringComparison.Ordinal)).ToList();
         }
-        catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { yield break; }
+        catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or IOException or UnauthorizedAccessException) { yield break; }
         var roots = extraRoots.Concat((Environment.GetEnvironmentVariable(PackagesVariable) ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)).ToArray();
         string cache = Path.Combine(Root, "Library", "PackageCache");
         foreach (var name in names)
@@ -88,23 +86,48 @@ public sealed class UnityProject
     /// <summary>Every asset's path ("Assets/…"), folders included.</summary>
     public IEnumerable<string> Paths => pathOf.Values;
 
-    /// <summary>The scenes in the build (ProjectSettings/EditorBuildSettings.asset), in order, switched-off ones left out.</summary>
+    /// <summary>Files that couldn't be read (damaged, locked, no permission) and why: the conversion goes on without
+    /// them and its report names them.</summary>
+    public readonly SortedDictionary<string, string> Problems = new(StringComparer.Ordinal);
+
+    /// <summary>The scenes in the build (ProjectSettings/EditorBuildSettings.asset), in order, switched-off ones left
+    /// out, and those that are gone or can't be read (<see cref="Problems"/>). A project whose build names none has every
+    /// scene under Assets instead.</summary>
     public List<string> BuildScenes()
     {
         var list = new List<string>();
         string settings = Path.Combine(Root, "ProjectSettings", "EditorBuildSettings.asset");
-        if (!System.IO.File.Exists(settings) || !UnityFile.IsText(settings)) return list;
-        foreach (var o in UnityYaml.ReadFile(settings))
+        foreach (var o in TryRead(settings, "ProjectSettings/EditorBuildSettings.asset", null)?.Objects ?? [])
             if (o.Body["m_Scenes"] is YSeq scenes)
                 foreach (var sc in scenes.Items)
-                    if (sc["enabled"]?.Int(1) != 0 && sc["path"]?.Text is string path && path.Length > 0) list.Add(path);
+                    if (sc["enabled"]?.Int(1) != 0 && sc["path"]?.Text is string path && path.Length > 0 && !list.Contains(path)) list.Add(path);
+        list.RemoveAll(s => !Readable(s));
+        if (list.Count == 0) list.AddRange(pathOf.Values.Where(p => p.StartsWith("Assets/", StringComparison.Ordinal) && p.EndsWith(".unity", StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal).Where(Readable));
         return list;
     }
 
-    static string GuidOf(string meta)
+    bool Readable(string scene)
     {
-        foreach (var line in System.IO.File.ReadLines(meta))
-            if (line.StartsWith("guid: ", StringComparison.Ordinal)) return line[6..].Trim();
+        if (FileAt(scene) != null) return true;
+        Problems.TryAdd(scene, System.IO.File.Exists(FullPath(scene)) ? "not a scene Kettle can read" : "in the build settings, but there's no such file");
+        return false;
+    }
+
+    UnityFile TryRead(string fullPath, string relative, string guid)
+    {
+        try { return UnityFile.TryRead(fullPath, relative, guid); }
+        catch (Exception e) when (ProjectFiles.OneFiles(e)) { Problems.TryAdd(relative, e.Message); return null; }   // damaged in any way a file can be
+    }
+
+    string GuidOf(string meta)
+    {
+        try
+        {
+            foreach (var line in System.IO.File.ReadLines(meta))
+                if (line.StartsWith("guid: ", StringComparison.Ordinal)) return line[6..].Trim();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Problems.TryAdd(Path.GetRelativePath(Root, meta).Replace('\\', '/'), e.Message); }
         return null;
     }
 
@@ -136,7 +159,7 @@ public sealed class UnityProject
         if (guid == null) return null;
         if (files.TryGetValue(guid, out var f)) return f;
         string rel = PathOf(guid);
-        f = rel == null ? null : UnityFile.TryRead(FullPath(rel), rel, guid);
+        f = rel == null ? null : TryRead(FullPath(rel), rel, guid);
         files[guid] = f;
         return f;
     }
@@ -145,7 +168,7 @@ public sealed class UnityProject
     {
         string guid = GuidOfPath(relative);
         if (guid != null) return File(guid);
-        return UnityFile.TryRead(FullPath(relative), relative, null);
+        return TryRead(FullPath(relative), relative, null);
     }
 
     /// <summary>The object a reference points at (in <paramref name="from"/> when it carries no GUID).</summary>
@@ -180,7 +203,7 @@ public sealed class UnityFile
             Span<byte> head = stackalloc byte[5];
             return s.Read(head) == 5 && head.SequenceEqual("%YAML"u8);
         }
-        catch (IOException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The file's objects if it is Unity's YAML or its binary serialized format (null for images, models, …).</summary>

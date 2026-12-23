@@ -15,14 +15,14 @@ public static class UnityPlugins
         var byName = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string assets = Path.Combine(projectRoot, "Assets");
         if (Directory.Exists(assets))
-            foreach (var f in Directory.EnumerateFiles(assets, "*.dll", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+            foreach (var f in ProjectFiles.Under(assets, "*.dll").OrderBy(f => f, StringComparer.Ordinal))
             {
                 string rel = Path.GetRelativePath(projectRoot, f).Replace('\\', '/');
                 if (rel.Contains("/Editor/", StringComparison.Ordinal) || !IsManaged(f)) continue;
                 byName.TryAdd(Path.GetFileName(f), f);
             }
         string manifest = Path.Combine(projectRoot, "Packages", "manifest.json");
-        if (File.Exists(manifest) && File.ReadAllText(manifest).Contains("\"com.unity.nuget.newtonsoft-json\"", StringComparison.Ordinal))
+        if (File.Exists(manifest) && ProjectFiles.Text(manifest)?.Contains("\"com.unity.nuget.newtonsoft-json\"", StringComparison.Ordinal) == true)
         {
             string json = typeof(Newtonsoft.Json.JsonConvert).Assembly.Location;
             byName.TryAdd(Path.GetFileName(json), json);
@@ -30,15 +30,12 @@ public static class UnityPlugins
         return byName.Values.ToList();
     }
 
-    /// <summary>Copies them into <paramref name="outDir"/>/plugins; returns how many.</summary>
-    public static int Copy(string projectRoot, string outDir)
+    /// <summary>Copies them into <paramref name="outDir"/>/plugins; returns how many. One that can't be copied is
+    /// told to <paramref name="left"/>, with why.</summary>
+    public static int Copy(string projectRoot, string outDir, Action<string, string> left = null)
     {
         var found = Find(projectRoot);
-        if (found.Count == 0) return 0;
-        string dir = Path.Combine(outDir, "plugins");
-        Directory.CreateDirectory(dir);
-        foreach (var f in found) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)), overwrite: true);
-        return found.Count;
+        return found.Count(f => Copied(f, Path.Combine(outDir, "plugins", Path.GetFileName(f)), left));
     }
 
     /// <summary>
@@ -60,7 +57,8 @@ public static class UnityPlugins
                 && ulong.TryParse(s, out ulong n) && n > 0 ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
             app = Id("appId"); depot = Id("depotId");
         }
-        catch (System.Text.Json.JsonException e) { note = $"{config} isn't JSON: {e.Message}"; return null; }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException) { note = $"{config} isn't JSON of the kind expected: {e.Message}"; return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { note = $"{config} can't be read: {e.Message}"; return null; }
         if (app == null) return null;
         var sb = new System.Text.StringBuilder();
         sb.Append($"{{\"appId\": \"{app}\"");
@@ -71,11 +69,10 @@ public static class UnityPlugins
             string dir = Path.Combine(outDir, "natives", "steam");
             foreach (var (rid, file) in new[] { ("win-x64", "steam_api64.dll"), ("linux-x64", "libsteam_api.so") })
             {
-                var found = Directory.EnumerateFiles(steamworksPackage, file, SearchOption.AllDirectories)
+                var found = ProjectFiles.Under(steamworksPackage, file)
                     .OrderByDescending(f => f.Replace('\\', '/').Contains("x86_64", StringComparison.Ordinal)).ThenBy(f => f, StringComparer.Ordinal).FirstOrDefault();
                 if (found == null) continue;
-                Directory.CreateDirectory(dir);
-                File.Copy(found, Path.Combine(dir, file), overwrite: true);
+                ProjectFiles.Copy(found, Path.Combine(dir, file));
                 libs.Add($"\"{rid}\": \"natives/steam/{file}\"");
             }
         }
@@ -89,25 +86,30 @@ public static class UnityPlugins
     /// <summary>Copies Assets/StreamingAssets (the files a game opens itself by path: Bards' sound fonts and MIDI) to
     /// <paramref name="outDir"/>/StreamingAssets, which the player names <c>Application.streamingAssetsPath</c> and a
     /// build ships uncooked. Skips .meta files, and files already there with the same size and time. Returns how many
-    /// files the folder holds.</summary>
-    public static int CopyStreamingAssets(string projectRoot, string outDir)
+    /// files came over; one that can't is told to <paramref name="left"/>.</summary>
+    public static int CopyStreamingAssets(string projectRoot, string outDir, Action<string, string> left = null)
     {
         string from = Path.Combine(projectRoot, "Assets", "StreamingAssets");
         if (!Directory.Exists(from)) return 0;
         int n = 0;
-        foreach (var f in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        foreach (var f in ProjectFiles.Under(from, "*"))
         {
             if (f.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) continue;
             string dst = Path.Combine(outDir, "StreamingAssets", Path.GetRelativePath(from, f));
-            n++;
             var src = new FileInfo(f);
             var had = new FileInfo(dst);
-            if (had.Exists && had.Length == src.Length && had.LastWriteTimeUtc == src.LastWriteTimeUtc) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-            File.Copy(f, dst, overwrite: true);
+            if (had.Exists && had.Length == src.Length && had.LastWriteTimeUtc == src.LastWriteTimeUtc) { n++; continue; }
+            if (!Copied(f, dst, left)) continue;
             File.SetLastWriteTimeUtc(dst, src.LastWriteTimeUtc);
+            n++;
         }
         return n;
+    }
+
+    static bool Copied(string from, string to, Action<string, string> left)
+    {
+        try { ProjectFiles.Copy(from, to); return true; }
+        catch (Exception e) when (left != null && e is IOException or UnauthorizedAccessException && ProjectFiles.OneFiles(e)) { left(from, e.Message); return false; }
     }
 
     static bool IsManaged(string file)
@@ -118,6 +120,6 @@ public static class UnityPlugins
             using var pe = new PEReader(s);
             return pe.HasMetadata;
         }
-        catch (Exception e) when (e is BadImageFormatException or IOException or InvalidOperationException) { return false; }
+        catch (Exception e) when (e is BadImageFormatException or IOException or InvalidOperationException or UnauthorizedAccessException) { return false; }
     }
 }
