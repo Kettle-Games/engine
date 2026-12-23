@@ -211,24 +211,30 @@ public sealed class SourceControl
     public List<Conflict> Conflicts()
     {
         if (!File.Exists(ConflictsFile)) return new();
-        return Value.ParseJson(File.ReadAllText(ConflictsFile)).Items.Select(Conflict.FromValue).ToList();
+        try { return Value.ParseJson(Disk.ReadText(ConflictsFile, ConflictsFile)).Items.Select(Conflict.FromValue).ToList(); }
+        catch (Exception e) when (e is not CommandError && Disk.Unreadable(e))
+        {
+            throw new CommandError($"the list of conflicts can't be read ({e.Message}): delete {ConflictsFile} once the files are as you want them");
+        }
     }
 
     public void SaveConflicts(List<Conflict> all)
     {
-        if (all.Count == 0) { File.Delete(ConflictsFile); return; }
-        File.WriteAllText(ConflictsFile, Merge.Pretty(Value.Array(all.Select(c => c.ToValue()))));
+        if (all.Count == 0) { Disk.Delete(ConflictsFile, ConflictsFile); return; }
+        Disk.Write(ConflictsFile, Merge.Pretty(Value.Array(all.Select(c => c.ToValue()))), ConflictsFile);
     }
 
     /// <summary>The merge driver's side: replaces the conflicts recorded for one file (repository path).</summary>
     public static void RecordConflicts(string gitDir, string repoPath, List<Conflict> conflicts)
     {
         string file = Path.Combine(gitDir, "kettle-conflicts.json");
-        var all = File.Exists(file) ? Value.ParseJson(File.ReadAllText(file)).Items.Select(Conflict.FromValue).ToList() : new List<Conflict>();
+        var all = new List<Conflict>();
+        try { if (File.Exists(file)) all = Value.ParseJson(Disk.ReadText(file, file)).Items.Select(Conflict.FromValue).ToList(); }
+        catch (Exception e) when (Disk.Unreadable(e)) { Kettle.Log.Warn($"{file} couldn't be read ({e.Message}): written afresh"); }
         all.RemoveAll(c => c.File == repoPath);
         all.AddRange(conflicts);
-        if (all.Count == 0) { if (File.Exists(file)) File.Delete(file); return; }
-        File.WriteAllText(file, Merge.Pretty(Value.Array(all.Select(c => c.ToValue()))));
+        if (all.Count == 0) { if (File.Exists(file)) Disk.Delete(file, file); return; }
+        Disk.Write(file, Merge.Pretty(Value.Array(all.Select(c => c.ToValue()))), file);
     }
 
     /// <summary>The .gitattributes Kettle writes in a new project: its files merge by object and property, and big

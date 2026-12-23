@@ -34,7 +34,9 @@ public sealed class Changes
             scenes.Add(d.Path);
             string was = g.Show("HEAD", d.Path);
             if (was == null) { lines.Add($"new scene {d.Path}"); continue; }
-            var before = SceneFormat.Read(was, d.Path);
+            SceneData before;
+            try { before = SceneFormat.Read(was, d.Path); }
+            catch (FormatException) { lines.Add($"changed scene {d.Path}"); continue; }   // checkpointed with a merge's marks in it, say
             foreach (var l in SceneDiff.Describe(before, d.Data)) lines.Add(k.Workspace.Scenes.Count > 1 ? $"{d.Path}: {l}" : l);
         }
         foreach (var (st, path) in g.Status())
@@ -66,7 +68,8 @@ public sealed class Changes
         k.Save();
         if (message == null)
         {
-            var mh = File.ReadAllText(Path.Combine(g.GitDir, "MERGE_MSG")).Split('\n')[0].Trim();
+            string file = Path.Combine(g.GitDir, "MERGE_MSG");
+            string mh = File.Exists(file) ? Disk.ReadText(file, file).Split('\n')[0].Trim() : "";
             message = mh.Length > 0 ? mh : "merge";
         }
         if (!g.Merging && g.Status().Count == 0) throw new CommandError("nothing to save: no changes since the last checkpoint");
@@ -177,21 +180,28 @@ public sealed class Changes
     }
 
     /// <summary>Brings every open scene up to its file on disk, as one undoable step per scene; re-reads the file
-    /// index. Returns how many objects' worth of edits were made.</summary>
+    /// index. Returns how many objects' worth of edits were made. A scene that can't be read (conflict marks in it) stays
+    /// as it was open, its file untouched, and is named in the <see cref="CommandError"/> once the others are done.</summary>
     public int Reload(Who who, string label)
     {
         int edits = 0;
+        var bad = new List<string>();
         k.Workspace.Files.Load();
         foreach (var d in k.Workspace.Scenes.Values.ToList())
         {
             string abs = k.Workspace.Abs(d.Path);
             if (!File.Exists(abs)) continue;
-            var disk = SceneFormat.Load(abs);
-            var e = SceneDiff.Apply(k, d.Path, disk, who, $"{label}: {d.Path}");
-            if (e != null) edits += e.Deltas.Select(x => x.Object).Distinct().Count();
+            byte[] bytes;
+            SceneData disk;
+            try { bytes = Disk.Read(abs, d.Path); disk = SceneFormat.Read(bytes, d.Path); }
+            catch (Exception e) when (e is CommandError or FormatException) { bad.Add(e.Message); continue; }
+            var step = SceneDiff.Apply(k, d.Path, disk, who, $"{label}: {d.Path}");
+            if (step != null) edits += step.Deltas.Select(x => x.Object).Distinct().Count();
             d.Dirty = false;
+            k.Workspace.Saw(d, bytes);
         }
         k.Save();   // nothing to write but the index if it changed; empties the command log
+        if (bad.Count > 0) throw new CommandError($"{label}: {string.Join("; ", bad)}. Everything else is up to date");
         return edits;
     }
 
@@ -368,7 +378,7 @@ public sealed class Changes
         string label = $"restore {path} from {rev}";
         if (exists && now != null)
         {
-            if (File.ReadAllBytes(w.Abs(path)).AsSpan().SequenceEqual(bytes)) throw new CommandError($"{path} is already as it was at {rev}");
+            if (Disk.Read(w.Abs(path), path).AsSpan().SequenceEqual(bytes)) throw new CommandError($"{path} is already as it was at {rev}");
             return k.Do(new Group(label, [new DeleteFile(path), new CreateFile(path, bytes, now.Id, now.Labels.ToList())]), who);
         }
         if (exists) throw new CommandError($"{path} is on disk but not in the file index yet");
@@ -384,7 +394,7 @@ public sealed class Changes
                     if (w.Files.Get(id) != null) id = default;
                 }
             }
-            catch (FormatException) { }
+            catch (Exception e) when (Disk.Unreadable(e)) { id = default; labels = null; }
         return k.Do(new Group(label, [new CreateFile(path, bytes, id, labels)]), who);
     }
 

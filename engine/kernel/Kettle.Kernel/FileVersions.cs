@@ -38,7 +38,7 @@ public sealed class FileVersions : IDisposable
             if (File.Exists(knownFile))
                 foreach (var m in Value.ParseJson(File.ReadAllText(knownFile)).Members) known[m.Key] = m.Value.AsString;
         }
-        catch (Exception e) when (e is FormatException or IOException or InvalidOperationException) { known.Clear(); }
+        catch (Exception e) when (Disk.Unreadable(e)) { known.Clear(); }
     }
 
     public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -92,7 +92,7 @@ public sealed class FileVersions : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(knownFile)!);
             AtomicFile.Write(knownFile, Value.Object(known.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => (k.Key, Value.Of(k.Value))).ToArray()).ToJson());
         }
-        catch (IOException e) { Log.Warn($"{knownFile}: {e.Message}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn($"{knownFile}: {e.Message}"); }
     }
 
     void Prune()
@@ -121,11 +121,32 @@ public sealed class FileVersions : IDisposable
     public void Watch()
     {
         if (watcher != null) return;
-        watcher = new FileSystemWatcher(root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
-        FileSystemEventHandler on = (_, e) => Report(e.FullPath);
-        watcher.Changed += on; watcher.Created += on;
-        watcher.Renamed += (_, e) => Report(e.FullPath);   // a program that saves to a temporary file and renames it in
-        watcher.EnableRaisingEvents = true;
+        try
+        {
+            watcher = new FileSystemWatcher(root) { IncludeSubdirectories = true, InternalBufferSize = 64 * 1024, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
+            FileSystemEventHandler on = (_, e) => Report(e.FullPath);
+            watcher.Changed += on; watcher.Created += on;
+            watcher.Renamed += (_, e) => Report(e.FullPath);   // a program that saves to a temporary file and renames it in
+            watcher.Error += (_, e) => { if (e.GetException() is not InternalBufferOverflowException) broken = true; lost = true; };
+            watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.ComponentModel.Win32Exception)
+        {
+            Dispose();
+            Log.Warn($"files changed outside Kettle won't be noticed until the project is opened again (the folder can't be watched: {e.Message})");
+        }
+    }
+
+    volatile bool lost, broken;
+
+    /// <summary>Whether the watcher missed changes since the last call (more at once than the system passes on, as a git
+    /// checkout makes; or the folder went for a moment): every file has to be looked at. A watcher that stopped starts again.</summary>
+    internal bool Missed()
+    {
+        if (!lost) return false;
+        lost = false;
+        if (broken) { broken = false; Dispose(); Watch(); }
+        return true;
     }
 
     void Report(string full)
@@ -153,10 +174,18 @@ public sealed class SetFileBytes : Command
         var v = w.Versions ?? throw new CommandError("this workspace keeps no file versions");
         var e = w.Files.Get(Path) ?? throw new CommandError($"no file {Path}");
         string abs = w.Abs(Path);
-        string was = File.Exists(abs) ? v.Keep(File.ReadAllBytes(abs)) : null;
-        byte[] bytes = v.Bytes(Hash) ?? throw new CommandError($"the version of {Path} this needs is no longer kept");
-        if (was == Hash) return new SetFileBytes(Path, was);
-        AtomicFile.Write(abs, bytes);
+        string was;
+        byte[] bytes;
+        try
+        {
+            // deleted outside since: what it last held is what the inverse puts back
+            was = File.Exists(abs) ? v.Keep(Disk.Read(abs, Path)) : v.Known(Path);
+            bytes = v.Bytes(Hash);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { throw Disk.Error(Path, "changed (its versions can't be kept)", x); }
+        if (bytes == null) throw new CommandError($"the version of {Path} this needs is no longer kept");
+        if (was == Hash && File.Exists(abs)) return new SetFileBytes(Path, was);
+        Disk.Write(abs, bytes, Path);
         v.Wrote(Path, Hash);
         deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: "content", Path: Path, OldPath: Path));
         return new SetFileBytes(Path, was);
@@ -164,5 +193,5 @@ public sealed class SetFileBytes : Command
 
     public override string Describe(Workspace w) => "change " + Path;
     public override Value ToValue() => Obj(("op", S(Op)), ("path", S(Path)), ("hash", S(Hash)));
-    internal static Command From(Value v) => new SetFileBytes(v.Get("path").AsString, v.Get("hash").AsString);
+    internal static Command From(Value v) => new SetFileBytes(v.Get("path").AsString, v.Get("hash") is { Kind: ValueKind.String } h ? h.AsString : null);
 }
