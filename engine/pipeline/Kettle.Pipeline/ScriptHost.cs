@@ -41,12 +41,20 @@ public sealed class ScriptHost : IDisposable
         build = new ScriptBuild(folder, this.references, this.defines) { Cache = cache };
     }
 
-    /// <summary>The first generation. Throws if the scripts don't compile (there is nothing to keep running).</summary>
-    public Assembly Load()
+    /// <summary>The first generation. Scripts that don't compile throw; with <paramref name="orNone"/> (the editor, where
+    /// they are about to be fixed) that is logged and null is returned: the project opens without its scripts, its
+    /// components kept as data, and the first <see cref="Reload"/> that compiles brings them in.</summary>
+    public Assembly Load(bool orNone = false)
     {
         var r = Compile();
-        if (!r.Ok) throw new InvalidOperationException($"{name} doesn't compile:\n  " + string.Join("\n  ", r.Errors));
-        (context, Assembly) = Make(r);
+        if (!r.Ok)
+        {
+            string why = $"{name} doesn't compile:\n  " + string.Join("\n  ", r.Errors);
+            if (!orNone) throw new InvalidOperationException(why);
+            Log.Error(why);
+            return null;
+        }
+        Take(r, Make(r));
         return Assembly;
     }
 
@@ -61,12 +69,17 @@ public sealed class ScriptHost : IDisposable
 
     (AssemblyLoadContext, Assembly) Make(ScriptCompiler.Result r)
     {
-        last = r;
-        Generation++;
-        var c = new AssemblyLoadContext($"{name} {Generation}", isCollectible: true);
+        var c = new AssemblyLoadContext($"{name} {Generation + 1}", isCollectible: true);
         if (plugins != null) c.Resolving += (_, asm) => Plugin(asm);
         var a = c.LoadFromStream(new MemoryStream(r.Assembly), new MemoryStream(r.Symbols));
         return (c, a);
+    }
+
+    void Take(ScriptCompiler.Result r, (AssemblyLoadContext, Assembly) made)
+    {
+        last = r;
+        Generation++;
+        (context, Assembly) = made;
     }
 
     AssemblyLoadContext pluginContext;
@@ -104,7 +117,7 @@ public sealed class ScriptHost : IDisposable
         }
         var old = Assembly;
         var oldContext = context;
-        (context, Assembly) = Make(r);
+        Take(r, Make(r));
         var report = runtime.HotSwap(old, Assembly);
         Previous = Unload(oldContext);
         Patches = 0;
@@ -207,9 +220,10 @@ public sealed class ScriptHost : IDisposable
         if (last == null || Assembly == null) return null;
         var old = Assembly;
         var oldContext = context;
-        (context, Assembly) = Make(last);
+        var made = Make(last);
         // the same image again: the patches made since it was built go on in order
-        foreach (var d in build.Deltas) System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(Assembly, d.Metadata, d.IL, d.Pdb);
+        foreach (var d in build.Deltas) System.Reflection.Metadata.MetadataUpdater.ApplyUpdate(made.Item2, d.Metadata, d.IL, d.Pdb);
+        Take(last, made);
         var report = runtime.HotSwap(old, Assembly, carryStatics: false);
         Previous = Unload(oldContext);
         return report;

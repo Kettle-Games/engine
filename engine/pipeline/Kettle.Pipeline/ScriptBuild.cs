@@ -60,11 +60,12 @@ sealed class ScriptBuild
     /// <summary>Whether this process can patch running code (it was started with DOTNET_MODIFIABLE_ASSEMBLIES=debug).</summary>
     public static bool CanPatch => MetadataUpdater.IsSupported;
 
+    /// <summary>The scripts as they are on disk. An <see cref="IOException"/> says which can't be read; with scripts
+    /// running, a folder that has gone is one too (no folder isn't the same as no scripts).</summary>
     Dictionary<string, string> Read()
     {
-        var now = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var f in ScriptCompiler.Sources(folder)) now[f] = File.ReadAllText(f);
-        return now;
+        if (files.Count > 0 && !Directory.Exists(folder)) throw new IOException($"the scripts folder isn't there: {folder}");
+        return ScriptCompiler.Read(folder, f => files.TryGetValue(f, out var was) && was.text.Length > 0);
     }
 
     SyntaxTree Parse(string path, string text) => CSharpSyntaxTree.ParseText(SourceText.From(text, System.Text.Encoding.UTF8), parse, path);
@@ -82,7 +83,9 @@ sealed class ScriptBuild
     public ScriptCompiler.Result Full(string name)
     {
         Ready();
-        var now = Read();
+        Dictionary<string, string> now;
+        try { now = Read(); }
+        catch (IOException e) { return new ScriptCompiler.Result(null, null, [e.Message], Array.Empty<string>(), files.Count); }
         refs ??= ScriptCompiler.Framework().Concat(references).Distinct(StringComparer.Ordinal).Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
         string key = Cache != null && compilation == null && !cacheFailed ? Key(name, now) : null;
         if (key != null && Cached(key, now.Count) is { } hit)
@@ -190,25 +193,30 @@ sealed class ScriptBuild
         string dll = Path.Combine(Cache, key + ".dll"), pdb = Path.Combine(Cache, key + ".pdb");
         try
         {
-            if (!File.Exists(dll) || !File.Exists(pdb)) return null;
-            return new ScriptCompiler.Result(File.ReadAllBytes(dll), File.ReadAllBytes(pdb), Array.Empty<string>(), Array.Empty<string>(), count);
+            string sum = Path.Combine(Cache, key + ".sum");
+            if (!File.Exists(dll) || !File.Exists(pdb) || !File.Exists(sum)) return null;
+            byte[] image = File.ReadAllBytes(dll), symbols = File.ReadAllBytes(pdb);
+            if (File.ReadAllText(sum) != Sum(image, symbols)) { Log.Warn("scripts: the kept build is damaged, compiling again"); return null; }
+            return new ScriptCompiler.Result(image, symbols, Array.Empty<string>(), Array.Empty<string>(), count);
         }
-        catch (IOException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>Keeps this build as the only one in the cache (written beside, then moved, so a reader never sees half).</summary>
+    static string Sum(byte[] image, byte[] symbols)
+        => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image)) + " " + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(symbols));
+
+    /// <summary>Keeps this build as the only one in the cache (each file written beside, then moved, so a reader never
+    /// sees half; the hash of both last, so one a power cut damaged isn't loaded).</summary>
     void Store(string key, ScriptCompiler.Result r)
     {
         try
         {
             Directory.CreateDirectory(Cache);
-            foreach (var old in Directory.GetFiles(Cache)) File.Delete(old);
-            foreach (var (ext, bytes) in new[] { (".pdb", r.Symbols), (".dll", r.Assembly) })
-            {
-                string to = Path.Combine(Cache, key + ext), temp = to + ".writing";
-                File.WriteAllBytes(temp, bytes);
-                File.Move(temp, to, overwrite: true);
-            }
+            foreach (var old in Directory.GetFiles(Cache))
+                try { File.Delete(old); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // another editor on this project is reading it
+            foreach (var (ext, bytes) in new[] { (".pdb", r.Symbols), (".dll", r.Assembly), (".sum", System.Text.Encoding.UTF8.GetBytes(Sum(r.Assembly, r.Symbols))) })
+                ContentCache.Replace(Path.Combine(Cache, key + ext), bytes);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn("scripts: not cached (" + e.Message + ")"); }
     }
@@ -220,7 +228,9 @@ sealed class ScriptBuild
     {
         Ready();
         if (baseline == null || compilation == null) return null;
-        var now = Read();
+        Dictionary<string, string> now;
+        try { now = Read(); }
+        catch (IOException e) { return new Patch { Errors = [e.Message] }; }
         if (files.Keys.Any(k => !now.ContainsKey(k))) return null;   // a file deleted
         var changed = new Dictionary<string, (string text, SyntaxTree tree)>(StringComparer.Ordinal);
         foreach (var (path, text) in now)
