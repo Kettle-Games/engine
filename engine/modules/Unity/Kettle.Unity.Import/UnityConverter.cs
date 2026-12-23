@@ -33,7 +33,21 @@ public sealed partial class UnityConverter
         Out = Path.GetFullPath(outDir);
     }
 
+    /// <summary>Converts one thing. What goes wrong with it is in the report and the log, and the rest goes on.</summary>
+    bool Attempt(string what, string where, Action convert)
+    {
+        try { convert(); return true; }
+        catch (Exception e) when (ProjectFiles.OneFiles(e))
+        {
+            Report.Skip(what, $"{where}: {e.Message}");
+            Log.Warn($"{what} left behind: {where}: {e.GetType().Name}: {e.Message}");
+            return false;
+        }
+    }
+
     // ---- scenes ----
+
+    readonly Dictionary<string, string> sceneNames = new(StringComparer.OrdinalIgnoreCase);   // name → its Unity path
 
     sealed class Context
     {
@@ -49,6 +63,10 @@ public sealed partial class UnityConverter
     {
         var file = Project.FileAt(scenePath) ?? throw new FileNotFoundException($"{scenePath}: not a text Unity scene", scenePath);
         var scene = Convert(file, scenePath);
+        // two scenes of one name in different folders: the second isn't written over the first
+        string name = scene.Name;
+        for (int n = 2; !sceneNames.TryAdd(scene.Name, scenePath) && sceneNames[scene.Name] != scenePath; n++) scene.Name = $"{name} {n}";
+        if (scene.Name != name) Report.Notes.Add($"Scene {scenePath} is called \"{scene.Name}\": {sceneNames[name]} has the name {name}.");
         Directory.CreateDirectory(Path.Combine(Out, "scenes"));
         written = $"scenes/{scene.Name}.scene.json";
         SceneFormat.Save(scene, Path.Combine(Out, written));
@@ -76,12 +94,15 @@ public sealed partial class UnityConverter
         {
             var file = Project.FileAt(unityPath);
             if (file == null) { Report.Skip("prefab", $"{unityPath} isn't a text prefab"); continue; }
-            var data = Convert(file, unityPath);
-            string target = Path.Combine(Out, PrefabPath(unityPath));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            SceneFormat.Save(data, target);
-            Report.Count("prefab referenced by a script");
             n++;
+            Attempt("prefab", unityPath, () =>
+            {
+                var data = Convert(file, unityPath);
+                string target = Path.Combine(Out, PrefabPath(unityPath));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                SceneFormat.Save(data, target);
+                Report.Count("prefab referenced by a script");
+            });
         }
         return n;
     }
@@ -143,6 +164,7 @@ public sealed partial class UnityConverter
         void Make(UnityObject t, ObjectId parent)
         {
             var go = goOf[t];
+            if (cx.Scene.Contains(cx.ObjectOf[go.FileId])) { Report.Skip("object", $"{unityPath}: two with the file ID {go.FileId}"); return; }
             var o = new ObjectData { Id = cx.ObjectOf[go.FileId], Name = go.Body["m_Name"]?.Text ?? "GameObject", Parent = parent };
             if (go.Body["m_IsActive"]?.Int(1) == 0) { o.Active = false; Report.Count("object switched off"); }
             if (go.Body["m_Layer"]?.Int() is int layer and > 0) { o.Layer = layer; Report.Count("object on a layer"); }
@@ -157,14 +179,17 @@ public sealed partial class UnityConverter
                     var co = cx.A.Resolve(UnityRef.Of(c["component"]));
                     if (co == null) { Report.Skip("component", "missing (its prefab or script isn't in the project)"); continue; }
                     if (co.ClassId is 4 or 224) continue;
-                    Component(cx, go, co, o, made);
+                    int had = o.Components.Count, hadMade = made.Count;
+                    if (Attempt(co.Type ?? "component", $"{o.Name} in {unityPath}", () => Component(cx, go, co, o, made))) continue;
+                    while (o.Components.Count > had) o.Components.RemoveAt(o.Components.Count - 1);   // not half of one
+                    made.RemoveRange(hadMade, made.Count - hadMade);
                 }
             foreach (var extra in made) cx.Scene.Insert(extra, -1);
             if (children.TryGetValue(t, out var kids)) foreach (var k in kids) Make(k, o.Id);
         }
         foreach (var r in roots) Make(r, ObjectId.None);
 
-        foreach (var o in file.Objects) if (o.ClassId == 104) RenderSettings(cx, o);
+        foreach (var o in file.Objects) if (o.ClassId == 104) Attempt("render settings", unityPath, () => RenderSettings(cx, o));
         return cx.Scene;
     }
 
@@ -180,13 +205,14 @@ public sealed partial class UnityConverter
         do ConvertReferencedAssets(); while (ConvertReferencedPrefabs() > 0);
         var sb = new StringBuilder();
         sb.Append("{\n  \"kettle\": \"project\",\n  \"version\": 2,\n");
-        sb.Append($"  \"name\": \"{name}\",\n");
-        if (scenes.Count > 0) sb.Append($"  \"start\": \"{scenes[0]}\",\n");
-        sb.Append("  \"scenes\": [").Append(string.Join(", ", scenes.Select(s => $"\"{s}\""))).Append("],\n");
-        int plugins = UnityPlugins.Copy(Project.Root, Out);
+        sb.Append($"  \"name\": {Value.Of(name).ToJson()},\n");
+        if (scenes.Count > 0) sb.Append($"  \"start\": {Value.Of(scenes[0]).ToJson()},\n");
+        sb.Append("  \"scenes\": [").Append(string.Join(", ", scenes.Select(s => Value.Of(s).ToJson()))).Append("],\n");
+        void Left(string file, string why) => Report.Skip("file", $"{Path.GetRelativePath(Project.Root, file).Replace('\\', '/')}: {why}");
+        int plugins = UnityPlugins.Copy(Project.Root, Out, Left);
         if (plugins > 0) { sb.Append("  \"plugins\": \"plugins\",\n"); Report.Count("plugin library", plugins); }
         if (scripts) sb.Append("  \"scripts\": \"scripts\",\n");
-        int streaming = UnityPlugins.CopyStreamingAssets(Project.Root, Out);
+        int streaming = UnityPlugins.CopyStreamingAssets(Project.Root, Out, Left);
         if (streaming > 0) Report.Count("streaming asset (copied as is)", streaming);
         if (UnityPlugins.Steam(Project.Root, Project.PackageFolder("com.rlabrecque.steamworks.net"), Out, out string steamNote) is { } steam)
         {
@@ -196,6 +222,7 @@ public sealed partial class UnityConverter
         if (steamNote != null) Report.Notes.Add("Steam: " + steamNote);
         sb.Append("  \"shells\": [\"Level\"]\n}\n");
         File.WriteAllText(Path.Combine(Out, "kettle.project.json"), sb.ToString());
+        foreach (var (file, why) in Project.Problems) { Report.Skip("file", $"{file}: {why}"); Log.Warn($"left behind: {file}: {why}"); }
         Report.Notes.Insert(0, $"Converted from `{Project.Root}` ({Project.AssetCount} assets indexed). Made by `kettle convert-unity`; the Unity project is only read.");
         File.WriteAllText(Path.Combine(Out, "convert-report.md"), Report.ToMarkdown($"{name}: conversion report"));
     }
@@ -658,7 +685,7 @@ public sealed partial class UnityConverter
                     }
                 string dst = Path.Combine(Out, "input", Path.GetFileName(assetPath));
                 Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                File.Copy(Project.FullPath(assetPath), dst, overwrite: true);
+                ProjectFiles.Copy(Project.FullPath(assetPath), dst);
                 Report.Count("input actions asset");
             }
             catch (Exception e) when (e is IOException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)

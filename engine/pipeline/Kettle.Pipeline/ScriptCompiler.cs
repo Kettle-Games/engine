@@ -20,20 +20,63 @@ public static class ScriptCompiler
     /// assembly; give each hot-reload generation its own.</summary>
     public static Result Compile(string folder, string name, IEnumerable<string> references, IEnumerable<string> defines = null)
     {
-        var files = Sources(folder);
+        var files = Read(folder);
         var options = new CSharpParseOptions(LanguageVersion.Latest, preprocessorSymbols: defines);
-        var trees = files.Select(f => CSharpSyntaxTree.ParseText(SourceText.From(File.ReadAllText(f), System.Text.Encoding.UTF8), options, f)).ToList();
+        var trees = files.Select(f => CSharpSyntaxTree.ParseText(SourceText.From(f.Value, System.Text.Encoding.UTF8), options, f.Key)).ToList();
         // the same implicit usings as the player build
         trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(Kettle.Project.ScriptUsings, System.Text.Encoding.UTF8), options, "usings.g.cs"));
 
         var refs = Framework().Concat(references).Distinct(StringComparer.Ordinal).Select(p => MetadataReference.CreateFromFile(p));
-        return Emit(CSharpCompilation.Create(name, trees, refs, Options), files.Length);
+        return Emit(CSharpCompilation.Create(name, trees, refs, Options), files.Count);
     }
 
     /// <summary>The scripts under <paramref name="folder"/> (not bin, obj or hidden folders), in a stable order.</summary>
     internal static string[] Sources(string folder) => Directory.Exists(folder)
         ? Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories).Where(f => !Ignored(folder, f)).OrderBy(f => f, StringComparer.Ordinal).ToArray()
         : Array.Empty<string>();
+
+    const int ReadWaitMs = 500, EmptyWaitMs = 200;
+
+    /// <summary>Every script's text, by path. An IDE saves by locking, emptying, renaming or replacing a file, so one that
+    /// can't be read, or has gone since the folder was listed, is tried again for half a second; one that
+    /// <paramref name="had"/> text and is empty now gets a moment for the rest to arrive. Throws an
+    /// <see cref="IOException"/> naming the file that still can't be read.</summary>
+    internal static Dictionary<string, string> Read(string folder, Func<string, bool> had = null)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            string at = folder;
+            bool last = clock.ElapsedMilliseconds >= ReadWaitMs;
+            try
+            {
+                var now = new Dictionary<string, string>(StringComparer.Ordinal);
+                bool emptied = false;
+                foreach (var f in Sources(folder))
+                {
+                    at = f;
+                    string text = ReadText(f, last);
+                    emptied |= text.Length == 0 && had?.Invoke(f) == true;
+                    now[f] = text;
+                }
+                if (!emptied || clock.ElapsedMilliseconds >= EmptyWaitMs) return now;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (last) throw new IOException($"{(at == folder ? "the scripts folder" : Path.GetRelativePath(folder, at))} can't be read: {e.Message}", e);
+            }
+            Thread.Sleep(20);
+        }
+    }
+
+    // a file a program is still writing is refused, so half of one isn't compiled; the last try takes it as it is (some
+    // programs keep a file open all the time)
+    static string ReadText(string file, bool anyway)
+    {
+        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete | (anyway ? FileShare.Write : 0));
+        using var r = new StreamReader(s, System.Text.Encoding.UTF8);
+        return r.ReadToEnd();
+    }
 
     /// <summary>Debug code (what the editor's hot reload patches), no nullable analysis, no unsafe code.</summary>
     internal static readonly CSharpCompilationOptions Options = new(

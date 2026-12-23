@@ -11,7 +11,7 @@ public abstract class YNode
     public virtual int Count => 0;
     public virtual string Text => null;
 
-    public float Float(float fallback = 0) => float.TryParse(Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : fallback;
+    public float Float(float fallback = 0) => float.TryParse(Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) && float.IsFinite(f) ? f : fallback;
     public long Long(long fallback = 0) => long.TryParse(Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) ? l : fallback;
     public int Int(int fallback = 0) => (int)Long(fallback);
     public bool Bool => Long() != 0;
@@ -88,6 +88,8 @@ public static class UnityYaml
     {
         var objects = new List<UnityObject>();
         var lines = text.Replace("\r\n", "\n").Split('\n');
+        int conflict = Array.FindIndex(lines, l => l.StartsWith("<<<<<<< ", StringComparison.Ordinal));
+        if (conflict >= 0) throw new FormatException($"{source}:{conflict + 1}: a merge conflict that was never resolved (Unity can't open it either)");
         int i = 0;
         while (i < lines.Length)
         {
@@ -350,7 +352,9 @@ public static class UnityYaml
                 while (p < s.Length && (s[p] == ' ' || s[p] == ',')) p++;
                 if (p >= s.Length) break;
                 if (s[p] == ']') { p++; break; }
+                int was = p;
                 seq.Items.Add(Flow(s, ref p, top: false));
+                if (p == was) throw new FormatException($"a list that closes with '{s[p]}': {s}");   // a damaged line: reading on would never end
             }
             return seq;
         }

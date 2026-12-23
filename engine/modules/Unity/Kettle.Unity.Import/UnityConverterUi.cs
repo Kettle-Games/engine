@@ -312,8 +312,7 @@ public sealed partial class UnityConverter
             if (path != null && path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
             {
                 string to = "audio/" + Path.GetFileName(path);
-                Directory.CreateDirectory(Path.Combine(Out, "audio"));
-                File.Copy(Project.FullPath(path), Path.Combine(Out, to), overwrite: true);
+                ProjectFiles.Copy(Project.FullPath(path), Path.Combine(Out, to));
                 c.Fields.Add(new("clip", Value.Of(to)));
             }
             else Report.Skip("AudioSource clip", path == null ? "not in the project" : $"{Path.GetExtension(path)} clips aren't read yet (WAV only)");
@@ -437,11 +436,11 @@ public sealed partial class UnityConverter
         }
         string dir = Path.GetDirectoryName(source)!.Replace('\\', '/');
         Directory.CreateDirectory(Path.Combine(Out, dir));
-        File.Copy(Project.FullPath(source), Path.Combine(Out, source), overwrite: true);
+        ProjectFiles.Copy(Project.FullPath(source), Path.Combine(Out, source));
         // the font's licence travels with it (Liberation Sans: "LiberationSans - OFL.txt")
         foreach (var txt in Directory.EnumerateFiles(Project.FullPath(dir), "*.txt"))
             if (Path.GetFileName(txt).Contains(Path.GetFileNameWithoutExtension(source), StringComparison.OrdinalIgnoreCase))
-                File.Copy(txt, Path.Combine(Out, dir, Path.GetFileName(txt)), overwrite: true);
+                ProjectFiles.Copy(txt, Path.Combine(Out, dir, Path.GetFileName(txt)));
         double F(string key, double fallback) => font[key] is { } n ? Math.Round(n.Float((float)fallback), 4) : fallback;
         var fontDoc = Value.Object(("kettle", Value.Of("tmp-font")), ("version", Value.Of(1)),
             ("name", Value.Of(Path.GetFileNameWithoutExtension(fontPath))), ("source", Value.Of(source)),

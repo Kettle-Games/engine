@@ -44,7 +44,7 @@ public static class UnityBinary
         r.I32();   // platform
         bool typeTree = r.U8() != 0;
         if (!typeTree) throw new FormatException($"{source}: no type tree (a player build's file); only the editor's assets can be read");
-        int typeCount = r.I32();
+        int typeCount = r.Count();
         var types = new List<(int classId, Node root)>();
         for (int t = 0; t < typeCount; t++)
         {
@@ -56,7 +56,7 @@ public static class UnityBinary
             types.Add((classId, ReadTree(r, version, source)));
             if (version >= 21) { int deps = r.I32(); r.Skip(deps * 4); }
         }
-        int count = r.I32();
+        int count = r.Count();
         var table = new List<(long pathId, long start, int typeIndex)>(count);
         for (int i = 0; i < count; i++)
         {
@@ -69,7 +69,7 @@ public static class UnityBinary
         // then the scripts the file names, and the other files its references point into (PPtr m_FileID n: the nth)
         int scripts = r.I32();
         for (int i = 0; i < scripts; i++) { r.I32(); r.Align(4); r.I64(); }
-        int externalCount = r.I32();
+        int externalCount = r.Count();
         var externals = new string[externalCount];
         for (int i = 0; i < externalCount; i++)
         {
@@ -99,7 +99,7 @@ public static class UnityBinary
 
     static Node ReadTree(Reader r, uint version, string source)
     {
-        int nodeCount = r.I32(), stringSize = r.I32();
+        int nodeCount = r.Count(), stringSize = r.Count();
         var raw = new (int level, byte flags, uint typeOff, uint nameOff, int size, int meta)[nodeCount];
         for (int i = 0; i < nodeCount; i++)
         {
@@ -167,7 +167,7 @@ public static class UnityBinary
         }
         if (n.IsArray || n.Type == "Array")
         {
-            int count = r.I32();
+            int count = r.Count();
             var item = n.Children[1];
             int isize = PrimitiveSize(item.Type);
             if (isize > 0 && item.Children.Count == 0)
@@ -219,6 +219,12 @@ public static class UnityBinary
         public int I32() => BigEndian ? BinaryPrimitives.ReadInt32BigEndian(Take(4)) : BinaryPrimitives.ReadInt32LittleEndian(Take(4));
         public uint U32() => BigEndian ? BinaryPrimitives.ReadUInt32BigEndian(Take(4)) : BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
         public long I64() => BigEndian ? BinaryPrimitives.ReadInt64BigEndian(Take(8)) : BinaryPrimitives.ReadInt64LittleEndian(Take(8));
+        /// <summary>How many things follow: never more than the file has bytes (a damaged count would fill the memory).</summary>
+        public int Count()
+        {
+            int n = I32();
+            return n >= 0 && n <= d.Length ? n : throw new FormatException($"a count of {n} in a file of {d.Length} bytes: it's damaged");
+        }
         public byte[] Bytes(int n) => Take(n).ToArray();
         public string CString() { int s = At; while (d[At] != 0) At++; string str = Encoding.UTF8.GetString(d, s, At - s); At++; return str; }
 

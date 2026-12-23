@@ -48,12 +48,12 @@ public sealed class ScriptInventory
         var inv = new ScriptInventory();
         inv.LoadBcl();
         var trees = new List<(SyntaxTree tree, bool unity)>();
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(projectRoot, "Assets"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in ProjectFiles.Under(Path.Combine(projectRoot, "Assets"), "*.cs"))
         {
             string rel = Path.GetRelativePath(projectRoot, file).Replace('\\', '/');
             if (rel.Contains("/Editor/", StringComparison.Ordinal)) { inv.EditorFiles++; continue; }
             if (rel.Contains("/TextMesh Pro/", StringComparison.Ordinal) || rel.Contains("/Plugins/", StringComparison.Ordinal)) continue;
-            string text = File.ReadAllText(file);
+            if (ProjectFiles.Text(file) is not { } text) continue;   // the rewriter says so
             var tree = CSharpSyntaxTree.ParseText(text, new CSharpParseOptions(LanguageVersion.Latest), path: rel);
             inv.Files++;
             inv.Lines += text.Count(c => c == '\n') + 1;
@@ -146,12 +146,14 @@ public sealed class ScriptInventory
                 case MemberBindingExpressionSyntax mb:   // x?.member
                 {
                     string member = mb.Name.Identifier.Text;
+                    if (member.Length == 0) break;   // `x?.` with nothing after it: a script left mid-edit
                     if (!declared.Contains(member) && (char.IsLower(member[0]) || !bclMembers.Contains(member))) Add(Members, mb.Name is GenericNameSyntax ? member + "<>" : member);
                     break;
                 }
                 case MemberAccessExpressionSyntax ma:
                 {
                     string member = ma.Name.Identifier.Text;
+                    if (member.Length == 0) break;
                     string text = ma.Expression.ToString();
                     if (text == "System" || text.StartsWith("System.", StringComparison.Ordinal)) break;
                     if (NamespaceRoots.Contains(text)) break;   // UnityEngine.X: the type X, counted by itself
@@ -170,6 +172,7 @@ public sealed class ScriptInventory
                 case IdentifierNameSyntax id:
                 {
                     string name = id.Identifier.Text;
+                    if (name.Length == 0) break;
                     if (n.Parent is MemberAccessExpressionSyntax pma && pma.Name == n) break;          // .name: counted above
                     if (n.Parent is MemberBindingExpressionSyntax) break;
                     if (NamespaceRoots.Contains(name)) break;

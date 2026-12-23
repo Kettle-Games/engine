@@ -84,12 +84,12 @@ public sealed class ScriptRewriter
     public static Dictionary<string, string> GameScripts(string projectRoot)
     {
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(projectRoot, "Assets"), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in ProjectFiles.Under(Path.Combine(projectRoot, "Assets"), "*.cs"))
         {
             string rel = Path.GetRelativePath(projectRoot, file).Replace('\\', '/');
             if (rel.Contains("/Editor/", StringComparison.Ordinal) || rel.Contains("/TextMesh Pro/", StringComparison.Ordinal)
                 || rel.Contains("/Plugins/", StringComparison.Ordinal)) continue;
-            files[rel] = File.ReadAllText(file);
+            if (ProjectFiles.Text(file, why => Log.Warn($"script left behind: {rel}: {why}")) is { } text) files[rel] = text;
         }
         return new Dictionary<string, string>(files, StringComparer.Ordinal);
     }
