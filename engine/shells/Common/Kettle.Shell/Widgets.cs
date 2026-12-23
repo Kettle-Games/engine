@@ -107,9 +107,9 @@ public sealed class Widgets
         if (input.Typed != null)
         {
             if (selectAll) { buffer.Clear(); selectAll = false; }
-            buffer.Append(input.Typed);
+            foreach (var rune in input.Typed.EnumerateRunes()) buffer.Append(rune.ToString());   // half a surrogate pair becomes U+FFFD: no file holds one
         }
-        if (input.Key(ShellKeys.Backspace) && buffer.Length > 0) { if (selectAll) buffer.Clear(); else buffer.Length--; selectAll = false; }
+        if (input.Key(ShellKeys.Backspace) && buffer.Length > 0) { if (selectAll) buffer.Clear(); else buffer.Length -= buffer.Length > 1 && char.IsLowSurrogate(buffer[^1]) && char.IsHighSurrogate(buffer[^2]) ? 2 : 1; selectAll = false; }
         if (input.Key(ShellKeys.Ctrl | ShellKeys.A)) selectAll = true;
         if (input.Typed != null || input.Key(ShellKeys.Backspace)) draft = buffer.ToString();
         bool commit = input.Key(ShellKeys.Enter) || input.Key(ShellKeys.Tab) || (input.Pressed && !r.Contains(input.Pointer) && !focusedNow);

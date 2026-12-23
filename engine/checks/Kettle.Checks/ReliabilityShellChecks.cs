@@ -118,6 +118,8 @@ static class ReliabilityShellChecks
                 }
                 else { at = new Vector2(r.NextSingle() * (c.Width + 40) - 20, r.NextSingle() * (c.Height + 40) - 20); doing = "anywhere"; }
             }
+            // a pointer is always near the window, wherever a handle of something at 1e30 is drawn
+            at = new Vector2(float.IsFinite(at.X) ? Math.Clamp(at.X, -50, c.Width + 50) : 0, float.IsFinite(at.Y) ? Math.Clamp(at.Y, -50, c.Height + 50) : 0);
             if (again > 0) { again--; at = was; act = 0; }   // the same thing again: what the first click opened, chose or closed
             else if (r.Next(6) == 0) again = r.Next(1, 4);
             input.Pointer = at; input.Delta = at - was;
@@ -446,7 +448,54 @@ static class ReliabilityShellChecks
                 if (s.Commands.LastAnswer.EndsWith("isn't JSON", StringComparison.Ordinal)) refused++;
                 Frames(s, c);
             }
-        Expect.Equal(3, refused, "half a list, an object or a text is refused as such");
+        using (var s = new StudioShell(k) { Panels = PanelMode.Focus, PinBottom = true, LibraryAsset = "prefabs/Noon.asset" })
+        {
+            Frames(s, c, 20);
+            var at = (s.Find("pane fogEnd") ?? throw new CheckFailed("the asset's field")).Center;
+            Click(s, c, at);
+            s.Frame(new ShellInput { Pointer = at, Dt = 1 / 30f, Typed = "[1, 2", Keys = ShellKeys.Enter }, c, null);
+            if (s.Commands.LastAnswer.EndsWith("isn't JSON", StringComparison.Ordinal)) refused++;
+        }
+        Expect.Equal(4, refused, "half a list, an object or a text is refused as such");
+    }
+
+    [Check("reliability-camera-too-wide", Order = 90)]
+    static void CameraTooWide()
+    {
+        // framing things further across than a float holds leaves the camera where it was, and the next framing works
+        var cam = new SceneCamera { Distance = 18 };
+        var view = new Rect(0, 0, 1280, 720);
+        void Run() { for (int i = 0; i < 20; i++) cam.Update(new ShellInput { Pointer = new(-1, -1), Dt = 1 / 30f }, view, 1280, 720, false, false); }
+        cam.Frame(new Vector3(1e30f), float.PositiveInfinity);
+        Run();
+        cam.Frame(Vector3.Zero, 3e38f);
+        Run();
+        cam.Frame(new Vector3(float.NaN), 1);
+        Run();
+        Expect.Equal(18f, cam.Distance, "still where it was");
+        cam.Frame(Vector3.One, 1);
+        Run();
+        Expect.That(cam.Pivot == Vector3.One && cam.ScreenOf(Vector3.One) is { } s && Vector2.Distance(s, view.Center) < 1, "and frames the next thing");
+    }
+
+    [Check("reliability-half-emoji", Order = 90)]
+    static void HalfEmoji()
+    {
+        // Backspace after an emoji takes all of it: half of one can't be written to any file
+        using var k = OddProject("half-emoji");
+        k.Run("select World/Oak", Who.Check);
+        var c = EditorChecks.CanvasAt(1, out _);
+        using var s = new StudioShell(k) { Panels = PanelMode.Focus, SaveEditsByDefault = true };
+        Frames(s, c, 20);
+        var at = (s.Find("inspector name") ?? throw new CheckFailed("the name's field")).Center;
+        Click(s, c, at);
+        var rest = new ShellInput { Pointer = at, Dt = 1 / 30f };
+        s.Frame(rest with { Typed = "Oak\ud83d\ude00\ud83d\ude00\ud800" }, c, null);
+        s.Frame(rest with { Keys = ShellKeys.Backspace }, c, null);
+        s.Frame(rest with { Keys = ShellKeys.Backspace }, c, null);
+        Expect.Equal("Oak\ud83d\ude00", Ui(s).Draft, "a whole one is left");
+        s.Frame(rest with { Keys = ShellKeys.Enter }, c, null);
+        Expect.That(k.NameOf(k.Selection.Selected[0]) == "Oak\ud83d\ude00", $"and it is the name ({k.NameOf(k.Selection.Selected[0])}; {s.Commands.LastAnswer})");
     }
 
     [Check("reliability-bad-files", Order = 90)]
