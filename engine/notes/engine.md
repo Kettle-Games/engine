@@ -5,6 +5,14 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **When the outside world goes wrong (23 Dec, checks `reliability-*` in ReliabilityPipelineChecks.cs):** scripts that
+  are locked, half-saved or gone keep the running code (`ScriptCompiler.Read` waits half a second); kept script builds
+  and content-cache entries carry a hash (`.sum`), so damaged ones are made again; `Tools` runs child programs without
+  a full pipe stopping both, and replaces read-only or locked output folders; the converter leaves one bad file behind
+  (`UnityProject.Problems`, `UnityConverter.Attempt`) and names it in convert-report.md; `kettle try` marks a
+  conversion under way (`.converting`), so `--reuse` never takes half of one; `launch/build.ps1` starts the last good
+  build when a new one fails or a Kettle is open. `ScriptHost.Load(orNone: true)` opens a project whose scripts don't
+  compile; `Session.Open` doesn't ask for it yet.
 - **Component IDs in one lookup (20 Dec, net's ask through the Coordinator):** `SceneData.UsesComponentId(id)`
   replaces `Workspace.UsesComponentId`'s walk of every component (CreateObject asked once per ID: about 4 ms a create
   in 21k objects). The scene keeps component ID → object as objects are inserted and removed. `ObjectData.Components`
