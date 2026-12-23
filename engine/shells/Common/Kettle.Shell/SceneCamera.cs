@@ -319,7 +319,8 @@ public sealed class SceneCamera
     {
         if (MathF.Abs(ray.dir.Y) < 1e-5f) return null;
         float t = (height - ray.from.Y) / ray.dir.Y;
-        return t < 0 ? null : ray.from + ray.dir * t;
+        var at = ray.from + ray.dir * t;
+        return t >= 0 && float.IsFinite(at.X + at.Z) ? at : null;   // a camera at the far end of what a float holds has no ground
     }
 
     /// <summary>The point on the ground (y = 0) under a screen point.</summary>

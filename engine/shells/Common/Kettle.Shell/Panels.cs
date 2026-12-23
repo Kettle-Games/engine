@@ -23,7 +23,24 @@ public static partial class Lines
         return SimplePath().IsMatch(path) ? path : "#" + id;
     }
 
-    public static string Quote(string s) => SimplePath().IsMatch(s.Replace(".", "")) ? s : "\"" + s.Replace("\"", "'") + "\"";
+    public static string Quote(string s) => SimplePath().IsMatch(s.Replace(".", "")) ? s : Text(s);
+
+    /// <summary>Text as a command line's "text": a double quote becomes a single one; a backslash, a tab or another
+    /// control character is escaped (typed or pasted, they aren't JSON's); half a surrogate pair becomes U+FFFD.</summary>
+    public static string Text(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length + 2).Append('"');
+        for (int i = 0; i < s.Length; i++)
+        {
+            char ch = s[i];
+            if (ch == '"') sb.Append('\'');
+            else if (ch == '\\') sb.Append("\\\\");
+            else if (char.IsControl(ch)) sb.Append("\\u").Append(((int)ch).ToString("x4", CultureInfo.InvariantCulture));
+            else if (char.IsHighSurrogate(ch) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) sb.Append(ch).Append(s[++i]);
+            else sb.Append(char.IsSurrogate(ch) ? '\ufffd' : ch);
+        }
+        return sb.Append('"').ToString();
+    }
     public static string V(Vector3 v) => $"({N(v.X)}, {N(v.Y)}, {N(v.Z)})";
     public static string N(float f) => (MathF.Abs(f) < 1e-5f ? 0 : f).ToString("0.###", CultureInfo.InvariantCulture);
 
@@ -502,7 +519,7 @@ public sealed class ChangesPanel
         message ??= changes.Count == 0 ? "" : k.Changes.Suggest();
         var (button, field) = row.TakeRight(120);
         if (ui.TextField(new Rect(field.X, field.Y, field.W - Theme.Gap, field.H), "checkpoint message", message, out var typed, "what changed")) message = typed;
-        if (ui.Button(button, "Save checkpoint") && changes.Count > 0 && message.Length > 0) { send.Send("changes save " + "\"" + message.Replace("\"", "'") + "\""); message = null; }
+        if (ui.Button(button, "Save checkpoint") && changes.Count > 0 && message.Length > 0) { send.Send("changes save " + Lines.Text(message)); message = null; }
         var (row2, rest3) = area.TakeTop(Theme.Row);
         area = rest3.TakeTop(Theme.Gap).rest;
         switch (ui.Buttons(new Rect(row2.X, row2.Y, Math.Min(row2.W, 400), row2.H), ButtonLabels, -1, "changes "))

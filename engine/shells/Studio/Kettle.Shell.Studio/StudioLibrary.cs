@@ -139,7 +139,7 @@ public sealed partial class StudioShell
             using var doc = JsonDocument.Parse(System.IO.File.ReadAllText(k.Workspace.Abs(path)));
             if (doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() is { Length: > 0 } s) name = s;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or CommandError) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or CommandError) { }
         prefabNames[path] = name;
         return name;
     }
@@ -564,7 +564,7 @@ public sealed partial class StudioShell
         _ => v.GetRawText(),
     };
 
-    static string Quoted(string path) => path.Contains(' ') || path.Contains('"') ? "\"" + path.Replace("\"", "\\\"") + "\"" : path;
+    static string Quoted(string path) => path.Contains(' ') ? Lines.Text(path) : path;
 
     void BuildPane()
     {
@@ -609,7 +609,7 @@ public sealed partial class StudioShell
                         }
                     }
                 }
-                catch (Exception ex) when (ex is FormatException or JsonException or CommandError) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
+                catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or CommandError) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
                 break;
             }
             case "material" or "data":
@@ -660,7 +660,7 @@ public sealed partial class StudioShell
                         paneLines.Add((Words(p.Name, true), PaneValue(p.Value), false, typed ? "pane " + p.Name : null, typed ? set : null));
                     }
                 }
-                catch (JsonException ex) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException) { paneLines.Add(("Can't read it", ex.Message, false, null, null)); }
                 break;
             case "scene":
                 paneUsedBy = null;
