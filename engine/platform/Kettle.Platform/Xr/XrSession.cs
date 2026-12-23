@@ -288,6 +288,7 @@ namespace Kettle.Platform.Xr
         /// and the controllers.</summary>
         public void BeginFrame()
         {
+            if (FrameBegun) EndFrame();   // the last one threw before its end: its images are given back, or no eye is drawn again
             FrameBegun = false; ShouldRender = false; submittedEye0 = submittedEye1 = false;
             if (!Running) return;
             var fs = new XrFrameState { Type = XrType.FrameState };
@@ -351,6 +352,7 @@ namespace Kettle.Platform.Xr
             r = Api.WaitSwapchainImage(c.Handle, &wi);
             if (r < 0) { log("XR: xrWaitSwapchainImage " + Api.Describe(r)); return; }
             var cmd = SDL_AcquireGPUCommandBuffer(dev.Handle);
+            if (cmd == null) { log("XR: no command buffer: " + SDL_GetError()); return; }   // a lost device
             var blit = new SDL_GPUBlitInfo
             {
                 source = new SDL_GPUBlitRegion { texture = picture.Handle, w = (uint)picture.Width, h = (uint)picture.Height },

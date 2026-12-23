@@ -480,6 +480,17 @@ internal sealed unsafe class VulkanBackEnd : GpuBackEnd
         cmd = BeginOnce();
     }
 
+    public override void Abandon(bool inPass)
+    {
+        if (cmd.IsNull) return;
+        if (inPass) EndPass();
+        var c = cmd;
+        cmd = default;
+        // refused (a lost device): the slot's last finished value stays, and the next frame's own calls report it
+        try { slotDone[slot] = Submit(c); frames++; }
+        catch (InvalidOperationException) { submitted = slotDone[slot]; }
+    }
+
     public override void Upload(GpuBuffer b, ReadOnlySpan<byte> data, int offset, bool whole) => CopyIn(cmd, B(b.Native), data, offset);
 
     public override void UploadRegion(GpuTexture t, ReadOnlySpan<byte> pixels, int x, int y, int w, int rows)

@@ -92,12 +92,11 @@ public sealed partial class SceneRenderer
     /// <summary>Makes or refreshes a mesh's vertex colours and UV channels 1, 2 on the GPU (as its bone weights are).</summary>
     void UploadExtras(MeshData d, Mesh m)
     {
-        if (!d.HasExtras) { m.Extras?.Dispose(); m.Extras = null; return; }
+        if (!d.HasExtras) { Retire(m.Extras); m.Extras = null; return; }
         int need = d.Extras.Count * VertexExtra.Stride;
         if (m.Extras != null && m.Extras.Size >= need) return;
         int size = m.Extras != null ? need * 3 / 2 : need;
-        m.Extras?.Dispose();
-        m.Extras = Device.CreateBuffer(BufferUsage.Storage, size, d.Name + " extras");
+        Replace(ref m.Extras, BufferUsage.Storage, size, d.Name + " extras");
     }
 
     /// <summary>Draws copies of a sub-mesh on a foliage material: instanced (one copy is a group of one), with the

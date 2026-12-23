@@ -119,6 +119,7 @@ public sealed class RenderGraph : IDisposable
     /// textures take <paramref name="renderWidth"/>×<paramref name="renderHeight"/> (0: the output's size).</summary>
     public void Compile(Handle result, int width, int height, int renderWidth = 0, int renderHeight = 0)
     {
+        Compiled = false;   // until every texture is made
         output = result; this.width = width; this.height = height;
         this.renderWidth = renderWidth > 0 ? renderWidth : width; this.renderHeight = renderHeight > 0 ? renderHeight : height;
         // walk back from the output: a pass is needed if it writes something a needed pass reads (or the output)

@@ -42,8 +42,13 @@ public sealed class GpuReadback : IDisposable
         return true;
     }
 
-    /// <summary>The fence of the frame just enqueued.</summary>
-    internal void Submitted(nint fence) => fences[(head + count - 1) % Slots] = fence;
+    /// <summary>The fence of the frame just enqueued; 0 if it couldn't be submitted (that frame is dropped: waiting for
+    /// a fence that isn't there would hold its buffer, and every frame after it, for ever).</summary>
+    internal void Submitted(nint fence)
+    {
+        if (fence == 0) { count--; Dropped++; return; }
+        fences[(head + count - 1) % Slots] = fence;
+    }
 
     /// <summary>Copies the oldest finished frame into <paramref name="into"/> (RGBA8, rows top to bottom). False if
     /// none has finished yet (or, with <paramref name="wait"/>, if none is in flight).</summary>

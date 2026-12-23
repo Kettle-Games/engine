@@ -14,6 +14,15 @@ public sealed unsafe class GpuFrame : IDisposable
 
     internal void End() { inPass = false; }
 
+    /// <summary>A frame that threw part-way: its open pass ended and what it recorded submitted, never shown (its
+    /// uploads must still happen: their senders have noted them as sent).</summary>
+    internal void Abandon()
+    {
+        bool open = inPass;
+        inPass = false;
+        back.Abandon(open);
+    }
+
     /// <summary>For measuring only: submits what's recorded so far, waits for the GPU to finish it and goes on in a
     /// new command buffer. Returns the milliseconds from submitting to done: the GPU's time for that work plus the
     /// submit's overhead (SDL's GPU API has no timestamp queries). Stalls the CPU each call.</summary>
@@ -31,6 +40,7 @@ public sealed unsafe class GpuFrame : IDisposable
         if (inPass) throw new InvalidOperationException("upload outside render passes");
         var bytes = MemoryMarshal.AsBytes(data);
         if (bytes.Length == 0) return;
+        Live(buffer.Native, "buffer");
         if (bytes.Length > buffer.Size) throw new ArgumentException($"{bytes.Length} bytes don't fit a {buffer.Size}-byte buffer");
         back.Upload(buffer, bytes, 0, true);
         GpuDevice.Sent(bytes.Length);
@@ -43,6 +53,7 @@ public sealed unsafe class GpuFrame : IDisposable
         if (inPass) throw new InvalidOperationException("upload outside render passes");
         uint size = (uint)(data.Length * sizeof(T)), offset = (uint)(first * sizeof(T));
         if (size == 0) return;
+        Live(buffer.Native, "buffer");
         if (first < 0 || offset + size > buffer.Size) throw new ArgumentException($"{size} bytes at {offset} don't fit a {buffer.Size}-byte buffer");
         back.Upload(buffer, MemoryMarshal.AsBytes(data), (int)offset, false);
         GpuDevice.Sent((int)size);
@@ -56,6 +67,7 @@ public sealed unsafe class GpuFrame : IDisposable
     {
         if (inPass) throw new InvalidOperationException("upload outside render passes");
         if (rows <= 0) return;
+        Live(texture.Native, texture.Name);
         if (y < 0 || y + rows > texture.Height) throw new ArgumentOutOfRangeException(nameof(rows), $"rows {y}..{y + rows} of {texture.Height}");
         int size = rows * texture.Width * GpuTexture.BytesPerPixel(texture.Format);
         if (pixels.Length < size) throw new ArgumentException($"texture {texture.Name}: {pixels.Length} bytes for {size}");
@@ -69,6 +81,7 @@ public sealed unsafe class GpuFrame : IDisposable
     {
         if (inPass) throw new InvalidOperationException("upload outside render passes");
         if (rows <= 0 || w <= 0) return;
+        Live(texture.Native, texture.Name);
         if (x < 0 || y < 0 || x + w > texture.Width || y + rows > texture.Height)
             throw new ArgumentOutOfRangeException(nameof(rows), $"pixels {x}..{x + w} of rows {y}..{y + rows} of {texture.Width}x{texture.Height}");
         int size = rows * w * GpuTexture.BytesPerPixel(texture.Format);
@@ -80,6 +93,8 @@ public sealed unsafe class GpuFrame : IDisposable
     public GpuPass BeginPass(in ColorTarget color, in DepthTarget depth)
     {
         if (inPass) throw new InvalidOperationException("a pass is already open");
+        if (color.Texture != null) Live(color.Texture.Native, color.Texture.Name);
+        if (depth.Texture != null) Live(depth.Texture.Native, depth.Texture.Name);
         back.BeginPass(color, depth);
         inPass = true;
         return new GpuPass(back);
@@ -92,6 +107,13 @@ public sealed unsafe class GpuFrame : IDisposable
         inPass = false;
     }
 
+    /// <summary>A disposed resource given to the driver is a null pointer it reads: an access violation, which ends the
+    /// process and nothing can catch. Refused here instead, by name.</summary>
+    internal static void Live(nint native, string name) { if (native == 0) throw Gone(name); }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static ObjectDisposedException Gone(string name) => new(name ?? "GPU resource", $"GPU resource {name ?? "(unnamed)"} is used after it was disposed");
+
     public void Dispose() { }
 }
 
@@ -101,12 +123,16 @@ public readonly unsafe struct GpuPass
     readonly GpuBackEnd back;
     internal GpuPass(GpuBackEnd back) { this.back = back; }
 
-    public void Bind(GpuPipeline p) => back.Bind(p);
-    public void BindVertices(GpuBuffer b) => back.BindVertices(b);
-    public void BindIndices(GpuBuffer b) => back.BindIndices(b);
-    public void BindFragmentTexture(int slot, GpuTexture t, GpuSampler s) => back.BindFragmentTexture(slot, t, s);
-    public void BindVertexStorage(int slot, GpuBuffer b) => back.BindVertexStorage(slot, b);
-    public void BindFragmentStorage(int slot, GpuBuffer b) => back.BindFragmentStorage(slot, b);
+    public void Bind(GpuPipeline p) { GpuFrame.Live(p.Native, p.Name); back.Bind(p); }
+    public void BindVertices(GpuBuffer b) { GpuFrame.Live(b.Native, "vertex buffer"); back.BindVertices(b); }
+    public void BindIndices(GpuBuffer b) { GpuFrame.Live(b.Native, "index buffer"); back.BindIndices(b); }
+    public void BindFragmentTexture(int slot, GpuTexture t, GpuSampler s)
+    {
+        GpuFrame.Live(t.Native, t.Name); GpuFrame.Live(s.Native, "sampler");
+        back.BindFragmentTexture(slot, t, s);
+    }
+    public void BindVertexStorage(int slot, GpuBuffer b) { GpuFrame.Live(b.Native, "storage buffer"); back.BindVertexStorage(slot, b); }
+    public void BindFragmentStorage(int slot, GpuBuffer b) { GpuFrame.Live(b.Native, "storage buffer"); back.BindFragmentStorage(slot, b); }
 
     public void VertexUniforms<T>(int slot, in T data) where T : unmanaged
     {

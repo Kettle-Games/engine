@@ -60,10 +60,23 @@ public static unsafe class Gamepad
         if (started) return;
         started = true;
         if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_GAMEPAD)) { started = false; return; }
+        OpenFirst();
+    }
+
+    static void OpenFirst()
+    {
         int n;
         var ids = SDL_GetGamepads(&n);
-        if (ids != null && n > 0) Open(ids[0]);
+        for (int i = 0; ids != null && i < n && pad == null; i++) Open(ids[i]);
         if (ids != null) SDL_free(ids);
+    }
+
+    /// <summary>Before SDL quits with the window's device: the pad's handle goes with it, and the next window starts
+    /// the subsystem again.</summary>
+    internal static void Stop()
+    {
+        if (pad != null) SDL_CloseGamepad(pad);
+        pad = null; started = false;
     }
 
     static void Open(SDL_JoystickID id)
@@ -81,6 +94,7 @@ public static unsafe class Gamepad
         {
             SDL_CloseGamepad(pad);
             pad = null;
+            OpenFirst();   // another still connected takes over
         }
     }
 

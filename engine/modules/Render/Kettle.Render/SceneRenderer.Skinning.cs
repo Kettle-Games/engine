@@ -57,12 +57,11 @@ public sealed partial class SceneRenderer
     /// small; otherwise a changed mesh streams them with its vertices).</summary>
     void UploadSkin(MeshData d, Mesh m)
     {
-        if (!d.IsSkinned) { m.Skin?.Dispose(); m.Skin = null; return; }
+        if (!d.IsSkinned) { Retire(m.Skin); m.Skin = null; return; }
         int need = d.Skin.Count * SkinVertex.Stride;
         if (m.Skin != null && m.Skin.Size >= need) return;
         int size = m.Skin != null ? need * 3 / 2 : need;   // grown: room to grow again
-        m.Skin?.Dispose();
-        m.Skin = Device.CreateBuffer(BufferUsage.Storage, size, d.Name + " skin");
+        Replace(ref m.Skin, BufferUsage.Storage, size, d.Name + " skin");
     }
 
     /// <summary>Room for <paramref name="count"/> bones in this frame's palette; returns where they start.</summary>
@@ -77,11 +76,7 @@ public sealed partial class SceneRenderer
     void UploadBones(GpuFrame frame)
     {
         if (paletteCount == 0) return;
-        if (paletteBuffer.Size < paletteCount * 64)
-        {
-            paletteBuffer.Dispose();   // released once the frames using it are done
-            paletteBuffer = Device.CreateBuffer(BufferUsage.Storage, palette.Length * 64, "bones");
-        }
+        if (paletteBuffer.Size < paletteCount * 64) Replace(ref paletteBuffer, BufferUsage.Storage, palette.Length * 64, "bones");
         frame.Upload<Matrix4x4>(paletteBuffer, palette.AsSpan(0, paletteCount));
     }
 
@@ -172,14 +167,7 @@ public sealed partial class SceneRenderer
     {
         var data = r.sharedMesh.Data;
         if (data.Indices.Count == 0) return;
-        if (!meshByData.TryGetValue(data, out int index))
-        {
-            using var _ = meshZone.Begin();
-            index = meshes.Count;
-            meshes.Add(Upload(data, new Mesh()));
-            meshByData[data] = index;
-        }
-        else if (meshes[index].Version != data.Version) { using var _ = meshZone.Begin(); Upload(data, meshes[index]); }
+        int index = MeshIndex(data);
         var bones = r.BoneList;
         int count = data.BindPoses.Count;
         bool skinned = data.IsSkinned && count > 0;

@@ -148,7 +148,7 @@ public sealed partial class SceneRenderer
             var data = ModelLoader != null ? ModelLoader(path) : ModelFormat.Read(File.ReadAllBytes(Path.Combine(ContentRoot, path)), path);
             if (data != null) lm = Upload(data, path);
         }
-        catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or FormatException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             Kettle.Log.Warn($"model {path}: {e.Message}");
         }
@@ -169,7 +169,19 @@ public sealed partial class SceneRenderer
 
     LoadedModel Upload(ModelData data, string path)
     {
-        var lm = new LoadedModel { Textures = new GpuTexture[data.Textures.Count] };
+        var lm = new LoadedModel { Textures = new GpuTexture[data.Textures.Count], Meshes = new int[data.Meshes.Count] };
+        int uploaded = 0;
+        try { Upload(data, path, lm, ref uploaded); return lm; }
+        catch   // what it had made so far goes too
+        {
+            foreach (var t in lm.Textures) t?.Dispose();
+            for (int i = 0; i < uploaded; i++) FreeMesh(lm.Meshes[i]);
+            throw;
+        }
+    }
+
+    void Upload(ModelData data, string path, LoadedModel lm, ref int uploaded)
+    {
         for (int i = 0; i < data.Textures.Count; i++)
         {
             var t = data.Textures[i];
@@ -202,11 +214,10 @@ public sealed partial class SceneRenderer
                 Pipeline = (x.Alpha == AlphaMode.Blend ? 2 : 0) + (x.DoubleSided ? 1 : 0),
             };
         }
-        lm.Meshes = new int[data.Meshes.Count];
         for (int i = 0; i < data.Meshes.Count; i++)
         {
-            lm.Meshes[i] = meshes.Count;
-            meshes.Add(Upload(data.Meshes[i], new Mesh()));
+            lm.Meshes[i] = AddMesh(Upload(data.Meshes[i], new Mesh()));
+            uploaded++;
         }
         var worlds = data.WorldMatrices();
         var parts = new List<int>();
@@ -226,7 +237,6 @@ public sealed partial class SceneRenderer
         lm.PartSkin = parts.Select(i => data.Nodes[i].Skin is int k && k >= 0 && k < data.Skins.Count && data.Meshes[data.Nodes[i].Mesh].IsSkinned ? k : -1).ToArray();
         lm.Skins = data.Skins.ToArray();
         lm.RestPalette = data.Skins.Select(s => s.InverseBind.Select((ib, j) => s.Joints[j] >= 0 && s.Joints[j] < worlds.Length ? ib * worlds[s.Joints[j]] : Matrix4x4.Identity).ToArray()).ToArray();
-        return lm;
     }
 
     /// <summary>Lets go of a loaded model so the next draw loads it again (its file changed).</summary>
@@ -235,9 +245,8 @@ public sealed partial class SceneRenderer
         if (!models.Remove(path, out var lm)) return;
         modelsForgotten++;   // what drew it looks it up again
         if (lm == null) return;
-        Device.WaitIdle();
-        foreach (var t in lm.Textures) t.Dispose();
-        foreach (int mi in lm.Meshes) { var m = meshes[mi]; m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose(); m.Vertices = m.Indices = m.Skin = m.Extras = null; m.IndexCount = 0; }
+        foreach (var t in lm.Textures) Retire(t);
+        foreach (int mi in lm.Meshes) FreeMesh(mi);
     }
 
     /// <summary>Goes up each time a model is let go (<see cref="ForgetModel"/>): a Model or SkinnedMeshRenderer that

@@ -71,7 +71,7 @@ public sealed partial class SceneRenderer
         }
         if (taaHistory == null || taaHistory.Width != RenderWidth || taaHistory.Height != RenderHeight)
         {
-            taaHistory?.Dispose();
+            taaHistory?.Dispose(); taaHistory = null;
             taaHistory = Device.CreateTarget(RenderWidth, RenderHeight, GpuFormat.Rgba16F, sampled: true, name: "taa-history");
         }
         historyHandle = graph.Import("taa-history", taaHistory);

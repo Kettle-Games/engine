@@ -342,11 +342,22 @@ public sealed class Camera : Behaviour
         if (!(framedAspect > 0) || aspect <= 0 || MathF.Abs(framedAspect - aspect) < 1e-4f)   // as framed: the camera's own lens
             return orthographic
                 ? Matrix4x4.CreateOrthographicLeftHanded(2 * orthographicSize * aspect, 2 * orthographicSize, near, far)
-                : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov * MathF.PI / 180, aspect, near, far);
+                : Perspective(fov * MathF.PI / 180, aspect, near, far);
         float k = MathF.Sqrt(framedAspect / aspect);
         if (orthographic) return Matrix4x4.CreateOrthographicLeftHanded(2 * orthographicSize * k * aspect, 2 * orthographicSize * k, near, far);
         float tan = MathF.Tan(fov * MathF.PI / 360) * k;
-        return Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(2 * MathF.Min(MathF.Atan(tan), 1.5f), aspect, near, far);
+        return Perspective(2 * MathF.Min(MathF.Atan(tan), 1.5f), aspect, near, far);
+    }
+
+    /// <summary>A lens as it was set, or the nearest one that can be drawn with: .NET's own throws for a field of view
+    /// outside 0 to 180 degrees, a near plane at or behind the eye, or a far one before the near (a 0 typed into the
+    /// inspector on the way to another number).</summary>
+    internal static Matrix4x4 Perspective(float fov, float aspect, float near, float far)
+    {
+        if (!(near > 0) || !float.IsFinite(near)) near = 0.01f;
+        if (!(far > near)) far = near + MathF.Max(0.01f, near * 0.01f);
+        fov = !(fov > 0) ? 1e-3f : fov >= MathF.PI ? 179 * MathF.PI / 180 : fov;
+        return Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(fov, aspect, near, far);
     }
 
     // the cameras switched on, in every running scene (for Camera.main and allCameras)
