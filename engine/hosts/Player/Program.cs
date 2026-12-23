@@ -9,7 +9,7 @@ using Kettle.Render;
 // --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
 // --look "x,y,z>x,y,z" takes the shot from that eye toward that point. --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
 // (with --deterministic, the same run). --xr plays in a headset through the system's OpenXR runtime. The window opens as build.json beside it says (the target's resolution,
-// windowed or fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
+// windowed or fullscreen), or as the last run left it (F11 or Alt+Enter toggles borderless fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
 // folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
 #if KETTLE_IOS
 return IosApp.Run(args);   // hosts/PlayerIos: UIKit owns the main thread, SDL starts the game from it
@@ -101,7 +101,9 @@ static class Player
             if (!StartNetwork(args, net, project)) return 1;
 
             var (w, h) = Size(ArgValue(args, "--size") ?? (headless ? "1280x720" : resolution ?? "1600x900"));
-            bool fullscreen = args.Contains("--fullscreen") || (window == "fullscreen" && !args.Contains("--windowed"));
+            // --fullscreen or --windowed, else how the last run left it (F11, Alt+Enter, the game's settings), else build.json
+            bool fullscreen = args.Contains("--fullscreen") || (!args.Contains("--windowed")
+                && (!headless && WindowRequests.Remembered() is { } kept ? kept : window == "fullscreen"));
             string shaders = Path.Combine(project.Root, "shaders");
             if (args.Contains("--xr"))
             {

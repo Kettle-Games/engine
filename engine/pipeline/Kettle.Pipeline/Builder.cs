@@ -552,6 +552,17 @@ public static class Builder
 
     static bool IsMachO(string path) => Binaries.IsNative(path) && !path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>NativeAOT finds Microsoft's linker through vswhere.exe on the PATH, which Visual Studio's installer doesn't
+    /// add (a fresh Visual Studio 2026 failed with "'vswhere.exe' is not recognized"): put its folder on the PATH.</summary>
+    static void WithVsWhere(ProcessStartInfo psi)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string installer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft Visual Studio", "Installer");
+        if (!File.Exists(Path.Combine(installer, "vswhere.exe"))) return;
+        string path = psi.Environment.TryGetValue("PATH", out var p) ? p ?? "" : Environment.GetEnvironmentVariable("PATH") ?? "";
+        if (!path.Contains(installer, StringComparison.OrdinalIgnoreCase)) psi.Environment["PATH"] = path + Path.PathSeparator + installer;
+    }
+
     static void Publish(TargetProfile target, string scripts, string keep, string plugins, string output)
     {
         string engine = EngineRoot();
@@ -572,6 +583,7 @@ public static class Builder
         if (target.Quality == "ultra" || Environment.GetEnvironmentVariable("KETTLE_GPU_DIRECT") == "1") args.Add("-p:KettleGpuDirect=true");
         var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        WithVsWhere(psi);
         using var p = Process.Start(psi)!;
         string stdout = p.StandardOutput.ReadToEnd(), stderr = p.StandardError.ReadToEnd();
         p.WaitForExit();

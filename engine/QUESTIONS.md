@@ -4,11 +4,12 @@
 overturn. The Coordinator keeps it current and the plan page shows a copy. Lanes add anything for the user here, not
 only in their notes. Below it, the judgement calls taken while working unattended, newest sections at the bottom.
 
-## Waiting on you (kept current; last updated 22 Dec 2026)
+## Waiting on you (kept current; last updated 23 Dec 2026)
 
 **Decisions**
-1. **Where Bards is authored now** that Kettle is `main` (22 Dec; the old engine was removed, kept in history): Unity,
-   reconverted each time (today), or the converted project ([docs/ReplacingMain.md](docs/ReplacingMain.md) §4)?
+1. ~~Where Bards is authored~~ **Decided 23 Dec:** both, for now. Unity stays Bards' source; the converted project
+   lives in the private Kettle-Games/bards-kettle and can be edited in Kettle too. Kettle keeps those edits as a layer
+   reapplied after each reconversion, and flags conflicts with Unity changes (design: unity lane, docs/UnityCompat.md).
 2. **Share-ready MP4 without ffmpeg** (goal 4): build an encoder ourselves as our own NuGet package, or use each
    platform's own encoder (Media Foundation, VideoToolbox, Android's MediaCodec).
 3. **The web build:** build SDL for the browser ourselves, the same narrow exception as Jolt ([docs/Web.md](docs/Web.md)).
@@ -22,8 +23,9 @@ only in their notes. Below it, the judgement calls taken while working unattende
    build jobs, so we could drop our own packages ([natives/jolt/README.md](natives/jolt/README.md)).
 
 **Only you can do**
-8. **Try Bards on your PC** (`Play Bards.cmd` or `.\try-bards.ps1` in `C:\Projects\bards-kettle`, its TryBards.md; Get Kettle.cmd fetches it). Ultra (milestone 15)
-   waits for this.
+8. **Try Bards on your PC:** started 23 Dec (it builds and plays on the RTX laptop after two fixes, bafe955). Your
+   feedback lifts the lanes' hold; Ultra (milestone 15) waits for it. Once `split` is merged, Bards starts from
+   `C:\Projects\bards-kettle` (`Play Bards.cmd`; Get Kettle.cmd fetches it).
 9. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
    places, a sunset at a known hour.
 10. **Second machine, Steam and devices:** a two-machine session (TrySession.md in bards-kettle), a Steam

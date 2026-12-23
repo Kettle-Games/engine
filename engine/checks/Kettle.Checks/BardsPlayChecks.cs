@@ -26,7 +26,7 @@ static partial class BardsPlayChecks
         {
             typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly,
             typeof(InputRecording).Assembly, typeof(Kettle.Platform.PlatformInfo).Assembly, typeof(Kettle.Net.NetworkObject).Assembly, typeof(Kettle.Animation.Animator).Assembly,
-            typeof(Kettle.Terrain.Terrain).Assembly, typeof(Kettle.GameUI.Ui).Assembly, typeof(Kettle.XR.XrOrigin).Assembly,
+            typeof(Kettle.Terrain.Terrain).Assembly, typeof(Kettle.GameUI.Ui).Assembly, typeof(Kettle.GameUI.GameUiModule).Assembly, typeof(Kettle.XR.XrOrigin).Assembly,
         }.Select(a => a.Location);
         using var host = new ScriptHost(project.PathOf(project.Scripts), "Bards.Scripts", refs,
             plugins: project.Plugins == null ? null : project.PathOf(project.Plugins));

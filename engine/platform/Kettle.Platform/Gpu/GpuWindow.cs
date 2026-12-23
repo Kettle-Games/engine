@@ -17,8 +17,18 @@ public sealed unsafe partial class GpuDevice
     /// <summary>Whether the window has the keyboard.</summary>
     public bool Focused => Window == null || (SDL_GetWindowFlags(Window) & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0;
 
+    /// <summary>The window's mode as last asked (headless too, where there's no window to change).</summary>
+    public WindowMode Mode { get; private set; }
+
+    /// <summary>Whether the window covers its display (borderless or exclusive).</summary>
+    public bool Fullscreen => Mode is WindowMode.BorderlessFullscreen or WindowMode.ExclusiveFullscreen;
+
+    /// <summary>Borderless fullscreen on the display the window is on, or back to a window (F11, Alt+Enter).</summary>
+    public void ToggleFullscreen() => SetWindowMode(Fullscreen ? WindowMode.Windowed : WindowMode.BorderlessFullscreen);
+
     public void SetWindowMode(WindowMode mode)
     {
+        Mode = mode;
         if (Window == null) return;
         switch (mode)
         {

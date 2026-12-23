@@ -54,6 +54,20 @@ public static unsafe class Keyboard
         return now && !before;
     }
 
+    static bool fullscreenWas;
+
+    /// <summary>True on the frame F11, or Enter with Alt held, went down: the window's fullscreen toggle, which players
+    /// and the editor share (call once a frame).</summary>
+    public static bool FullscreenPressed()
+    {
+        bool alt = DownScancode((int)SDL_Scancode.SDL_SCANCODE_LALT) || DownScancode((int)SDL_Scancode.SDL_SCANCODE_RALT);
+        bool now = DownScancode((int)SDL_Scancode.SDL_SCANCODE_F11)
+            || (alt && (DownScancode((int)SDL_Scancode.SDL_SCANCODE_RETURN) || DownScancode((int)SDL_Scancode.SDL_SCANCODE_KP_ENTER)));
+        bool pressed = now && !fullscreenWas;
+        fullscreenWas = now;
+        return pressed;
+    }
+
     /// <summary>-1, 0 or 1 from a pair of keys (and their arrow alternatives).</summary>
     public static float Axis(Key negative, Key positive, Key negative2, Key positive2)
         => (Down(positive) || Down(positive2) ? 1 : 0) - (Down(negative) || Down(negative2) ? 1 : 0);

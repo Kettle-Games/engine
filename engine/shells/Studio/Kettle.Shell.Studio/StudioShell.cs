@@ -220,6 +220,7 @@ public sealed partial class StudioShell : IShell
         ("Show hierarchy", "!hierarchy", Icon.PanelLeft), ("Show inspector", "!inspector", Icon.PanelRight), ("Show project", "!project", Icon.Library),
         ("Show console", "!console", Icon.Library), ("Measure without the editor", "!measure", Icon.History), ("Show changes", "!changes", Icon.History),
         ("Top-down view", "!top-down", Icon.FieldOfView), ("Frame selection", "!frame", Icon.FieldOfView), ("Name this version", "!checkpoint", Icon.History),
+        ("Fullscreen", "!fullscreen", Icon.EditorView),
     };
 
     /// <summary>Only what's needed: the world, the two corners and the tool pill. The scene corner grows into the
@@ -577,6 +578,9 @@ public sealed partial class StudioShell : IShell
     /// <summary>Puts text on the system clipboard (the host sets it).</summary>
     public Action<string> Clipboard;
 
+    /// <summary>The window as borderless fullscreen, or back (the host sets it; F11 does the same).</summary>
+    public Action ToggleFullscreen;
+
     /// <summary>Go to: opens the scene someone is in and frames what they have selected.</summary>
     void GoTo(Person p)
     {
@@ -840,6 +844,7 @@ public sealed partial class StudioShell : IShell
             case "!top-down": Camera.TopDown = !Camera.TopDown; break;
             case "!frame": if (k.ActiveScene != null) Camera.FrameObjects(k.Scene, k.Selection.Selected); break;
             case "!checkpoint": Showing = Menu.History; break;
+            case "!fullscreen": ToggleFullscreen?.Invoke(); break;
             default: chrome.Run(line); break;
         }
     }

@@ -25,6 +25,8 @@ public sealed class EditorSettings
     public Dictionary<string, List<string>> Pills = new();
     /// <summary>Preferences › Save play mode edits: where each run's objects start (null: off).</summary>
     public bool? SaveEdits;
+    /// <summary>F11: the editor's window as borderless fullscreen (null: never toggled).</summary>
+    public bool? Fullscreen;
     public string Path { get; private set; }
 
     public static string DefaultPath()
@@ -50,6 +52,7 @@ public sealed class EditorSettings
             if (o["highlight"] is JsonValue hv && hv.TryGetValue(out string hl) && hl.Length > 0) s.Highlight = hl;
             if (o["panelLook"] is JsonValue lv && lv.TryGetValue(out string look)) s.SolidPanels = look == "solid";
             if (o["savePlayModeEdits"] is JsonValue se && se.TryGetValue(out bool saveEdits)) s.SaveEdits = saveEdits;
+            if (o["fullscreen"] is JsonValue fv && fv.TryGetValue(out bool full)) s.Fullscreen = full;
             if (o["panels"] is JsonValue pv && pv.TryGetValue(out string panels)) s.Panels = ParsePanels(panels);
             if (o["pill"] is JsonObject pills)
                 foreach (var (workspace, list) in pills)
@@ -93,6 +96,7 @@ public sealed class EditorSettings
         if (SolidPanels is { } solid) o["panelLook"] = solid ? "solid" : "glass"; else o.Remove("panelLook");
         o.Remove("liveEdit");   // round 10 replaced it with Save play mode edits (a different default: off)
         if (SaveEdits is { } save) o["savePlayModeEdits"] = save; else o.Remove("savePlayModeEdits");
+        if (Fullscreen is { } full) o["fullscreen"] = full; else o.Remove("fullscreen");
         if (Panels is { } pm) o["panels"] = pm == PanelMode.Focus ? "focus" : "all"; else o.Remove("panels");
         if (Pills.Count > 0)
         {

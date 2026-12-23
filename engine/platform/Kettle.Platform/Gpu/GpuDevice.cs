@@ -58,6 +58,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     {
         Headless = headless;
         Width = width; Height = height;
+        Mode = fullscreen ? WindowMode.BorderlessFullscreen : WindowMode.Windowed;
         string driver = ChooseDriver();
         if (headless && OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))

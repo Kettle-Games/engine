@@ -298,7 +298,7 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
         try
         {
             var host = project.Scripts == null ? null : new ScriptHost(project.PathOf(project.Scripts), project.Name + ".Scripts",
-                new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly, typeof(InputRecording).Assembly, typeof(PlatformInfo).Assembly, typeof(Kettle.Net.NetworkObject).Assembly, typeof(Kettle.Animation.Animator).Assembly, typeof(Kettle.Terrain.Terrain).Assembly, typeof(Kettle.GameUI.Ui).Assembly, typeof(Kettle.XR.XrOrigin).Assembly }.Select(a => a.Location),
+                new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly, typeof(InputRecording).Assembly, typeof(PlatformInfo).Assembly, typeof(Kettle.Net.NetworkObject).Assembly, typeof(Kettle.Animation.Animator).Assembly, typeof(Kettle.Terrain.Terrain).Assembly, typeof(Kettle.GameUI.Ui).Assembly, typeof(Kettle.GameUI.GameUiModule).Assembly, typeof(Kettle.XR.XrOrigin).Assembly }.Select(a => a.Location),
                 plugins: project.Plugins == null ? null : project.PathOf(project.Plugins), cache: Path.Combine(project.Root, ".kettle", "cache", "scripts"));
             var scripts = host?.Load();
             if (host != null) Log.Info($"{(host.FromCache ? "loaded" : "compiled")} {host.Files} script file{(host.Files == 1 ? "" : "s")}{(host.FromCache ? " (compiled before, from the cache)" : "")}");
