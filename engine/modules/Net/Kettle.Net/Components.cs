@@ -633,10 +633,14 @@ public abstract partial class NetworkBehaviour : Behaviour
     MethodInfo Handler(string name)
     {
         handlers ??= new Dictionary<string, MethodInfo>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(name)) return null;   // (a name comes from the other machine)
         if (handlers.TryGetValue(name, out var m)) return m;
-        m = GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        handlers[name] = m;
-        return m;
+        foreach (var x in GetType().GetMember(name, MemberTypes.Method, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            if (x is MethodInfo { ContainsGenericParameters: false } candidate && Fits(candidate.GetParameters())) return handlers[name] = candidate;
+        return null;
+
+        static bool Fits(ParameterInfo[] ps) => ps.Length == 0
+            || ps[0].ParameterType == typeof(NetReader) && (ps.Length == 1 || ps.Length == 2 && ps[1].ParameterType == typeof(int));
     }
 
     internal bool RequireOwnership(string name) => Handler(name)?.GetCustomAttribute<AnyoneMayCallAttribute>() == null;
