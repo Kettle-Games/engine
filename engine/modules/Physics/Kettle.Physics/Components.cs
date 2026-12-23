@@ -221,27 +221,37 @@ public sealed class MeshCollider : Collider, ICollisionShape
     {
         if (!Triangles(out var p, out var idx)) return static () => Shapes.Sphere(Shapes.MinSize);
         var scaled = new Vector3[p.Count];
-        for (int i = 0; i < scaled.Length; i++) scaled[i] = p[i] * scale;
+        int fine = 0;
+        for (int i = 0; i < scaled.Length; i++) if (Sane.Offset(scaled[i] = p[i] * scale) == scaled[i]) fine++;
         bool hull = convex || attachedRigidbody is { isKinematic: false };
         if (hull)
+        {
+            if (fine < scaled.Length) scaled = Array.FindAll(scaled, static v => Sane.Offset(v) == v);
             return () =>
             {
                 using var hs = new ConvexHullShapeSettings(scaled, Shapes.ConvexRadius);
-                return hs.Create();
+                return Shapes.Made(hs.Create(), "a mesh's hull");
             };
+        }
         // a negative scale turns the triangles inside out: swap two corners to keep their fronts outside
         bool flip = scale.X * scale.Y * scale.Z < 0;
         var tris = new IndexedTriangle[idx.Count / 3];
+        int kept = 0;
         for (int t = 0; t < tris.Length; t++)
         {
             int a = idx[3 * t], b = idx[3 * t + 1], c = idx[3 * t + 2];
-            tris[t] = flip ? new IndexedTriangle(a, c, b, 0, 0) : new IndexedTriangle(a, b, c, 0, 0);
+            // a corner that isn't there or is nowhere (a mesh made in code): Jolt would read past the corners
+            if ((uint)a >= (uint)scaled.Length || (uint)b >= (uint)scaled.Length || (uint)c >= (uint)scaled.Length) continue;
+            if (fine < scaled.Length && !(Sane.Offset(scaled[a]) == scaled[a] && Sane.Offset(scaled[b]) == scaled[b] && Sane.Offset(scaled[c]) == scaled[c])) continue;
+            tris[kept++] = flip ? new IndexedTriangle(a, c, b, 0, 0) : new IndexedTriangle(a, b, c, 0, 0);
         }
+        if (kept == 0) return static () => Shapes.Sphere(Shapes.MinSize);
+        if (fine < scaled.Length) for (int i = 0; i < scaled.Length; i++) scaled[i] = Sane.Offset(scaled[i]);
         return () =>
         {
-            using var ms = new MeshShapeSettings(scaled.AsSpan(), tris.AsSpan());
+            using var ms = new MeshShapeSettings(scaled.AsSpan(), tris.AsSpan(0, kept));
             ms.Sanitize();
-            return ms.Create();
+            return Shapes.Made(ms.Create(), "a mesh's triangles");
         };
     }
 
@@ -367,19 +377,19 @@ public sealed class Rigidbody : Behaviour
     protected override void OnFieldChanged(string field) => system?.Dirty(entity);
 
     BodyID Id { get { system?.Sync(); return body?.id ?? default; } }
-    bool Live => Id.IsInvalid == false && system != null;
+    bool Live => system != null && !Id.IsInvalid && body != null;
 
     /// <summary>Unity 6's name (its older <c>velocity</c>).</summary>
     public Vector3 linearVelocity
     {
         get => Live ? system.World.Bodies.GetLinearVelocity(Id) : Vector3.Zero;
-        set { if (Live) system.World.Bodies.SetLinearVelocity(Id, value); }
+        set { if (Sane.Fine(value) && Live) system.World.Bodies.SetLinearVelocity(Id, value); }
     }
 
     public Vector3 angularVelocity
     {
         get => Live ? system.World.Bodies.GetAngularVelocity(Id) : Vector3.Zero;
-        set { if (Live) system.World.Bodies.SetAngularVelocity(Id, value); }
+        set { if (Sane.Fine(value) && Live) system.World.Bodies.SetAngularVelocity(Id, value); }
     }
 
     /// <summary>Where the body is; setting it teleports the body (and its transform) there.</summary>
@@ -388,6 +398,7 @@ public sealed class Rigidbody : Behaviour
         get => Live ? system.World.Bodies.GetPosition(Id) : transform.position;
         set
         {
+            if (!Sane.Fine(value)) return;
             transform.position = value;
             if (Live) system.World.Bodies.SetPosition(Id, value, Activation.Activate);
         }
@@ -398,6 +409,8 @@ public sealed class Rigidbody : Behaviour
         get => Live ? system.World.Bodies.GetRotation(Id) : transform.rotation;
         set
         {
+            if (!Sane.Fine(value)) return;
+            value = Sane.Unit(value);
             transform.rotation = value;
             if (Live) system.World.Bodies.SetRotation(Id, value, Activation.Activate);
         }
@@ -408,13 +421,13 @@ public sealed class Rigidbody : Behaviour
 
     public void AddForce(Vector3 force, ForceMode mode = ForceMode.Force)
     {
-        if (!Live || isKinematic) return;
+        if (!Sane.Fine(force) || !Live || isKinematic) return;
         var bi = system.World.Bodies;
         var id = Id;
         switch (mode)
         {
             case ForceMode.Force: bi.AddForce(id, force); break;
-            case ForceMode.Acceleration: bi.AddForce(id, force * mass); break;
+            case ForceMode.Acceleration: bi.AddForce(id, force * Sane.Within(mass, 1e-4f, 1e9f, 1)); break;
             case ForceMode.Impulse: bi.AddImpulse(id, force); break;
             case ForceMode.VelocityChange: bi.AddLinearVelocity(id, force); break;
         }
@@ -423,7 +436,7 @@ public sealed class Rigidbody : Behaviour
 
     public void AddTorque(Vector3 torque)
     {
-        if (!Live || isKinematic) return;
+        if (!Sane.Fine(torque) || !Live || isKinematic) return;
         system.World.Bodies.AddTorque(Id, torque);
         system.World.Bodies.ActivateBody(Id);
     }
@@ -471,9 +484,8 @@ public static partial class Physics
     {
         hit = default;
         var s = PhysicsSystem.Current;
-        if (s == null || direction.LengthSquared() < 1e-12f) return false;
+        if (s == null || !Aim(origin, direction, ref maxDistance)) return false;
         s.Sync();
-        maxDistance = MathF.Min(maxDistance, Infinity);
         var dir = Vector3.Normalize(direction);
         s.Mask.Mask = layerMask;
         if (s.World.CastRay(origin, dir * maxDistance, Collect.Closest, Triggers(queryTriggerInteraction), s.Mask) == 0) return false;
@@ -489,9 +501,8 @@ public static partial class Physics
     {
         hit = default;
         var s = PhysicsSystem.Current;
-        if (s == null || direction.LengthSquared() < 1e-12f) return false;
+        if (s == null || !Aim(origin, direction, ref maxDistance)) return false;
         s.Sync();
-        maxDistance = MathF.Min(maxDistance, Infinity);
         var dir = Vector3.Normalize(direction);
         s.Mask.Mask = layerMask;
         if (s.World.CastShape(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(origin), dir * maxDistance, Collect.Closest, Triggers(queryTriggerInteraction), s.Mask, skipInitialOverlaps: true) == 0) return false;
@@ -506,10 +517,18 @@ public static partial class Physics
     public static bool CheckSphere(Vector3 position, float radius, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
     {
         var s = PhysicsSystem.Current;
-        if (s == null) return false;
+        if (s == null || !Sane.Fine(position)) return false;
         s.Sync();
         s.Mask.Mask = layerMask;
         return s.World.CollideShape(QueryShapes.Sphere(radius), Vector3.One, Matrix4x4.CreateTranslation(position), Collect.Any, Triggers(queryTriggerInteraction), s.Mask) > 0;
+    }
+
+    /// <summary>Whether a cast can go: from a place, some way, over a distance (cut to <see cref="Infinity"/>). One from
+    /// or towards NaN finds nothing.</summary>
+    static bool Aim(Vector3 origin, Vector3 direction, ref float maxDistance)
+    {
+        maxDistance = MathF.Min(maxDistance, Infinity);
+        return Sane.Fine(origin) && Sane.Fine(direction) && direction.LengthSquared() >= 1e-12f && maxDistance >= 0;
     }
 
     /// <summary>Whether queries that don't say (<see cref="QueryTriggerInteraction.UseGlobal"/>) see triggers; true, as
@@ -522,9 +541,8 @@ public static partial class Physics
     public static int RaycastNonAlloc(Vector3 origin, Vector3 direction, RaycastHit[] results, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
     {
         var s = PhysicsSystem.Current;
-        if (s == null || results == null || direction.LengthSquared() < 1e-12f) return 0;
+        if (s == null || results == null || !Aim(origin, direction, ref maxDistance)) return 0;
         s.Sync();
-        maxDistance = MathF.Min(maxDistance, Infinity);
         var dir = Vector3.Normalize(direction);
         s.Mask.Mask = layerMask;
         int n = s.World.CastRay(origin, dir * maxDistance, Collect.All, Triggers(queryTriggerInteraction), s.Mask);
@@ -534,20 +552,19 @@ public static partial class Physics
     /// <summary>Every collider a swept sphere touches, up to the array's length. Those it starts inside have distance
     /// 0, point zero and the normal against the sweep, as in Unity.</summary>
     public static int SphereCastNonAlloc(Vector3 origin, float radius, Vector3 direction, RaycastHit[] results, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
-        => Sweep(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(origin), direction, results, maxDistance, layerMask, queryTriggerInteraction);
+        => PhysicsSystem.Current == null ? 0 : Sweep(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(origin), direction, results, maxDistance, layerMask, queryTriggerInteraction);
 
     /// <summary>Every collider a swept box touches, up to the array's length (as <see cref="SphereCastNonAlloc"/>).</summary>
     public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results, Quaternion orientation, float maxDistance = Infinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
-        => Sweep(QueryShapes.Box(Vector3.Abs(halfExtents)), Matrix4x4.CreateFromQuaternion(orientation) * Matrix4x4.CreateTranslation(center), direction, results, maxDistance, layerMask, queryTriggerInteraction);
+        => PhysicsSystem.Current == null ? 0 : Sweep(QueryShapes.Box(Vector3.Abs(halfExtents)), Matrix4x4.CreateFromQuaternion(Sane.Unit(orientation)) * Matrix4x4.CreateTranslation(center), direction, results, maxDistance, layerMask, queryTriggerInteraction);
     public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results)
         => BoxCastNonAlloc(center, halfExtents, direction, results, Quaternion.Identity);
 
     static int Sweep(JoltPhysicsSharp.Shape shape, Matrix4x4 start, Vector3 direction, RaycastHit[] results, float maxDistance, int layerMask, QueryTriggerInteraction q)
     {
         var s = PhysicsSystem.Current;
-        if (s == null || results == null || direction.LengthSquared() < 1e-12f) return 0;
+        if (s == null || results == null || !Aim(start.Translation, direction, ref maxDistance)) return 0;
         s.Sync();
-        maxDistance = MathF.Min(maxDistance, Infinity);
         var dir = Vector3.Normalize(direction);
         s.Mask.Mask = layerMask;
         int n = s.World.CastShape(shape, start, dir * maxDistance, Collect.All, Triggers(q), s.Mask);
@@ -575,18 +592,18 @@ public static partial class Physics
 
     /// <summary>The colliders touching a sphere, each once, up to the array's length; how many were written.</summary>
     public static int OverlapSphereNonAlloc(Vector3 position, float radius, Collider[] results, int layerMask = AllLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
-        => Overlap(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(position), results, layerMask, queryTriggerInteraction);
+        => PhysicsSystem.Current == null ? 0 : Overlap(QueryShapes.Sphere(radius), Matrix4x4.CreateTranslation(position), results, layerMask, queryTriggerInteraction);
 
     /// <summary>The colliders touching a box, each once, up to the array's length.</summary>
     public static int OverlapBoxNonAlloc(Vector3 center, Vector3 halfExtents, Collider[] results, Quaternion orientation, int layerMask = AllLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
-        => Overlap(QueryShapes.Box(Vector3.Abs(halfExtents)), Matrix4x4.CreateFromQuaternion(orientation) * Matrix4x4.CreateTranslation(center), results, layerMask, queryTriggerInteraction);
+        => PhysicsSystem.Current == null ? 0 : Overlap(QueryShapes.Box(Vector3.Abs(halfExtents)), Matrix4x4.CreateFromQuaternion(Sane.Unit(orientation)) * Matrix4x4.CreateTranslation(center), results, layerMask, queryTriggerInteraction);
     public static int OverlapBoxNonAlloc(Vector3 center, Vector3 halfExtents, Collider[] results)
         => OverlapBoxNonAlloc(center, halfExtents, results, Quaternion.Identity);
 
     static int Overlap(JoltPhysicsSharp.Shape shape, Matrix4x4 at, Collider[] results, int layerMask, QueryTriggerInteraction q)
     {
         var s = PhysicsSystem.Current;
-        if (s == null || results == null) return 0;
+        if (s == null || results == null || !Sane.Fine(at.Translation)) return 0;
         s.Sync();
         s.Mask.Mask = layerMask;
         int n = s.World.CollideShape(shape, Vector3.One, at, Collect.All, Triggers(q), s.Mask);
