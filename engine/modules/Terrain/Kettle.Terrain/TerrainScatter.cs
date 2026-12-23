@@ -120,8 +120,9 @@ public sealed partial class TerrainSystem
     void Scatter(LiveScene only = null)
     {
         if (only == null) FindNewFields();
-        foreach (var f in fields)
+        for (int at = 0; at < fields.Count; at++)   // (rebuilding runs the game's code, which may load or destroy)
         {
+            var f = fields[at];
             if (only != null && f.Scene != only) continue;
             bool any = Reset(f);
             foreach (var (_, d) in loaded)
@@ -140,7 +141,7 @@ public sealed partial class TerrainSystem
                     }
                 }
             }
-            if (any) { f.Rebuild.Invoke(f.Behaviour, null); f.CollidersStale = true; }
+            if (any) { Call(f, f.Rebuild); f.CollidersStale = true; }
             if (f.CollidersStale && runtime.Playing) Colliders(f);
         }
         // a kind no field has: its field may be one made in the same edit (the woods generator's), in the scene next frame
@@ -156,8 +157,8 @@ public sealed partial class TerrainSystem
     void ScatterDab(TerrainData d, TerrainStroke s, TerrainDab dab, int index, float opacity)
     {
         if (opacity <= 0 || Corner(d) is not { } corner) return;
-        foreach (var f in fields)
-            if (Takes(f, s) && Dab(f, d, corner, s, dab, index, opacity)) { f.Rebuild.Invoke(f.Behaviour, null); f.CollidersStale = true; }
+        for (int at = 0; at < fields.Count; at++)
+            if (fields[at] is var f && Takes(f, s) && Dab(f, d, corner, s, dab, index, opacity)) { Call(f, f.Rebuild); f.CollidersStale = true; }
     }
 
     /// <summary>Whether a stroke places into a field: a stroke placing props one by one (radius 0) only into the first
@@ -212,7 +213,14 @@ public sealed partial class TerrainSystem
         if (f.ColliderRoot == null || f.Behaviour.isDestroyed) return;
         if (f.ColliderRoot.GetValue(f.Behaviour) is Entity old) Object.Destroy(old);
         f.ColliderRoot.SetValue(f.Behaviour, null);
-        f.BuildColliders.Invoke(f.Behaviour, null);
+        Call(f, f.BuildColliders);
+    }
+
+    /// <summary>Calls a method of the game's own prop field; one that throws switches that field off, no more.</summary>
+    static void Call(PropField f, MethodInfo method)
+    {
+        try { method.Invoke(f.Behaviour, null); }
+        catch (TargetInvocationException e) { Runtime.CallbackThrew(f.Behaviour, method.Name, e.InnerException ?? e); }
     }
 
     /// <summary>Where a terrain's corner is in the world: the first enabled terrain showing it.</summary>

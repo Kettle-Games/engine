@@ -15,6 +15,8 @@ public sealed class TerrainData : Object
 {
     /// <summary>Samples a side (at least 2).</summary>
     public int Resolution = 129;
+    /// <summary>The most samples a side (its heights alone are a gigabyte then).</summary>
+    public const int MaxResolution = 16385;
     /// <summary>Width (x), the height a raw base's full value means (y), and depth (z), in metres.</summary>
     public Vector3 Size = new(128, 32, 128);
     /// <summary>A flat base's height.</summary>
@@ -40,6 +42,8 @@ public sealed class TerrainData : Object
     public void Rebuild()
     {
         if (Resolution < 2) throw new InvalidDataException($"a terrain needs at least 2 samples a side, not {Resolution}");
+        if (Resolution > MaxResolution) throw new InvalidDataException($"a terrain of {Resolution} samples a side is too fine (at most {MaxResolution})");
+        if (!(Size.X > 0 && Size.Z > 0 && float.IsFinite(Size.X + Size.Y + Size.Z))) throw new InvalidDataException($"a terrain can't be {Size.X} by {Size.Z} metres");
         int n = Resolution * Resolution;
         if (Heights == null || Heights.Length != n) Heights = new float[n];
         if (BaseFile != null)
@@ -324,10 +328,19 @@ public sealed class TerrainData : Object
 
     public void Save(string path) => File.WriteAllText(path, ToJson());
 
+    /// <summary>The file's text read; one of another shape (a missing number, a word for a list) is an
+    /// <see cref="InvalidDataException"/>, as one that isn't a terrain is.</summary>
+    internal static TerrainFile Read(string json, string where)
+    {
+        try { return TerrainFile.Parse(json, where); }
+        catch (Exception e) when (e is InvalidOperationException or KeyNotFoundException or FormatException or IndexOutOfRangeException or ArgumentException)
+        { throw new InvalidDataException($"{where}: {e.Message}", e); }
+    }
+
     /// <summary>Reads a terrain file (without working the heights out: call <see cref="Rebuild"/>).</summary>
     public static TerrainData Parse(string json, string where = "terrain")
     {
-        var f = TerrainFile.Parse(json, where);
+        var f = Read(json, where);
         var d = new TerrainData { Resolution = f.Resolution, Size = f.Size, BaseHeight = f.BaseHeight, BaseFile = f.BaseFile };
         d.Paint.AddRange(f.Paint); d.Detail.AddRange(f.Detail); d.Layers.AddRange(f.Layers);
         return d;
