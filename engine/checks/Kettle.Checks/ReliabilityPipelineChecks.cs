@@ -520,14 +520,16 @@ static class ReliabilityPipelineChecks
         Directory.CreateDirectory(scripts);
         string good = Path.Combine(scripts, "Fine.cs");
         File.WriteAllText(good, "public sealed class Fine : Kettle.Behaviour { }");
-        // the script on disk stops compiling while the game runs: each standby would end as it opens the project
-        File.WriteAllText(kcmd, "play\nwrite scripts/Fine.cs <<END\npublic sealed class Fine : Oops { }\nEND\n" + string.Concat(Enumerable.Repeat("frames 6000\n", 40)));
+        // the script on disk stops compiling while the game runs: each standby would end as it opens the project (the
+        // pictures are there to take time: without them the run is over before the first standby is)
+        File.WriteAllText(kcmd, "play\nwrite scripts/Fine.cs <<END\npublic sealed class Fine : Oops { }\nEND\n" + string.Concat(Enumerable.Repeat("frames 125\nshot s.png\n", 100)));
         var psi = new ProcessStartInfo("dotnet");
         foreach (var a in new[] { MeadowChecks.EditorPath(), "--project", project, "--headless", "--script", kcmd }) psi.ArgumentList.Add(a);
         psi.Environment["KETTLE_CLIP_STANDBY"] = "2,1.5";
         psi.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"] = "debug";
         var ran = Tools.Run(psi);
         int started = ran.Output.Split("clip standby: following").Length - 1;
-        Expect.That(started is 1 or 2, $"a standby that ends by itself is started at most twice, not for ever: {started}\n{ran.Output}");
+        Expect.That(started >= 2, $"the first ended and another was tried: {started}\n{ran.Output}");
+        Expect.That(started == 2, $"a standby that ends by itself is started twice, not for ever: {started}\n{ran.Output}");
     }
 }
