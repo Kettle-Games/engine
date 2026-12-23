@@ -123,7 +123,7 @@ sealed class ScriptRunner
                 if (a.Text.Length > 0) Console.WriteLine($"{number,4}  {line}\n      {a}");
                 if (!a.Ok) Failure = $"line {number}: `{line}` was refused: {a.Text}";
             }
-            catch (Exception e) when (e is FormatException or IOException or InvalidOperationException or ArgumentException)
+            catch (Exception e) when (e is FormatException or IOException or InvalidOperationException or ArgumentException or UnauthorizedAccessException)
             {
                 Failure = $"line {number}: `{line}`: {e.Message}";
             }

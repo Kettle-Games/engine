@@ -27,7 +27,7 @@ sealed class ClipStandby : IRuntimeSystem, IDisposable
     Thread writer;
     TextWriter log;   // the standby's output before a clip (nowhere: a clip's goes to its render.log)
     readonly object logLock = new();
-    int run = -1, frameMark, changeMark, nameMark, frames;
+    int run = -1, frameMark, changeMark, nameMark, frames, ended;
 
     /// <summary>The frame it was last told to run to: a clip may start there or later.</summary>
     public int Target { get; private set; }
@@ -60,16 +60,24 @@ sealed class ClipStandby : IRuntimeSystem, IDisposable
 
     public void FrameStart(float dt)
     {
-        if (buffer.Run != run) { Stop(); run = buffer.Run; }   // a new run: the old standby followed another
+        if (buffer.Run != run) { Stop(); run = buffer.Run; ended = 0; }   // a new run: the old standby followed another
         if (++frames < 120) return;
         frames = 0;
         if (process == null)
         {
-            if (buffer.Seconds < StartSeconds || buffer.Frames == 0) return;
-            Start();
+            if (buffer.Seconds < StartSeconds || buffer.Frames == 0 || ended >= 2) return;
+            try { Start(); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { Ended(e.Message); return; }
         }
-        if (process.HasExited) { Stop(); return; }
+        if (process.HasExited) { Ended($"exit {process.ExitCode}"); Stop(); return; }
         Send(null);
+    }
+
+    // one that ends by itself (the scripts on disk don't compile just now, the machine is out of memory) would end again:
+    // twice in a run and clips of this run render from the start
+    void Ended(string why)
+    {
+        if (++ended == 2) Log.Warn($"clip standby: it ended twice by itself ({why}): clips of this run render from the start");
     }
 
     void IRuntimeSystem.PutBackForNow() => Stop();
@@ -132,7 +140,8 @@ sealed class ClipStandby : IRuntimeSystem, IDisposable
         outbox.CompleteAdding();   // the standby is the clip's now: it exits when done
         writer.Join(5000);         // the clip reaches it even if this program ends now
         process = null; outbox = null;
-        if (p.HasExited) Exited();
+        try { if (p.HasExited) Exited(); }
+        catch (InvalidOperationException) { }   // Exited ran meanwhile, and let the process go
         return true;
     }
 
@@ -140,7 +149,7 @@ sealed class ClipStandby : IRuntimeSystem, IDisposable
     {
         if (process == null) return;
         outbox?.CompleteAdding();
-        try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { }
+        try { if (!process.HasExited) process.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }   // it ended meanwhile
         process.Dispose();
         process = null; outbox = null;
     }

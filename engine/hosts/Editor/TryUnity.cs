@@ -136,8 +136,12 @@ static class TryUnity
         // converted project as it is
         // --convert-only (the start window) converts and stops: Studio opens the project, no player needed
         bool together = o.Then is "share" or "join" or "convert-only";
-        string player = o.Reuse ? Builder.PlayerOf(buildDir) : null;
-        if (together && o.Reuse && File.Exists(Path.Combine(project, "kettle.project.json"))) Console.WriteLine($"reusing the converted project: {project}");
+        // left by a conversion that was stopped partway (a closed window, a power cut): there is nothing whole to reuse
+        string halfway = Path.Combine(outDir, ".converting");
+        bool reuse = o.Reuse && !File.Exists(halfway);
+        string player = reuse ? Builder.PlayerOf(buildDir) : null;
+        if (o.Reuse && !reuse) Console.WriteLine("the last conversion didn't finish: converting again");
+        if (together && reuse && File.Exists(Path.Combine(project, "kettle.project.json"))) Console.WriteLine($"reusing the converted project: {project}");
         else if (player != null) Console.WriteLine($"reusing the build: {player}");
         else
         {
@@ -146,13 +150,14 @@ static class TryUnity
             string before = GitStatus(unity);
             Directory.CreateDirectory(outDir);
             File.WriteAllText(Path.Combine(outDir, Marker), "made by `kettle try`; it may empty this folder\n");
+            File.WriteAllText(halfway, "a conversion is running, or was stopped before it finished\n");
             // a fresh conversion each time, keeping the build and its cache
             Directory.CreateDirectory(project);
             foreach (var e in Directory.EnumerateFileSystemEntries(project))
             {
                 string entry = Path.GetFileName(e);
                 if (entry is "build" or ".kettle") continue;
-                if (Directory.Exists(e)) Directory.Delete(e, true); else File.Delete(e);
+                if (Directory.Exists(e)) Tools.DeleteFolder(e); else Tools.DeleteFile(e);
             }
             if (FreeGb(project) is { } free && free < NeededGb)
                 return Fail(FormattableString.Invariant($"converting and building {name} needs about {NeededGb} GB free on {DriveOf(project)}, and it has {free:0.0} GB. Free some space, or put the output on another drive: ") + OutHint());
@@ -162,6 +167,7 @@ static class TryUnity
             if (port != null) { convert.Add("--port"); convert.Add(port); }
             int code = Cli.Run(convert.ToArray());
             if (code != 0) return Fail($"converting {name} failed (above)");
+            File.Delete(halfway);
             if (before != null && GitStatus(unity) != before)
                 Console.WriteLine($"warning: {name}'s git status changed while converting. Kettle only reads it; was Unity or something else writing to it?");
             Console.WriteLine($"   converted in {sw.Elapsed.TotalSeconds:F0} s");
@@ -260,13 +266,11 @@ static class TryUnity
         if (!Directory.Exists(Path.Combine(dir, ".git")) && !File.Exists(Path.Combine(dir, ".git"))) return null;
         try
         {
-            var psi = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-            foreach (var a in new[] { "-C", dir, "status", "--porcelain" }) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi)!;
-            string s = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            return p.ExitCode == 0 ? s : null;
+            var psi = new ProcessStartInfo("git");
+            foreach (var a in new[] { "--no-optional-locks", "-C", dir, "status", "--porcelain" }) psi.ArgumentList.Add(a);
+            var ran = Tools.Run(psi);
+            return ran.Code == 0 ? ran.Output : null;
         }
-        catch (System.ComponentModel.Win32Exception) { return null; }   // no git
+        catch (InvalidOperationException) { return null; }   // no git
     }
 }
