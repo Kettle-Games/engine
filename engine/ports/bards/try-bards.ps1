@@ -112,6 +112,9 @@ if ($CheckOnly) {
 # 4. kettle try with Bards' name and port: convert, build, then play or open the Studio editor
 # Bards' port is this folder (port.json, its replacements)
 $port = $here
+# a folder ending in \ would swallow the quote after it on its way to dotnet (PowerShell 5.1)
+if ($Bards -match '[^:]\\$') { $Bards = $Bards.TrimEnd('\') }
+if ($Out -match '[^:]\\$') { $Out = $Out.TrimEnd('\') }
 $kettleArgs = @('try', $Bards, '--name', 'Bards', '--port', $port)
 if ($Out) { $kettleArgs += @('--out', $Out) }
 if ($Play) { $kettleArgs += '--play' }
@@ -123,5 +126,7 @@ if ($Reuse) { $kettleArgs += '--reuse' }
 $env:KETTLE_TRY_COMMAND = '.\engine\ports\bards\try-bards.ps1'
 $env:KETTLE_JOIN_COMMAND = '.\engine\ports\bards\try-bards.ps1'
 Write-Host 'compiling the Kettle editor (a minute or two the first time)...'
-& dotnet run --project (Join-Path $engine 'hosts/Editor') -c Release -- @kettleArgs
+. (Join-Path $engine 'launch/build.ps1')
+if (-not (Build-Kettle $engine)) { exit 1 }
+& dotnet run --project (Join-Path $engine 'hosts/Editor') -c Release --no-build -- @kettleArgs
 exit $LASTEXITCODE
