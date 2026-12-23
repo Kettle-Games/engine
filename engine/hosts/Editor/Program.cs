@@ -54,7 +54,8 @@ static class Cli
                 default: Console.Error.WriteLine("unknown command: " + args[0]); Help(); return 2;
             }
         }
-        catch (Exception e) when (e is InvalidOperationException or FormatException or ArgumentException or IOException)
+        catch (Exception e) when (e is InvalidOperationException or FormatException or ArgumentException or IOException
+            or UnauthorizedAccessException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception)   // (a socket's error is a Win32 one)
         {
             Log.Error(e.Message);
             // once a project is open and drawing, this is the engine's fault, not a wrong argument: a crash file with the stack

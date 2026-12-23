@@ -375,7 +375,9 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
         if (scripts == null || string.IsNullOrEmpty(name)) return null;
         var t = scripts.GetTypes().FirstOrDefault(x => x.Name == name && typeof(Game).IsAssignableFrom(x));
         if (t == null) { Log.Warn($"game class {name} isn't in the scripts"); return null; }
-        return (Game)Activator.CreateInstance(t);
+        // its constructor is the game's code: what it throws is reported, and the project opens without it
+        try { return (Game)Activator.CreateInstance(t); }
+        catch (Exception e) { Log.Error($"game class {name} couldn't be made: {(e as TargetInvocationException)?.InnerException ?? e}"); return null; }
     }
 
     string followedOpen, followedGame;

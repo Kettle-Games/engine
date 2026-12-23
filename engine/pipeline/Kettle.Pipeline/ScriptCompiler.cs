@@ -69,13 +69,17 @@ public static class ScriptCompiler
         }
     }
 
-    // a file a program is still writing is refused, so half of one isn't compiled; the last try takes it as it is (some
-    // programs keep a file open all the time)
+    // open to everyone meanwhile: a save landing now must never be refused because Kettle is reading. A file that changed
+    // as it was read is refused, so half of one isn't compiled; the last try takes it as it is
     static string ReadText(string file, bool anyway)
     {
-        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete | (anyway ? FileShare.Write : 0));
+        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        long length = s.Length;
+        var written = File.GetLastWriteTimeUtc(file);
         using var r = new StreamReader(s, System.Text.Encoding.UTF8);
-        return r.ReadToEnd();
+        string text = r.ReadToEnd();
+        if (!anyway && (s.Length != length || File.GetLastWriteTimeUtc(file) != written)) throw new IOException("it is being written");
+        return text;
     }
 
     /// <summary>Debug code (what the editor's hot reload patches), no nullable analysis, no unsafe code.</summary>

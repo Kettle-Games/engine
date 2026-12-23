@@ -324,11 +324,14 @@ static class ReliabilityKernelChecks
         Opens("the list of file versions cut short");
         foreach (var odd in new[] { "{}", "null", "[1]", "{\"op\": 3}", "{\"op\": \"push\"}", "{\"op\": \"saved\"}", "{\"op\": \"saving\"}", "{\"op\": \"state\"}", "{\"op\": \"doing\"}" })
         {
+            Durable.Flush();   // the background flush may have the file open a moment longer
             string keep = File.ReadAllText(history);
             File.AppendAllText(history, odd + "\n");
             Opens("a history line " + odd);
+            Durable.Flush();
             File.WriteAllText(history, odd + "\n" + keep);
             Opens("a history starting " + odd);
+            Durable.Flush();
             File.WriteAllText(history, keep);
         }
         File.Delete(history);
