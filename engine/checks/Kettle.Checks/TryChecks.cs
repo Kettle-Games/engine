@@ -37,7 +37,7 @@ static partial class TryChecks
         string port = Directory.CreateDirectory(Path.Combine(scratch, "port")).FullName;
         File.WriteAllText(Path.Combine(port, "port.json"), "{ \"name\": \"Fake\", \"source\": [\"$KETTLE_TRY_CHECK_NONE\", \"" + missing.Replace('\\', '/') + "\"] }");
         Refused("a port whose project isn't found", "couldn't find the Unity project for the port", "--port", port, "--build-only");
-        Refused("--play with --studio", "choose one of --play, --studio, --build-only, --share and --join", fake, "--play", "--studio");
+        Refused("--play with --studio", "choose one of --play, --studio, --build-only, --convert-only, --share and --join", fake, "--play", "--studio");
         Refused("--join without an invite link", "--join needs the invite link", fake, "--join");
         Refused("--join with something that isn't a link", "--join needs the invite link", fake, "--join", "192.168.1.20:7777");
         Refused("an unknown option", "unknown option --fast", fake, "--fast");

@@ -1,7 +1,9 @@
 # Shells — the contract
 
 A **shell** is an editor's interface: what you see and press. Kettle has three over one kernel: **Studio**
-(Unity-familiar), **Level** (top-down, simple) and **Template** (the smallest whole shell, to copy). This page says
+(Unity-familiar), **Level** (top-down, simple) and **Template** (the smallest whole shell, to copy). A fourth, **Start**,
+is the start window the editor shows without a project (recent projects, Open folder, New project; the host hands it
+the folder picker, `kettle new` and `kettle try`, and writes the list to prefs.json). This page says
 what a shell may use and nothing else (goal 3, [Goals.md](Goals.md)), and how to start a new one.
 
 Layers point one way: **shells → kernel → runtime**. The kernel owns the project: the saved scenes and files, undo,

@@ -13,7 +13,7 @@ using Kettle.Pipeline;
 /// </summary>
 static class TryUnity
 {
-    public const string Usage = "kettle try (<unity folder> | --port <folder> | both) [--name <name>] [--out <folder>] [--play | --studio | --build-only | --share | --join <invite link>] [--reuse]";
+    public const string Usage = "kettle try (<unity folder> | --port <folder> | both) [--name <name>] [--out <folder>] [--play | --studio | --build-only | --convert-only | --share | --join <invite link>] [--reuse]";
 
     /// <summary>The file that marks a folder this command made (it empties only such a folder). The older name, from
     /// when this was Bards' own command, still counts.</summary>
@@ -41,8 +41,8 @@ static class TryUnity
                 case "--out": outDir = Next(ref i, "--out", "a folder"); break;
                 case "--name": name = Next(ref i, "--name", "the game's name"); break;
                 case "--port": port = Next(ref i, "--port", "the port's folder (its hand-written replacements)"); break;
-                case "--play" or "--studio" or "--build-only" or "--share" or "--join":
-                    if (then != null && then != a[2..]) throw new ArgumentException($"choose one of --play, --studio, --build-only, --share and --join (not --{then} and {a})");
+                case "--play" or "--studio" or "--build-only" or "--convert-only" or "--share" or "--join":
+                    if (then != null && then != a[2..]) throw new ArgumentException($"choose one of --play, --studio, --build-only, --convert-only, --share and --join (not --{then} and {a})");
                     then = a[2..];
                     if (a == "--join")
                     {
@@ -134,7 +134,8 @@ static class TryUnity
 
         // sharing or joining a session opens the Studio editor only: no player to build, and --reuse keeps the
         // converted project as it is
-        bool together = o.Then is "share" or "join";
+        // --convert-only (the start window) converts and stops: Studio opens the project, no player needed
+        bool together = o.Then is "share" or "join" or "convert-only";
         string player = o.Reuse ? Builder.PlayerOf(buildDir) : null;
         if (together && o.Reuse && File.Exists(Path.Combine(project, "kettle.project.json"))) Console.WriteLine($"reusing the converted project: {project}");
         else if (player != null) Console.WriteLine($"reusing the build: {player}");
@@ -193,6 +194,9 @@ static class TryUnity
             case "studio":
                 Console.WriteLine("opening the Studio editor (Ctrl P plays and stops, F4 switches Editor | Game)…");
                 return Cli.Run(["--project", project, "--shell", "studio"]);
+            case "convert-only":
+                Console.WriteLine("project: " + project);   // the start window reads this line
+                return 0;
             case "share":
                 Console.WriteLine($"sharing {name}: opening the Studio editor in a session others can join…");
                 return Cli.Run(["share", "--project", project, "--shell", "studio"]);

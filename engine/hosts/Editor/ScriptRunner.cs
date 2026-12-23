@@ -369,6 +369,13 @@ sealed class ScriptRunner
                 shells.Holding = keys;
                 return 0;
             }
+            case "open-folder":
+            {
+                // open-folder PATH: the start window's Open folder, with the folder the picker would answer
+                if (shells.Current is not Kettle.Shells.Start.StartShell start) throw new FormatException("open-folder: only in the start window");
+                start.OpenFolder(Path.GetFullPath(line[(line.IndexOf(w[0], StringComparison.Ordinal) + w[0].Length)..].Trim().Trim('"')));
+                return 0;
+            }
             case "hotkey":
             {
                 // hotkey KEY[+KEY…]: the shell's keys tapped once (h, i, p, ctrl+k, f2, f3, f4, q, w, e, r, x …)

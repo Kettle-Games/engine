@@ -1,0 +1,10 @@
+{
+  "kettle": "module",
+  "version": 1,
+  "name": "Start",
+  "layer": "shell",
+  "assembly": "Kettle.Shell.Start",
+  "depends": ["Core", "Kernel", "Render", "UI", "Shell"],
+  "checks": ["editor-start-window", "shell-contract"],
+  "budget": {"assemblyKB": 24}
+}

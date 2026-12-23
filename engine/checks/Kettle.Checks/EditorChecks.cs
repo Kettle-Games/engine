@@ -214,6 +214,7 @@ static partial class EditorChecks
             string n = shell.Name;
             var d = new Driver(shell, CanvasFor(shell));
             var cam = shell.Camera;
+            if (cam == null) continue;   // a shell without a view (the start window)
             int sent = shell.Commands.Sent.Count;
             if (shell.Form.Input == ShellInputStyle.Touch) { TouchCamera(k, shell, d); touched.Add(n); continue; }
 
