@@ -45,7 +45,7 @@ public sealed partial class Runtime
         {
             foreach (var load in AssetLoaders) if ((found = load(this, path, type)) != null) break;
         }
-        catch (Exception e) when (e is IOException or FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception e)   // a file is anyone's: broken in whatever way, it's one asset missing
         {
             Warn($"asset {path}: {e.Message}");
             found = null;
@@ -78,7 +78,7 @@ public sealed partial class Runtime
             bool again = false;
             if (asset != null)
                 try { foreach (var reload in AssetReloaders) if (again = reload(this, path, asset)) break; }
-                catch (Exception e) when (e is IOException or FormatException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+                catch (Exception e)
                 {
                     Warn($"asset {path} read again: {e.Message}");
                     again = false;

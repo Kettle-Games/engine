@@ -10,6 +10,8 @@ public sealed class Entity : Object
     public Transform transform { get; internal set; }
     public LiveScene scene { get; internal set; }
     public bool destroyed { get; internal set; }
+    /// <summary>Being destroyed: its scripts' OnDisable and OnDestroy run now.</summary>
+    internal bool destroying;
     internal override bool gone => destroyed;
     /// <summary>Made by a script, not built from saved data (never saved).</summary>
     public bool spawned { get; internal set; }

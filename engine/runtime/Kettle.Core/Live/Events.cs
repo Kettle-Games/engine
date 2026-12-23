@@ -20,7 +20,7 @@ public class UnityEvent
     public void Invoke()
     {
         if (changed) { running = calls.ToArray(); changed = false; }
-        foreach (var c in running) try { c(); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
+        foreach (var c in running) try { System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack(); c(); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
     }
 }
 
@@ -37,7 +37,7 @@ public class UnityEvent<T0>
     public void Invoke(T0 arg0)
     {
         if (changed) { running = calls.ToArray(); changed = false; }
-        foreach (var c in running) try { c(arg0); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
+        foreach (var c in running) try { System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack(); c(arg0); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
     }
 }
 
@@ -53,6 +53,6 @@ public class UnityEvent<T0, T1>
     public void Invoke(T0 arg0, T1 arg1)
     {
         if (changed) { running = calls.ToArray(); changed = false; }
-        foreach (var c in running) try { c(arg0, arg1); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
+        foreach (var c in running) try { System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack(); c(arg0, arg1); } catch (Exception e) { Runtime.CallbackThrew(c.Target, "a UnityEvent listener", e); }
     }
 }

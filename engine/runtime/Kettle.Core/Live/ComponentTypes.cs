@@ -238,9 +238,10 @@ public sealed class FieldBinding
                 return null;
             }
         }
-        catch (Exception e) when (e is InvalidOperationException or OverflowException or ArgumentException or FormatException)
+        catch (Exception e)   // a game's own type made here runs its constructor, so anything can come
         {
-            throw new FormatException($"{Named(name, index)}: {v.ToJson()} doesn't fit a {t.Name} ({e.Message})");
+            var why = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
+            throw new FormatException($"{Named(name, index)}: {v?.ToJson() ?? "nothing"} doesn't fit a {t.Name} ({why.Message})");
         }
         throw new FormatException($"{Named(name, index)}: fields of type {t.Name} aren't authorable yet");
     }
@@ -387,7 +388,15 @@ public sealed class ComponentType
         Fields = fields;
         phaseUse[0] = Overrides(type, "FixedUpdate"); phaseUse[1] = Overrides(type, "Update"); phaseUse[2] = Overrides(type, "LateUpdate");
         // the code's defaults, for `clear` and for fields a file doesn't mention
-        var sample = make();
+        Behaviour sample;
+        try { sample = make(); }
+        catch (Exception e)
+        {
+            // the game's own constructor or field initializer: this type has no defaults, the others register
+            var why = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
+            Log.Error($"{name} can't be made: {why.GetType().Name}: {why.Message}");
+            return;
+        }
         foreach (var f in fields) defaults[f.Name] = f.Raw(sample);
     }
 
@@ -420,7 +429,7 @@ public sealed class ComponentType
         for (int i = 0; i < fields.Count; i++) if (Array.IndexOf(fields[i].FormerNames, name) >= 0) return fields[i];   // [FormerlySerializedAs]
         return null;
     }
-    public object Default(string field) => defaults.TryGetValue(field, out var d) ? d : null;
+    public object Default(string field) => field != null && defaults.TryGetValue(field, out var d) ? d : null;
 }
 
 /// <summary>The component types a runtime knows, by saved type name. Types it doesn't know are kept as
@@ -501,8 +510,8 @@ public sealed partial class ComponentTypes
         return again;
     }
 
-    public ComponentType Get(string name) => byName.TryGetValue(name, out var c) ? c : null;
-    public ComponentType Of(Type t) => byType.TryGetValue(t, out var c) ? c : null;
+    public ComponentType Get(string name) => name != null && byName.TryGetValue(name, out var c) ? c : null;
+    public ComponentType Of(Type t) => t != null && byType.TryGetValue(t, out var c) ? c : null;
     public IEnumerable<ComponentType> All => byName.Values;
 }
 

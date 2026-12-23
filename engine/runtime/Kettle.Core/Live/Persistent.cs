@@ -45,15 +45,16 @@ public sealed partial class Runtime
     void MoveKept()
     {
         if (toMove.Count == 0) return;
-        for (int i = 0; i < toMove.Count; i++)
+        var moves = toMove.ToArray();   // only when something moves
+        toMove.Clear();
+        for (int i = 0; i < moves.Length; i++)
         {
-            var (e, to) = toMove[i];
+            var (e, to) = moves[i];
             if (e.destroyed || e.scene == null || !Scenes.Contains(e.scene)) continue;
             if (e.parent != null) { Problem($"{e.name} can't move to another scene: it isn't a top-level object"); continue; }
             to ??= PersistentScene;
             if (Scenes.Contains(to)) e.scene.MoveTo(e, to);
         }
-        toMove.Clear();
     }
 
     /// <summary>The loaded scenes but the persistent one, in load order.</summary>

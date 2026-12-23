@@ -44,7 +44,8 @@ public sealed partial class Runtime
 
     internal void Written(Behaviour b, string field)
     {
-        for (int i = 0; i < systems.Count; i++) systems[i].FieldWritten(b, field);
+        for (int i = 0; i < systems.Count; i++) 
+            try { systems[i].FieldWritten(b, field); } catch (Exception e) when (Caught(systems[i], "FieldWritten", e)) { }
     }
 
     public T System<T>() where T : class, IRuntimeSystem

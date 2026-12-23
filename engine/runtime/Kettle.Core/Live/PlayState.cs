@@ -54,7 +54,9 @@ public sealed partial class Runtime
         ResetClock();
         playFrame = Frame;
         PlayVersion++;
-        FreshStatics?.Invoke();   // the editor: the game's code loaded afresh, as Unity's domain reload does
+        // the editor: the game's code loaded afresh, as Unity's domain reload does
+        try { FreshStatics?.Invoke(); }
+        catch (Exception e) { Error($"the scripts couldn't start afresh ({e.GetType().Name}: {e.Message}); playing the ones loaded", e); }
         if (Game != null) Boot(Game);
     }
 
@@ -103,11 +105,13 @@ public sealed partial class Runtime
         Time.timeScale = Speed;
         var scenes = Scenes;
         for (int i = 0; i < scenes.Count; i++) scenes[i].StartPending();
-        for (int i = 0; i < systems.Count; i++) using (systemZones[i].start.Begin()) systems[i].FrameStart(unscaled);
+        for (int i = 0; i < systems.Count; i++) using (systemZones[i].start.Begin()) 
+                try { systems[i].FrameStart(unscaled); } catch (Exception e) when (Caught(systems[i], "FrameStart", e)) { }
         using (updateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.Update);
         using (lateZone.Begin()) for (int i = 0; i < scenes.Count; i++) scenes[i].Run(Phase.LateUpdate);
         for (int i = 0; i < scenes.Count; i++) scenes[i].EndFrame();
         MoveKept();
-        using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) using (systemZones[i].end.Begin()) systems[i].FrameEnd(unscaled);
+        using (systemsZone.Begin()) for (int i = 0; i < systems.Count; i++) using (systemZones[i].end.Begin()) 
+                try { systems[i].FrameEnd(unscaled); } catch (Exception e) when (Caught(systems[i], "FrameEnd", e)) { }
     }
 }
