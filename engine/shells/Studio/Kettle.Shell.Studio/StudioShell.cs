@@ -2967,6 +2967,7 @@ public sealed partial class StudioShell : IShell
     void SetValue(FieldModel f, string value)
     {
         if (f.SetPrefix != null) { SendFileEdit(f.SetPrefix, value); return; }
+        if (HalfTyped(value)) return;
         if (f.Addresses == null) { SendEdit(SetVerb, f.Address, value); return; }
         Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
         foreach (var a in f.Addresses) Commands.Send($"set {a} {value}");
@@ -3191,16 +3192,20 @@ public sealed partial class StudioShell : IShell
         if (ui.TextField(r, f.Id, f.Text, out var text, value.IsNull ? "None" : null) && !(value.IsNull && string.IsNullOrWhiteSpace(text)))
         {
             if (f.Asset != null) text = AssetPath(text.Trim(), f.Asset);   // a name typed for an asset: the file with that name
-            if (value.Kind == ValueKind.String) SetValue(f, Lines.Text(text));
-            else if (text.TrimStart() is ['[' or '{' or '"', ..] && !IsJson(text)) Commands.LastRefusal($"\"{text}\" isn't JSON");   // a list half typed
-            else SetValue(f, text);
+            SetValue(f, value.Kind == ValueKind.String ? Lines.Text(text) : text);
         }
     }
 
-    static bool IsJson(string text)
+    /// <summary>A list, an object or a quoted text typed only half: refused here (the shell says why), never sent.</summary>
+    bool HalfTyped(string value)
     {
-        try { Value.ParseJson(text); return true; }
-        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
+        if (value.TrimStart() is not ['[' or '{' or '"', ..]) return false;
+        try { Value.ParseJson(value); return false; }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            Commands.LastRefusal($"\"{value}\" isn't JSON");
+            return true;
+        }
     }
 
     /// <summary>An asset's name as a person says it: the file's name without its folder or kind ("Golden Afternoon").</summary>

@@ -281,6 +281,7 @@ public sealed partial class StudioShell
     /// copy only (<c>now file</c>), remembered for Stop; otherwise the file (the running game follows it).</summary>
     bool SendFileEdit(string prefix, string value)
     {
+        if (HalfTyped(value)) return false;
         if (!(Running && !SavesByDefault && dataPrefixes.Contains(prefix))) return Commands.Send(prefix + value);
         bool ok = Commands.Send("now file " + prefix["file set ".Length..] + value);
         if (ok)
