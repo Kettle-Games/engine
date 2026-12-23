@@ -28,7 +28,7 @@ public static class ChangePictures
         foreach (var d in k.Workspace.Scenes.Values)
         {
             string was = g.Show("HEAD", d.Path);
-            var before = was == null ? new SceneData() : SceneFormat.Read(was, d.Path);
+            if (Read(was, d.Path) is not { } before) continue;
             var after = Copy(d.Data, k.Workspace, d.Path);
             var view = Make("since", d.Path, before, after, was == null ? " (new)" : "");
             if (view != null) list.Add(view);
@@ -48,8 +48,7 @@ public static class ChangePictures
         foreach (var path in g.ChangedBetween("HEAD", up).Where(p => FileIndex.TypeOf(p) == "scene").Order(StringComparer.Ordinal))
         {
             string was = g.Show("HEAD", path), now = g.Show(up, path);
-            var before = was == null ? new SceneData() : SceneFormat.Read(was, path);
-            var after = now == null ? new SceneData() : SceneFormat.Read(now, path);
+            if (Read(was, path) is not { } before || Read(now, path) is not { } after) continue;
             var view = Make("incoming", path, before, after, was == null ? " (new)" : now == null ? " (deleted)" : "");
             if (view != null) list.Add(view);
         }
@@ -86,6 +85,13 @@ public static class ChangePictures
         if (changed.Count == 0) return null;
         return new ChangeView(kind, path, $"{path}{note}: {Changes.Plural(changed.Count, "object")} changed", before, after, changed,
             SceneDiff.Describe(before, after));
+    }
+
+    /// <summary>A checkpoint's scene (none: empty); null when it can't be read (a merge's marks in it): no picture of it.</summary>
+    static SceneData Read(string text, string path)
+    {
+        if (text == null) return new SceneData();
+        try { return SceneFormat.Read(text, path); } catch (FormatException) { return null; }
     }
 
     static SceneData Copy(SceneData data, Workspace w, string path) => SceneFormat.Read(SceneFormat.Write(data, w.Files.PathOf), path);
