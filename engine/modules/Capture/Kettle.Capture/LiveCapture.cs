@@ -33,14 +33,18 @@ public sealed class LiveCapture : IDisposable
     /// and nobody watches: every frame is wanted, however slow the GPU).</summary>
     public bool Lossless;
 
-    /// <summary>Starts capturing the renderer's output (its size now) into <paramref name="path"/> (.y4m).</summary>
-    public LiveCapture(SceneRenderer renderer, string path, int fps = 60, int buffers = 8)
+    /// <summary>Why the video stopped short (a full disk, a drive pulled out), or null. Pictures after that are dropped.</summary>
+    public string Failed { get; private set; }
+
+    /// <summary>Starts capturing the renderer's output (its size now) into <paramref name="path"/> (.y4m), or into
+    /// <paramref name="into"/> instead of that file.</summary>
+    public LiveCapture(SceneRenderer renderer, string path, int fps = 60, int buffers = 8, Stream into = null)
     {
         Path = path;
         int w = renderer.Width & ~1, h = renderer.Height & ~1;
         if (w != renderer.Width || h != renderer.Height) throw new ArgumentException($"capture needs an even size; the view is {renderer.Width}x{renderer.Height}");
+        video = new Y4mWriter(path, w, h, fps, into);   // first: it throws where the file can't be made
         readback = new GpuReadback(renderer.Device, w, h);
-        video = new Y4mWriter(path, w, h, fps);
         ring = new byte[buffers][];
         ringFrame = new long[buffers];
         for (int i = 0; i < buffers; i++) ring[i] = new byte[w * h * 4];
@@ -112,14 +116,24 @@ public sealed class LiveCapture : IDisposable
                 if (filled == 0 && stopping) return;
                 slot = readAt;
             }
-            video.Write(ring[slot]);
+            // an exception on this thread would end the program; the ring is still emptied, or a lossless run waits for ever
+            string failed = Failed;
+            if (failed == null)
+                try { video.Write(ring[slot]); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed = e.Message; Say(failed); }
             lock (gate)
             {
                 readAt = (readAt + 1) % ring.Length;
                 filled--;
-                Written++;
+                if (failed == null) Written++; else droppedFull++;
             }
         }
+    }
+
+    void Say(string failed)
+    {
+        Failed = failed;
+        Log.Warn($"capture: {Path} stops at {Written} frames: {failed}");
     }
 
     /// <summary>Waits for the pictures still in flight, finishes the file and writes the marks (if any).</summary>
@@ -137,13 +151,15 @@ public sealed class LiveCapture : IDisposable
         }
         lock (gate) { stopping = true; Monitor.Pulse(gate); }
         writer.Join();
-        video.Dispose();
         readback.Dispose();
+        try { video.Dispose(); }   // writes what it still holds
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (Failed == null) Say(e.Message); }
         if (marks.Count > 0)
         {
             var sb = new StringBuilder();
             foreach (var (f, l) in marks) sb.Append(CultureInfo.InvariantCulture, $"mark {f} {l}\n");
-            File.WriteAllText(System.IO.Path.ChangeExtension(Path, ".marks"), sb.ToString());
+            try { File.WriteAllText(System.IO.Path.ChangeExtension(Path, ".marks"), sb.ToString()); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn("capture: the marks weren't saved: " + e.Message); }
         }
     }
 }

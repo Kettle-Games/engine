@@ -151,7 +151,7 @@ public abstract class HorizontalOrVerticalLayoutGroup : LayoutGroup
                     if (!InLayout(c)) continue;
                     var rt = (RectTransform)c.transform;
                     var (min, pref, flex) = Child(c, axis);
-                    float s = control ? Math.Clamp(inner, min, flex > 0 ? inner : pref) : (axis == 0 ? rt.rect.width : rt.rect.height);
+                    float s = control ? MathF.Max(min, flex > 0 ? inner : MathF.Min(inner, pref)) : (axis == 0 ? rt.rect.width : rt.rect.height);
                     Place(rt, axis, start + (inner - s) * align, s);
                 }
                 continue;
@@ -246,7 +246,8 @@ public sealed class GridLayoutGroup : LayoutGroup
     {
         int n = Count(e);
         var rt = e.transform as RectTransform;
-        var size = rt != null ? new Vector2(rt.rect.width, rt.rect.height) : Vector2.Zero;
+        var r = rt?.rect ?? default;
+        var size = new Vector2(r.width, r.height);
         var (cols, rows) = Grid(n, size);
         if (constraint == Constraint.Flexible && axis == 0 && startAxis == Axis.Horizontal)
             cols = preferred ? (int)MathF.Ceiling(MathF.Sqrt(n)) : Math.Min(1, n);   // Unity's preferred: a square-ish grid

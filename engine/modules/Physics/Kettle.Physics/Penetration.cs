@@ -19,6 +19,8 @@ public static partial class Physics
         distance = 0;
         var s = PhysicsSystem.Current;
         if (s == null || colliderA == null || colliderB == null) return false;
+        if (!Sane.Fine(positionA) || !Sane.Fine(positionB)) return false;
+        rotationA = Sane.Unit(rotationA); rotationB = Sane.Unit(rotationB);
         s.Sync();
         var part = s.PartOf(colliderB);
         if (part == null) return false;

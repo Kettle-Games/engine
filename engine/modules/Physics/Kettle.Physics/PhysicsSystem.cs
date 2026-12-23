@@ -66,6 +66,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         internal Entity entity;
         internal BodyID id;
         internal Motion motion;
+        internal bool rigid;   // a shape Jolt moves only as kinematic (a heightfield, a mesh made in code)
         internal int layer;   // the object's layer when the body was made
         internal Rigidbody rb;
         internal Collider[] colliders;
@@ -95,7 +96,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
     internal readonly OnlyFilter Only = new();
 
     /// <summary>The body a collider is part of now, or null (disabled, or not yet built).</summary>
-    internal Part PartOf(Collider c)
+    public Part PartOf(Collider c)
     {
         if (c.entity == null) return null;
         var table = c.isTrigger ? triggerParts : parts;
@@ -173,7 +174,11 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         Current = this;
         if (dirty.Count == 0) return;
         if (dirty.Count >= ShapesAheadFrom) MakeShapesAhead();
-        for (int i = 0; i < dirty.Count; i++) Build(dirty[i]);
+        for (int i = 0; i < dirty.Count; i++)
+        {
+            dirtySet.Remove(dirty[i]);   // a body rebuilt after it may give it back its colliders: then it's built again
+            Build(dirty[i]);
+        }
         dirty.Clear();
         dirtySet.Clear();
         if (premade.Count > 0)
@@ -204,7 +209,8 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             {
                 if (!c.isActiveAndEnabled || (c.custom ?? c as ICollisionShape) is not { } custom) continue;
                 var scale = Vector3.Abs(c.transform.lossyScale);   // the scale Make gives it (Pose's own)
-                if (custom.PrepareShape(scale) is { } work) shapeWork.Add((c, scale, work));
+                try { if (custom.PrepareShape(scale) is { } work) shapeWork.Add((c, scale, work)); }
+                catch (Exception) { }   // made again by ShapeOf, where its failure is reported
             }
         }
         gathering.Clear();
@@ -252,6 +258,8 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             found.Clear();
             return;
         }
+        // a body of its own now (a rigidbody given or switched on): the body above lets go of what it had from here
+        if (rb != null && OwnerOf(e) is { } above && (Holds(parts, above, e) || Holds(triggerParts, above, e))) Dirty(above);
         Gather(e, e, rb != null);
         if (found.Count == 0) return;
         solids.Clear(); triggers.Clear();
@@ -261,11 +269,20 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         if (solids.Count > 0)
         {
             var p = Make(e, solids, motion, rb, trigger: false);
-            parts[e] = p;
+            if (p != null) parts[e] = p;
             if (rb != null) rb.body = p;
         }
         // triggers ride along with the object: kinematic on a body, static without one
-        if (triggers.Count > 0) triggerParts[e] = Make(e, triggers, motion == Motion.Static ? Motion.Static : Motion.Kinematic, rb, trigger: true);
+        if (triggers.Count > 0 && Make(e, triggers, motion == Motion.Static ? Motion.Static : Motion.Kinematic, rb, trigger: true) is { } tp) triggerParts[e] = tp;
+    }
+
+    /// <summary>Whether <paramref name="owner"/>'s body has a collider of <paramref name="e"/>'s, or of an object's under it.</summary>
+    static bool Holds(Dictionary<Entity, Part> table, Entity owner, Entity e)
+    {
+        if (!table.TryGetValue(owner, out var p)) return false;
+        foreach (var c in p.colliders)
+            for (var at = c.entity; at != null && at != owner; at = at.parent) if (at == e) return true;
+        return false;
     }
 
     static Rigidbody BodyOn(Entity e) => e.GetComponent<Rigidbody>() is { isActiveAndEnabled: true } rb ? rb : null;
@@ -320,6 +337,12 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             var s = ShapeOf(c, own);
             p.shapes.Add(s);
             compound.Add((s, offset, turn));
+            if (p.motion == Motion.Dynamic && s.Type is ShapeType.Mesh or ShapeType.HeightField)
+            {
+                Log.Warn($"physics: {e.name} can't be a moving body with a hollow shape (a terrain, a mesh made in code); it stays kinematic");
+                p.motion = Motion.Kinematic;
+                p.rigid = true;
+            }
         }
         if (compound.Count == 1)
         {
@@ -339,15 +362,15 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             Motion = p.motion,
             Layer = Layers.Make(e.layer, trigger, p.motion != Motion.Static, rb != null && !rb.detectCollisions),
             Sensor = trigger,
-            Friction = first.friction,
-            Restitution = first.bounciness,
+            Friction = Sane.Within(first.friction, 0, 1e4f, 0.6f),
+            Restitution = Sane.Within(first.bounciness, 0, 1, 0),
             GravityFactor = 1,
         };
         if (rb != null && !trigger)
         {
-            d.Mass = MathF.Max(1e-4f, rb.mass);
-            d.LinearDamping = rb.drag;
-            d.AngularDamping = rb.angularDrag;
+            d.Mass = Sane.Within(rb.mass, 1e-4f, 1e9f, 1);
+            d.LinearDamping = Sane.Within(rb.drag, 0, 1e6f, 0);
+            d.AngularDamping = Sane.Within(rb.angularDrag, 0, 1e6f, 0);
             d.GravityFactor = rb.useGravity ? 1 : 0;
             d.ContinuousCollision = rb.continuous;
             d.Dofs = Dofs(rb.constraints);
@@ -355,10 +378,21 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         p.layer = e.layer;
         p.lastPos = t.position;
         p.lastRot = t.rotation;
-        p.id = World.CreateBody(shape, p.lastPos, p.lastRot, d, p);
+        p.id = World.CreateBody(shape, Sane.Or(p.lastPos, Nowhere), Sane.Unit(p.lastRot), d, p);
+        if (p.id.IsInvalid)
+        {
+            foreach (var s in p.shapes) s.Dispose();
+            if (!fullSaid) Log.Error($"physics: no room for more than {World.MaxBodies} bodies; {e.name} and any after it collide with nothing");
+            fullSaid = true;
+            return null;
+        }
         if (p.motion != Motion.Static) moving.Add(p);
         return p;
     }
+
+    /// <summary>Where a body goes whose object is nowhere (a NaN position): out of everything's way.</summary>
+    static readonly Vector3 Nowhere = new(0, -Sane.Large, 0);
+    bool fullSaid;
 
     /// <summary>Unity's frozen axes as the ones Jolt lets move (all of them when nothing is frozen).</summary>
     static AllowedDOFs Dofs(RigidbodyConstraints c)
@@ -381,7 +415,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             if (ahead.shape != null && ahead.scale == scale) return ahead.shape;
             ahead.shape?.Dispose();
         }
-        if ((c.custom ?? c as ICollisionShape) is { } custom && custom.MakeShape(scale) is { } made) return made;
+        if ((c.custom ?? c as ICollisionShape) is { } custom && Custom(c, custom, scale) is { } made) return made;
         var size = Vector3.Abs(c.size);
         switch (c.shape)
         {
@@ -397,6 +431,17 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         }
     }
 
+    /// <summary>A shape made in code (a terrain's, a game's own): one that throws collides with nothing.</summary>
+    static Shape Custom(Collider c, ICollisionShape custom, Vector3 scale)
+    {
+        try { return custom.MakeShape(scale) is { } made ? Shapes.Made(made, c.entity.name) : null; }
+        catch (Exception e)
+        {
+            Runtime.CallbackThrew(null, $"making {c.entity.name}'s collision shape", e);
+            return Shapes.Sphere(Shapes.MinSize);
+        }
+    }
+
     // ---- the loop ----
 
     /// <summary>A script made a body kinematic or dynamic (Rigidbody.isKinematic is a plain field, as in Unity, so the
@@ -404,7 +449,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
     /// its own rider takes it, for one.</summary>
     static bool MotionChanged(Part p)
     {
-        if (p.rb == null || p.motion == Motion.Static) return false;
+        if (p.rb == null || p.motion == Motion.Static || p.rigid) return false;
         bool kinematic = p.rb.isKinematic || (p.rb.constraints & RigidbodyConstraints.FreezeAll) == RigidbodyConstraints.FreezeAll;
         return kinematic != (p.motion == Motion.Kinematic);
     }
@@ -422,6 +467,13 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             var p = moving[i];
             var t = p.entity.transform;
             var pos = t.position; var rot = t.rotation;
+            if (!Sane.Fine(pos) || !Sane.Fine(rot))
+            {
+                // nowhere: the body stays where it is, and a dynamic one brings its object back there after the step
+                if (p.motion == Motion.Dynamic) bi.ActivateBody(p.id);
+                continue;
+            }
+            rot = Sane.Unit(rot);
             if (p.motion == Motion.Kinematic)
             {
                 if (pos != p.lastPos || rot != p.lastRot || bi.IsActive(p.id)) bi.MoveKinematic(p.id, pos, rot, dt);
@@ -437,8 +489,16 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
             var p = moving[i];
             if (p.motion != Motion.Dynamic || !bi.IsActive(p.id)) continue;
             var t = p.entity.transform;
-            t.position = bi.GetPosition(p.id);
-            t.rotation = bi.GetRotation(p.id);
+            Vector3 pos = bi.GetPosition(p.id); var rot = bi.GetRotation(p.id);
+            if (!Sane.Fine(pos) || !Sane.Fine(rot))
+            {
+                // the step threw it out of the world: back where it last was, still
+                bi.SetPositionAndRotation(p.id, pos = Sane.Or(p.lastPos, Nowhere), rot = Sane.Unit(p.lastRot), Activation.Activate);
+                bi.SetLinearVelocity(p.id, Vector3.Zero);
+                bi.SetAngularVelocity(p.id, Vector3.Zero);
+            }
+            t.position = pos;
+            t.rotation = rot;
             p.lastPos = t.position; p.lastRot = t.rotation;
         }
     }
@@ -464,7 +524,7 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         else if (p.motion == Motion.Static)
         {
             p.lastPos = e.transform.position; p.lastRot = e.transform.rotation;
-            world.Bodies.SetPositionAndRotation(p.id, p.lastPos, p.lastRot, Activation.DontActivate);
+            world.Bodies.SetPositionAndRotation(p.id, Sane.Or(p.lastPos, Nowhere), Sane.Unit(p.lastRot), Activation.DontActivate);
         }
     }
 
@@ -474,7 +534,11 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
     {
         if (Current == this) Current = null;
         if (world == null) return;
-        foreach (var p in parts.Values) foreach (var s in p.shapes) s.Dispose();
+        foreach (var p in parts.Values)
+        {
+            foreach (var s in p.shapes) s.Dispose();
+            if (p.rb != null && p.rb.body == p) p.rb.body = null;   // its body goes with the world
+        }
         foreach (var p in triggerParts.Values) foreach (var s in p.shapes) s.Dispose();
         parts.Clear(); triggerParts.Clear(); moving.Clear();
         world.Dispose();

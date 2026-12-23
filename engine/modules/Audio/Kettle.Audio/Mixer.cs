@@ -135,12 +135,28 @@ internal sealed class Mixer
         lock (sync)
         {
             int n = voiceCount;
-            for (int i = 0; i < n; i++) committed[i] = Voices[i].InUse ? Voices[i].C : default;
+            for (int i = 0; i < n; i++)
+            {
+                committed[i] = Voices[i].InUse ? Voices[i].C : default;
+                Settle(ref committed[i]);
+            }
             for (int i = n; i < committedCount; i++) committed[i] = default;
             committedCount = n;
             listenerCommitted = Listener;
+            if (!Near(Listener.Position) || !Near(Listener.Right)) { listenerCommitted.Position = default; listenerCommitted.Right = Vector3.UnitX; }
         }
     }
+
+    /// <summary>Numbers the mixer can work with: a source's NaN or infinity (its volume, pitch, or an object that's
+    /// nowhere) silences that source; mixed in, it would silence everything from then on. Usable ones pass unchanged.</summary>
+    static void Settle(ref VoiceControl c)
+    {
+        bool fine = MathF.Abs(c.Volume) <= 1e6f && !float.IsNaN(c.Pitch) && !float.IsNaN(c.SpatialBlend) && !float.IsNaN(c.MinDistance) && !float.IsNaN(c.MaxDistance);
+        if (!fine || !Near(c.Position)) { c.Volume = 0; c.SpatialBlend = 0; c.Position = default; }
+        c.Pitch = float.IsNaN(c.Pitch) ? 0 : MathF.Min(c.Pitch, 1000);   // (faster, a place in the clip has no fraction left)
+    }
+
+    static bool Near(Vector3 v) => MathF.Abs(v.X) < 1e9f && MathF.Abs(v.Y) < 1e9f && MathF.Abs(v.Z) < 1e9f;
 
     // ================= mixer (audio thread live, main thread offline) =================
 
@@ -284,7 +300,7 @@ internal sealed class Mixer
         Array.Copy(vb, buf, B * Channels);
         try { filter(buf, Channels); }
         catch (Exception e) { v.FilterError = $"{e.GetType().Name}: {e.Message}"; v.FilterFailed = true; return; }
-        Array.Copy(buf, vb, B * Channels);
+        for (int i = 0; i < buf.Length; i++) vb[i] = MathF.Abs(buf[i]) < 1e6f ? buf[i] : 0;   // (NaN too: it would stay in the mix)
     }
 
     /// <summary>Reads the clip at its own rate × pitch (linear interpolation). True when it ran off the end.</summary>
