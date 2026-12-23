@@ -18,20 +18,69 @@ static class HotPatchLaunch
     static string Folder => Path.GetDirectoryName(Path.GetFullPath(Kettle.Shells.EditorSettings.DefaultPath()))!;
 
     public static bool Needed(string[] args) =>
-        Environment.GetEnvironmentVariable(Variable) == null && args.Length > 0
-        && (args[0] == "try" || args[0].StartsWith("--", StringComparison.Ordinal) && args[0] is not ("--help" or "--version"));
+        Environment.GetEnvironmentVariable(Variable) == null
+        && (args.Length == 0 || args[0] == "try" || args[0].StartsWith("--", StringComparison.Ordinal) && args[0] is not ("--help" or "--version"));
 
     /// <summary>The editor's own process, once it runs in a window: its log goes to the file the first process will read
     /// (or one of its own), and isn't handed on to programs it starts.</summary>
     public static void KeepLog()
     {
+        if (kept) return;   // the start window's, and the project's it chose: one run
+        kept = true;
         string file = Environment.GetEnvironmentVariable(LogVariable);
         foreach (var v in new[] { LogVariable, "DOTNET_DbgEnableMiniDump", "DOTNET_DbgMiniDumpType", "DOTNET_DbgMiniDumpName" }) Environment.SetEnvironmentVariable(v, null);
         Log.ToFolder(Path.Combine(Folder, "logs"), string.IsNullOrEmpty(file) ? null : file);
+        if (!string.IsNullOrEmpty(file)) opened = file + ".open";
+        again = int.TryParse(Environment.GetEnvironmentVariable(AgainVariable), out int n) ? n : 0;
+        Environment.SetEnvironmentVariable(AgainVariable, null);
+    }
+
+    static bool kept;
+    static string opened;   // where the project that's open is noted for the first process (null: there is none)
+    static int again;
+
+    /// <summary>The editor's exit code that asks the first process to open it again.</summary>
+    public const int Again = 75;
+    const string AgainVariable = "KETTLE_AGAIN";
+
+    /// <summary>Whether <see cref="Again"/> is answered: the first process is there, and this isn't happening over and over.</summary>
+    public static bool OpensAgain => opened != null && again < 3;
+
+    /// <summary>Notes which project is open, so the first process can open it again should this one die.</summary>
+    public static void Opened(string root)
+    {
+        if (opened == null) return;
+        try { File.WriteAllText(opened, root); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>What opens the same again: the same arguments when they name the project, else the project noted. Null
+    /// when nothing does (a session someone else's link leads to, a script's run, a project that never opened).</summary>
+    internal static string[] ArgsAgain(string[] args, string project)
+    {
+        if (args.Any(a => a is "--headless" or "--script" or "--join" or "--share")) return null;
+        if (args.Contains("--project")) return args;
+        if (string.IsNullOrEmpty(project)) return args.All(a => a == "--start") ? args : null;   // the start window itself
+        return ["--project", project, "--shell", "studio"];
     }
 
     public static int Run(string[] args)
     {
+        for (int times = 0; ; times++)
+        {
+            int code = RunOnce(args, times, out string project, out string stopped);
+            if (code != Again && stopped == null) return code;
+            var next = ArgsAgain(args, project);
+            if (code == Again) next ??= args;   // the start window's own
+            else if (args.Any(a => a is "--headless" or "--script")) return code;
+            else if (next == null || !Kettle.Platform.GpuDevice.Ask("Kettle", stopped, "Open again", "Close")) return code;
+            args = next;
+        }
+    }
+
+    static int RunOnce(string[] args, int times, out string project, out string stopped)
+    {
+        project = stopped = null;
         string host = Environment.ProcessPath!;
         var psi = new ProcessStartInfo(host) { UseShellExecute = false, RedirectStandardError = true };
         // `dotnet kettle.dll …` starts dotnet again with the same program
@@ -39,9 +88,10 @@ static class HotPatchLaunch
             psi.ArgumentList.Add(typeof(HotPatchLaunch).Assembly.Location);
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment[Variable] = "debug";
-        using (var self = Process.GetCurrentProcess()) psi.Environment[StartedVariable] = self.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        using (var self = Process.GetCurrentProcess()) psi.Environment[StartedVariable] = (times == 0 ? self.StartTime.ToUniversalTime() : DateTime.UtcNow).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string log = Log.NewFile(Path.Combine(Folder, "logs"));
         psi.Environment[LogVariable] = log;
+        psi.Environment[AgainVariable] = times.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string dump = null;
         if (!args.Contains("--headless") && Environment.GetEnvironmentVariable("DOTNET_DbgEnableMiniDump") == null)
         {
@@ -56,7 +106,7 @@ static class HotPatchLaunch
             psi.Environment["DOTNET_DbgMiniDumpType"] = "1";   // threads and stacks only: small
             psi.Environment["DOTNET_DbgMiniDumpName"] = dump;
         }
-        Console.CancelKeyPress += (_, e) => e.Cancel = true;   // Ctrl C reaches the editor itself, which ends; this waits for it
+        if (times == 0) Console.CancelKeyPress += (_, e) => e.Cancel = true;   // Ctrl C reaches the editor itself, which ends; this waits for it
         var began = DateTime.UtcNow;
         using var editor = Process.Start(psi)!;
         // what it says on stderr still shows, and its last lines are kept: a stack overflow's trace comes only there. Read
@@ -77,7 +127,9 @@ static class HotPatchLaunch
         }) { IsBackground = true, Name = "kettle stderr" }.Start();
         editor.WaitForExit();
         int code = editor.ExitCode;
-        if (Died(code)) Report(code, began, log, dump, said);
+        try { if (File.Exists(log + ".open")) { project = File.ReadAllText(log + ".open"); File.Delete(log + ".open"); } }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (Died(code)) stopped = Report(code, began, log, dump, said);
         return code;
     }
 
@@ -98,15 +150,16 @@ static class HotPatchLaunch
         _ => "it ended with code " + (code < 0 ? "0x" + code.ToString("X8", System.Globalization.CultureInfo.InvariantCulture) : code.ToString(System.Globalization.CultureInfo.InvariantCulture)),
     };
 
-    static void Report(int code, DateTime began, string log, string dump, Queue<string> said)
+    /// <summary>Writes the report; what to tell the person, or null when it was meant (closed, or ended from outside).</summary>
+    static string Report(int code, DateTime began, string log, string dump, Queue<string> said)
     {
-        if (Why(code) is not { } why) return;
+        if (Why(code) is not { } why) return null;
         Thread.Sleep(100);   // its last words on stderr
         CrashReport.Install("kettle", Folder);
         try
         {
             // it managed to write its own (an exception nothing caught): that says more
-            if (Directory.Exists(Folder) && Directory.GetFiles(Folder, "crash-*.txt").Any(f => File.GetLastWriteTimeUtc(f) >= began)) return;
+            if (Directory.Exists(Folder) && Directory.GetFiles(Folder, "crash-*.txt").FirstOrDefault(f => File.GetLastWriteTimeUtc(f) >= began) is { } own) return Said(own);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var text = new System.Text.StringBuilder(why).Append('\n');
@@ -122,6 +175,10 @@ static class HotPatchLaunch
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        if (CrashReport.Write(text.ToString()) is { } file) Console.Error.WriteLine($"Kettle stopped: {why}. The report is {file}");
+        string file = CrashReport.Write(text.ToString());
+        if (file != null) Console.Error.WriteLine($"Kettle stopped: {why}. The report is {file}");
+        return unchecked((uint)code) == 0xFFFFFFFF ? null : Said(file);
+
+        string Said(string report) => $"Kettle stopped: {why}.\n\nYour edits are kept." + (report != null ? $"\n\nReport: {report}" : "");
     }
 }

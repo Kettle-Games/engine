@@ -661,6 +661,7 @@ static class Cli
             : Session.Open(copy ?? project, deterministic: headless);
         Step("project and scripts");
         bool startWindow = StartWindow.IsStart(project);
+        if (!headless && !startWindow) HotPatchLaunch.Opened(session.Project.Root);
         if (!headless && !startWindow) RecentProjectsFile.Touch(session.Project.Root, session.Project.Name);   // the start window's list
         string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(project, script));
         if (scriptPath != null && !File.Exists(scriptPath)) scriptPath = Path.GetFullPath(script);
@@ -861,8 +862,10 @@ static class Cli
                     guard.Fine(Draw);
                 }
                 catch (Exception e) { guard.Caught(Draw, e); }
-                // nothing seen for ten seconds: the window is no use to anyone. What was done is kept, and it says so
-                if (guard.FailingFor(Ui) > 10 && guard.InARow(Ui) > 100 || guard.FailingFor(Draw) > 10 && guard.InARow(Draw) > 100)
+                // the GPU's device gone, or nothing seen for ten seconds: the window is no use to anyone. What was done is
+                // kept, and it opens again or says so
+                if (guard.Last is GpuDeviceLostException && guard.InARow(Ui) + guard.InARow(Draw) > 0
+                    || guard.FailingFor(Ui) > 10 && guard.InARow(Ui) > 100 || guard.FailingFor(Draw) > 10 && guard.InARow(Draw) > 100)
                 {
                     lost = guard.Last;
                     break;
@@ -875,7 +878,7 @@ static class Cli
             }
         }
         if (headless && shells.Current is Kettle.Shells.Start.StartShell { Chosen: { } picked }) StartWindow.Chosen = picked;
-        if (startWindow) return runner?.Failure != null ? 1 : 0;   // nothing of its own to keep
+        if (startWindow && lost == null) return runner?.Failure != null ? 1 : 0;   // nothing of its own to keep
 
         var sent = shells.Sent.ToList();
         if (runner != null && sent.Count > 0)
@@ -893,6 +896,7 @@ static class Cli
         if (lost != null)
         {
             string report = CrashReport.Write(lost.ToString());
+            if (lost is GpuDeviceLostException && HotPatchLaunch.OpensAgain) return HotPatchLaunch.Again;
             session.Device?.ShowError("Kettle", $"Kettle can't draw any more and has to close.{(unwritten ? "" : " Your work is kept.")}\n\n{lost.Message}" + (report != null ? $"\n\nReport: {report}" : ""));
             return 1;
         }

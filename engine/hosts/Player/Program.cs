@@ -343,7 +343,7 @@ static class Player
                     catch (Exception e)
                     {
                         guard.Caught(Draw, e);
-                        if (guard.FailingFor(Draw) > 10 && guard.InARow(Draw) > 100) { lost = e; break; }   // nothing seen for ten seconds
+                        if (e is GpuDeviceLostException || guard.FailingFor(Draw) > 10 && guard.InARow(Draw) > 100) { lost = e; break; }   // nothing seen for ten seconds
                         Thread.Sleep(5);   // no display to wait for: not flat out
                     }
                     Profiler.Frame();

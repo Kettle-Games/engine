@@ -124,7 +124,7 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    static InvalidOperationException Removed(string what) => new($"GPU device removed: {what} ({SDL_GetError()})");
+    static GpuDeviceLostException Removed(string what) => new($"GPU device removed: {what} ({SDL_GetError()})");
 
     /// <summary>Before recording: SDL would write uniforms through a null pointer on a removed device.</summary>
     void CheckRemoved()
@@ -134,7 +134,7 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    static void ThrowRemoved(int why) => throw new InvalidOperationException($"GPU device removed: {D3D12Removal.Name(why)} (the graphics driver was updated, reset or crashed, or the GPU was switched off)");
+    static void ThrowRemoved(int why) => throw new GpuDeviceLostException($"GPU device removed: {D3D12Removal.Name(why)} (the graphics driver was updated, reset or crashed, or the GPU was switched off)");
 
     void Wait(SDL_GPUFence* fence)
     {

@@ -49,24 +49,29 @@ public sealed class FrameGuard
     }
 
     // KETTLE_FAULT="4@100-110,5@200-": those steps throw on those frames (by their places, from the first frame), so a
-    // check can see the program carry on, or close in good order
-    readonly (int step, int from, int to)[] faults = Faults(Environment.GetEnvironmentVariable("KETTLE_FAULT"));
+    // check can see the program carry on, or close in good order; "5@60-61!" throws a lost GPU's error,
+    // "5@60-61#" ends the process there and then
+    readonly (int step, int from, int to, char how)[] faults = Faults(Environment.GetEnvironmentVariable("KETTLE_FAULT"));
     readonly int[] ran = new int[16];
 
-    static (int, int, int)[] Faults(string text)
+    static (int, int, int, char)[] Faults(string text)
     {
         if (string.IsNullOrEmpty(text)) return null;
-        var list = new List<(int, int, int)>();
+        var list = new List<(int, int, int, char)>();
         foreach (var part in text.Split(','))
             if (part.Split('@') is [var s, var frames] && frames.Split('-') is [var a, var b] && int.TryParse(s, out int step) && int.TryParse(a, out int from))
-                list.Add((step, from, int.TryParse(b, out int to) ? to : int.MaxValue));
+                list.Add((step, from, int.TryParse(b.TrimEnd('!', '#'), out int to) ? to : int.MaxValue, b.Length > 0 ? b[^1] : ' '));
         return list.ToArray();
     }
 
     void Fault(int step)
     {
         int frame = ran[step]++;
-        foreach (var f in faults) if (f.step == step && frame >= f.from && frame < f.to) throw new InvalidOperationException("a fault on purpose (KETTLE_FAULT)");
+        foreach (var f in faults) if (f.step == step && frame >= f.from && frame < f.to)
+            {
+                if (f.how == '#') Environment.FailFast("ended on purpose (KETTLE_FAULT)");
+                throw f.how == '!' ? new Kettle.Platform.GpuDeviceLostException("a lost GPU on purpose (KETTLE_FAULT)") : new InvalidOperationException("a fault on purpose (KETTLE_FAULT)");
+            }
     }
 
     /// <summary>The step threw: said once, and the frame goes on.</summary>
