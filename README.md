@@ -9,9 +9,9 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 
 ## Start here
 
-**On Windows, no terminal needed:** double-click `Kettle Editor.cmd` (the editor on the Meadow example),
-`Play Bards.cmd` or `Bards in Studio.cmd` at the top of this folder. Each gets the latest Kettle first and offers to
-install what's missing. Don't have Kettle yet? Download [Get Kettle.cmd](https://github.com/Kettle-Games/engine/raw/main/Get%20Kettle.cmd)
+**On Windows, no terminal needed:** double-click `Kettle.cmd` at the top of this folder. It gets the latest Kettle,
+offers to install what's missing, and opens the start window: your recent projects, Open folder (a Unity project is
+converted on the way in) and New project. Don't have Kettle yet? Download [Get Kettle.cmd](https://github.com/Kettle-Games/engine/raw/main/Get%20Kettle.cmd)
 and double-click it.
 
 | What | File |

@@ -3,7 +3,7 @@
   Bards in Studio.cmd). It brings this copy up to date with GitHub, makes sure the .NET 10 SDK (and, for Bards,
   Microsoft's C++ build tools) are installed, offering to install them, then starts what was asked.
 #>
-param([ValidateSet('Editor', 'Play', 'Studio')] [string] $What = 'Editor')
+param([ValidateSet('Kettle', 'Editor', 'Play', 'Studio')] [string] $What = 'Kettle')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $host.UI.RawUI.WindowTitle = "Kettle - $What"
@@ -58,7 +58,7 @@ if (-not (Has-Sdk10)) {
 }
 
 # 3. Bards is built ahead of time for this PC, which needs Microsoft's C++ build tools.
-if ($What -ne 'Editor') {
+if ($What -in 'Play', 'Studio') {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     function Has-Cpp { (Test-Path $vswhere) -and (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) }
     if (-not (Has-Cpp)) {
@@ -76,6 +76,11 @@ if ($What -ne 'Editor') {
 # 4. Start it.
 Set-Location $root
 switch ($What) {
+    'Kettle' {
+        # the start window: recent projects, Open folder (a Unity project is converted on the way in), New project
+        Say 'Starting Kettle (the first start builds it, which takes a minute or two)...'
+        & dotnet run --project (Join-Path $root 'engine\hosts\Editor') -c Release
+    }
     'Editor' {
         # the editor saves every change as it's made: it works on a copy of Meadow, so this copy of Kettle stays clean
         $meadow = Join-Path $env:LOCALAPPDATA 'Kettle\Meadow'
