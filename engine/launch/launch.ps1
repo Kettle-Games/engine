@@ -82,14 +82,8 @@ switch ($What) {
         & dotnet run --project (Join-Path $root 'engine\hosts\Editor') -c Release
     }
     'Editor' {
-        # the editor saves every change as it's made: it works on a copy of Meadow, so this copy of Kettle stays clean
-        $meadow = Join-Path $env:LOCALAPPDATA 'Kettle\Meadow'
-        if (-not (Test-Path -LiteralPath $meadow)) {
-            Say "Copying the Meadow example to $meadow..."
-            Copy-Item -Recurse -LiteralPath (Join-Path $root 'engine\games\Meadow') -Destination $meadow
-        }
-        Say 'Starting the Kettle editor (the first start builds it, which takes a minute or two)...'
-        & dotnet run --project (Join-Path $root 'engine\hosts\Editor') -c Release -- --project $meadow
+        # the old "Kettle Editor" launcher opens the start window too (Meadow is in its list once opened)
+        & dotnet run --project (Join-Path $root 'engine\hosts\Editor') -c Release
     }
     'Play' {
         Say 'Converting and building Bards, then playing (the first time takes several minutes)...'
