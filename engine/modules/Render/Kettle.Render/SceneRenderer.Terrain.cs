@@ -117,7 +117,7 @@ public sealed partial class SceneRenderer
         ground.Tex = Device.CreateTexture(res, res, GpuFormat.Rgba16F, ground.Pixels, "terrain ground");
         if (had != null)
         {
-            had.Tex.Dispose();
+            Retire(had.Tex);
             groundUploads.Remove(had);
             ForgetTerrainMaterials(had.Tex);
         }

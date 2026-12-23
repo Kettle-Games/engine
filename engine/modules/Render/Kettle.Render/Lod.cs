@@ -120,11 +120,11 @@ public sealed class LODGroup : Behaviour
             if (zone > 0 && h < low + zone) fade = Math.Clamp((h - low) / zone, 1e-4f, 1);
         }
         for (int i = 0; i < lods.Length; i++)
-            foreach (var r in lods[i].renderers) if (r != null) { r.lodHidden = true; r.lodFade = 0; }
+            foreach (var r in lods[i].renderers ?? []) if (r != null) { r.lodHidden = true; r.lodFade = 0; }   // null: a level just added in the inspector
         if (level < 0) return;
         if (fade < 1 && level + 1 < lods.Length)
-            foreach (var r in lods[level + 1].renderers) if (r != null) { r.lodHidden = false; r.lodFade = -fade; }
-        foreach (var r in lods[level].renderers)
+            foreach (var r in lods[level + 1].renderers ?? []) if (r != null) { r.lodHidden = false; r.lodFade = -fade; }
+        foreach (var r in lods[level].renderers ?? [])
             if (r != null)
             {
                 // a renderer in both levels just stays

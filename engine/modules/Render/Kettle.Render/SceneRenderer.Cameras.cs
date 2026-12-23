@@ -163,7 +163,8 @@ public sealed partial class SceneRenderer
             for (int i = 0; i < Camera.requested.Count; i++)
             {
                 var c = Camera.requested[i];
-                if (c.isDestroyed || (c.entity?.scene != scene && c.entity?.scene != PersistentOf(scene))) continue;
+                if (c.isDestroyed) { Camera.requested.RemoveAt(i--); continue; }
+                if ((c.entity?.scene != scene && c.entity?.scene != PersistentOf(scene))) continue;
                 if (!cameras.Contains(c)) cameras.Add(c);
                 Camera.requested.RemoveAt(i--);
             }
@@ -172,16 +173,12 @@ public sealed partial class SceneRenderer
         {
             var c = cameras[i];
             var t = c.targetTexture;
-            if (t == null) continue;
+            if (t == null || c.isDestroyed) continue;   // destroyed: by a callback of one drawn before it
+            if (!Drawable(t)) continue;
             if (!t.created) t.Create();
             var r = TextureRenderer(c, t);
             var picture = PictureOf(t);
-            r.forcedCamera = c;
-            var frame = r.DrawFrame(scene);
-            r.CopyOut(frame, picture);
-            Device.EndFrame(null);
-            r.Drawn();
-            r.forcedCamera = null;
+            r.DrawInto(c, scene, picture);
             t.gpu = picture;
             t.updateCount++;
         }
@@ -200,24 +197,45 @@ public sealed partial class SceneRenderer
         var scene = c.entity?.scene;
         if (t == null || scene == null || c.isDestroyed) return false;
         if (lastScene != null && scene.runtime != null && scene.runtime.IsPersistent(scene)) scene = lastScene;   // DontDestroyOnLoad's: drawn with the scene shown
+        if (!Drawable(t)) return true;   // nothing to draw later either
         if (!t.created) t.Create();
         bool fresh = !cameraRenderers.ContainsKey(c);
         var r = TextureRenderer(c, t);
         if (fresh) r.TemporalAntialiasing = false;   // a picture drawn once has no history to blend
         var picture = PictureOf(t);
         framesOpen++;
-        try
-        {
-            r.forcedCamera = c;
-            var frame = r.DrawFrame(scene);
-            r.CopyOut(frame, picture);
-            Device.EndFrame(null);
-            r.Drawn();
-        }
-        finally { r.forcedCamera = null; framesOpen--; }
+        try { r.DrawInto(c, scene, picture); }
+        finally { framesOpen--; }
         t.gpu = picture;
         t.updateCount++;
         return true;
+    }
+
+    RenderTexture refused;   // the last one warned about
+
+    /// <summary>Whether a texture has a size the GPU can draw into; one that hasn't is warned of, and its camera waits.</summary>
+    bool Drawable(RenderTexture t)
+    {
+        const int most = 16384;
+        if (t.width is > 0 and <= most && t.height is > 0 and <= most) return true;
+        if (!ReferenceEquals(refused, t)) Log.Warn($"a camera can't draw into render texture {t.name}: {t.width}x{t.height} (1 to {most} each way)");
+        refused = t;
+        return false;
+    }
+
+    /// <summary>A camera's texture renderer: one whole frame from <paramref name="c"/> into <paramref name="picture"/>.</summary>
+    void DrawInto(Camera c, LiveScene scene, GpuTexture picture)
+    {
+        try
+        {
+            forcedCamera = c;
+            var frame = DrawFrame(scene);
+            CopyOut(frame, picture);
+            Device.EndFrame(null);
+            Drawn();
+            forcedCamera = null;
+        }
+        catch { FrameFailed(); throw; }
     }
 
     /// <summary>The camera's renderer, at the texture's size; one drawing into another texture than last time has no
@@ -248,9 +266,11 @@ public sealed partial class SceneRenderer
     GpuTexture PictureOf(RenderTexture t)
     {
         if (texturePictures.TryGetValue(t, out var p) && p.Width == t.width && p.Height == t.height) return p;
-        if (p != null) { Device.WaitIdle(); p.Dispose(); }
+        var old = p;
         p = Device.CreateTarget(t.width, t.height, GpuFormat.Rgba8Srgb, sampled: true, name: string.IsNullOrEmpty(t.name) ? "camera texture" : t.name);
         texturePictures[t] = p;
+        if (old != null && ReferenceEquals(t.gpu, old)) t.gpu = p;   // a material showing it samples the new one
+        Retire(old);
         return p;
     }
 

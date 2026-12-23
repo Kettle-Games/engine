@@ -67,7 +67,7 @@ sealed class SurfaceDetail
         {
             string name = Path.GetFileNameWithoutExtension(json);
             try { list.Add(Parse(name, File.ReadAllText(json))); }
-            catch (Exception e) when (e is JsonException or FormatException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
+            catch (Exception e) when (e is JsonException or FormatException or InvalidDataException or KeyNotFoundException or InvalidOperationException or IOException or UnauthorizedAccessException)
             {
                 Log.Error($"surface detail {name}: {e.Message}");
             }

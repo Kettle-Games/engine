@@ -130,10 +130,7 @@ public sealed partial class SceneRenderer
     {
         if (instanceCount == 0) return;
         if (instanceBuffer.Size < instanceCount * 64)
-        {
-            instanceBuffer.Dispose();   // released once the frames using it are done
-            instanceBuffer = Device.CreateBuffer(BufferUsage.Storage, instances.Length * 64, "instances");
-        }
+            Replace(ref instanceBuffer, BufferUsage.Storage, instances.Length * 64, "instances");
         frame.Upload<InstanceData>(instanceBuffer, instances.AsSpan(0, instanceCount));
     }
 

@@ -94,8 +94,9 @@ public sealed partial class SceneRenderer
     {
         if (HdrOutput == null || HdrOutput.Width != Width || HdrOutput.Height != Height)
         {
+            var made = Device.CreateTarget(Width, Height, GpuFormat.Rgba16F, sampled: true, name: "hdr-output");
             HdrOutput?.Dispose();
-            HdrOutput = Device.CreateTarget(Width, Height, GpuFormat.Rgba16F, sampled: true, name: "hdr-output");
+            HdrOutput = made;
         }
         picture = graph.Scaled("picture", GpuFormat.Rgba16F);
         uiLayer = graph.Texture("ui", GpuFormat.Rgba8Srgb);

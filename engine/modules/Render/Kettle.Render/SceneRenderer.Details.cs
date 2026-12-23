@@ -24,8 +24,9 @@ public sealed partial class SceneRenderer
         {
             if (details != null && ReferenceEquals(detailsRoot, ContentRoot)) return details;
             DisposeDetails();
+            var read = SurfaceDetail.Load(ContentRoot);
             detailsRoot = ContentRoot;
-            details = SurfaceDetail.Load(ContentRoot);
+            details = read;
             if (details.Count > 0) Log.Info($"surface details: {string.Join(", ", details.Select(x => $"{x.Name} on {x.Extends}"))}");
             foreach (var s in details) MakeDetailPipelines(s);   // all at once, on the first frame that draws a surface: not one hitch per detail later
             return details;
@@ -99,6 +100,19 @@ public sealed partial class SceneRenderer
             Log.Error($"surface detail {s.Name}: its program {s.Variant} can't be loaded: {e.Message}");
             return false;
         }
+        try { MakeDetailPipelines(s, code); return true; }
+        catch (InvalidOperationException e)   // the driver refused its program
+        {
+            s.Failed = true;
+            foreach (var p in s.Pipelines) Release(p);
+            s.Pipelines = null;
+            Log.Error($"surface detail {s.Name}: its program {s.Variant} can't be made: {e.Message}");
+            return false;
+        }
+    }
+
+    void MakeDetailPipelines(SurfaceDetail s, byte[] code)
+    {
         if (s.Extends == FlatLitShader)
         {
             s.Pipelines = new GpuPipeline[2];
@@ -117,7 +131,6 @@ public sealed partial class SceneRenderer
                 HasDepth = true, DepthTest = DepthTest.Less, DepthWrite = true, Cull = CullMode.Back, Blend = Platform.BlendMode.Opaque,
             });
         }
-        return true;
     }
 
     void DisposeDetails()
