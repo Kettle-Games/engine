@@ -658,7 +658,7 @@ static class Cli
         steps.Append(FormattableString.Invariant($"runtime start {stepAt:0}"));
         void Step(string what) { double now = SinceStart(); steps.Append(FormattableString.Invariant($", {what} {now - stepAt:0}")); stepAt = now; }
         using var session = StartWindow.Take(project) is { } ready ? Session.Open(ready, deterministic: headless)   // the start window read it already
-            : Session.Open(copy ?? project, deterministic: headless);
+            : Session.Open(Session.Prepare(copy ?? project, brokenScripts: !headless), deterministic: headless);
         Step("project and scripts");
         bool startWindow = StartWindow.IsStart(project);
         if (!headless && !startWindow) HotPatchLaunch.Opened(session.Project.Root);

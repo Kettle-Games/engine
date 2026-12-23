@@ -42,7 +42,7 @@ static class StartWindow
         }
         Task.Run(() =>
         {
-            try { prepared = Session.Prepare(folder); job.Done = true; }
+            try { prepared = Session.Prepare(folder, brokenScripts: true); job.Done = true; }
             catch (Exception e) when (e is not OutOfMemoryException) { Failed(e); }
         });
         return job;
