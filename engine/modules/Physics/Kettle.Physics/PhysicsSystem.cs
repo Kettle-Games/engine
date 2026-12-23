@@ -503,6 +503,12 @@ public sealed class PhysicsSystem : IRuntimeSystem, IDisposable
         }
     }
 
+    /// <summary>The body above lets go of the colliders it had from an object that leaves it.</summary>
+    public void Reparenting(Entity e)
+    {
+        if (world != null && OwnerOf(e) is { } above && (Holds(parts, above, e) || Holds(triggerParts, above, e))) Dirty(above);
+    }
+
     public void FieldWritten(Behaviour b, string field)
     {
         if (b is not Transform t || world == null) return;

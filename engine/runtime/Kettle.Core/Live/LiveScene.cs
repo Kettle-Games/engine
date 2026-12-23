@@ -399,6 +399,7 @@ public sealed partial class LiveScene
         // its scripts' OnDisable and OnDestroy may destroy it again, its parent, its children or its other components: each
         // goes once, and the lists are read afresh after every call
         if (e.destroyed || e.destroying) return;
+        if (e.scene != null && e.scene != this) { e.scene.Destroy(e); return; }   // another scene's: it goes from there
         e.destroying = true;
         for (int i = e.children.Count - 1; i >= 0; i = Math.Min(i, e.children.Count) - 1) Destroy(e.children[i]);
         for (int calls = 0; calls < 1000 && NextToDestroy(e) is { } b; calls++) DestroyBehaviour(b, detach: false);
@@ -441,6 +442,7 @@ public sealed partial class LiveScene
     void DestroyBehaviour(Behaviour b, bool detach)
     {
         if (b.destroyed || b.destroying) return;
+        if (b.entity.scene != null && b.entity.scene != this) { b.entity.scene.DestroyBehaviour(b, detach); return; }
         b.destroying = true;
         if (b.awake && b.enabled && !b.faulted && b.entity.hierarchyActive) Call(b, Phase.OnDisable);
         if (b.awake) Call(b, Phase.OnDestroy);
@@ -451,6 +453,7 @@ public sealed partial class LiveScene
 
     public void Reparent(Entity e, Entity parent, int index = -1)
     {
+        runtime.Reparenting(e);
         (e.parent == null ? roots : e.parent.children).Remove(e);
         bool was = e.hierarchyActive;
         Attach(e, parent, index);

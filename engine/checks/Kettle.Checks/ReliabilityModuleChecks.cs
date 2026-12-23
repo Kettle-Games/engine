@@ -297,6 +297,42 @@ static class ReliabilityModuleChecks
         Expect.Equal(0, Phys.OverlapSphereNonAlloc(at, 0.2f, new Collider[4]), "nothing is left where the door was");
     }
 
+    [Check("reliability-physics-reparent", Order = 66)]
+    static void Reparent()
+    {
+        // a crate a script puts on a cart and takes off again: its collider goes with it, and leaves nothing behind
+        var (r, p, s, _) = World();
+        using var world = p;
+        Entity Cart(string name, float x)
+        {
+            var c = s.Spawn(name);
+            c.transform.position = new Vector3(x, 20, 0);
+            c.AddComponent<BoxCollider>();
+            c.AddComponent<Rigidbody>().isKinematic = true;
+            return c;
+        }
+        Entity one = Cart("One", 0), two = Cart("Two", 40), crate = s.Spawn("Crate");
+        var box = crate.AddComponent<BoxCollider>();
+        var hits = new Collider[4];
+        void On(Entity cart, Vector3 at, string what)
+        {
+            crate.transform.position = at;
+            crate.transform.SetParent(cart?.transform);
+            r.Step(2); p.Sync();
+            var body = cart ?? crate;
+            Expect.That(p.PartOf(box) is { } part && part.Entity == body, what + ": in the right body");
+        }
+        On(null, new Vector3(0, 25, 0), "on its own");
+        On(one, new Vector3(3, 20, 0), "on the first cart");
+        On(two, new Vector3(43, 20, 0), "on the second");
+        Expect.Equal(0, Phys.OverlapSphereNonAlloc(new Vector3(3, 20, 0), 0.2f, hits), "nothing left on the first");
+        On(null, new Vector3(43, 20, 0), "off again");
+        two.transform.position = new Vector3(80, 20, 0);
+        r.Step(2); p.Sync();
+        Expect.Equal(0, Phys.OverlapSphereNonAlloc(new Vector3(83, 20, 0), 0.2f, hits), "the cart leaves without it");
+        Expect.Equal(1, Phys.OverlapSphereNonAlloc(new Vector3(43, 20, 0), 0.2f, hits), "it stays where it was put");
+    }
+
     static IEnumerable<(int seed, int frames)> Seeds(int frames)
     {
         int first = Env("KETTLE_STRESS_SEED", 1), n = Env("KETTLE_STRESS_SEEDS", 1);
@@ -345,7 +381,7 @@ static class ReliabilityModuleChecks
                         case 4: if (e.GetComponent<Rigidbody>() == null) e.AddComponent<Rigidbody>().isKinematic = d.Next(3) == 0; break;
                         case 5: s.Destroy(e); break;
                         case 6: e.SetActive(!e.activeSelf); break;
-                        case 7: { var to = Any(); if (to != ball && to != e && to.scene == e.scene && !Under(to, e)) e.transform.SetParent(d.Next(3) == 0 ? null : to.transform); Again(e); break; }
+                        case 7: { var to = Any(); if (to != ball && to != e && to.scene == e.scene && !Under(to, e)) e.transform.SetParent(d.Next(3) == 0 ? null : to.transform); break; }
                         case 8: e.transform.localScale = new Vector3(Odd(d), Odd(d), Odd(d)); break;
                         case 9: e.transform.position = d.Next(4) == 0 ? new Vector3(Odd(d), 1, 1) : Spot(d); break;
                         case 10: if (e.GetComponent<Collider>() is { } cc) { cc.enabled = !cc.enabled; cc.size = new Vector3(Odd(d), 1, Odd(d)); cc.Rebuild(); } break;
@@ -371,12 +407,6 @@ static class ReliabilityModuleChecks
 
         static string Path(Entity e) => (e.parent == null ? "" : Path(e.parent) + " / ") + (e.activeSelf ? "" : "off ") + string.Join(" ", e.GetComponents<Behaviour>().Select(b => (b.enabled ? "" : "off ") + b.GetType().Name));
 
-        // a script's SetParent doesn't tell physics: its colliders are asked to look again
-        static void Again(Entity e)
-        {
-            foreach (var c in e.GetComponents<Collider>()) c.Rebuild();
-            foreach (var child in e.children) Again(child);
-        }
         static bool Under(Entity e, Entity above) { for (; e != null; e = e.parent) if (e == above) return true; return false; }
     });
 

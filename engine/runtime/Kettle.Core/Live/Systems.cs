@@ -14,6 +14,9 @@ public interface IRuntimeSystem
     /// <summary>A command wrote a live field, or moved an object to a new parent (field "parent"). Scripts' own writes
     /// aren't reported.</summary>
     void FieldWritten(Behaviour b, string field) { }
+    /// <summary>An object is about to leave its parent for another (a script's SetParent, or a command); once it has,
+    /// <see cref="FieldWritten"/> says "parent".</summary>
+    void Reparenting(Entity e) { }
     /// <summary>A scene left the runtime (its components were already disabled and destroyed).</summary>
     void SceneUnloaded(LiveScene scene) { }
     /// <summary>Stop or Play: edits made for now (Live edit off) go back to how they were, as asset fields do.</summary>
@@ -46,6 +49,12 @@ public sealed partial class Runtime
     {
         for (int i = 0; i < systems.Count; i++) 
             try { systems[i].FieldWritten(b, field); } catch (Exception e) when (Caught(systems[i], "FieldWritten", e)) { }
+    }
+
+    internal void Reparenting(Entity e)
+    {
+        for (int i = 0; i < systems.Count; i++)
+            try { systems[i].Reparenting(e); } catch (Exception x) when (Caught(systems[i], "Reparenting", x)) { }
     }
 
     public T System<T>() where T : class, IRuntimeSystem
