@@ -60,7 +60,7 @@ static class McpErrorChecks
         new("run", Run("frames x"), "1 or more"),
         new("run", Run("look at 1 2"), "look at X Y Z", "4 0 1"),
         new("run", Run("look at here"), "look at X Y Z"),
-        new("run", Run("shell nope"), "shells: director, level, studio"),
+        new("run", Run("shell nope"), "shells: director, level, start, studio"),
         new("run", Run("file move nope.txt a.txt"), "files lists them"),
         new("run", Run("file delete"), "file delete <path>"),
         new("run", Run("file frob x"), "create, move, rename"),

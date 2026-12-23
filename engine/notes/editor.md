@@ -5,6 +5,21 @@ QUESTIONS.md). Folders: `shells/`, `hosts/Editor/`, `modules/UI/`.
 
 ## Status
 
+**Round 55 (the start window, like Unity Hub):** `kettle` with no arguments, or a window without `--project`, opens the
+start window: the projects opened before, newest first (a picture of each as it last looked, the name, the folder,
+when), Open folder, New project, and a project taken off the list. The list is in the user's prefs.json
+(%LOCALAPPDATA%\Kettle\prefs.json, ~/.local/share/Kettle/prefs.json elsewhere, KETTLE_PREFS for checks), beside what
+else is in it; the editor puts a project at the top whenever it opens one in a window, and saves its picture
+(.kettle/start.png) three seconds in. Open folder with a Unity project offers Convert: `kettle try FOLDER
+--convert-only` (new: converts without building the player, so no C++ tools) in a process of its own, with the
+engine's port when one names that folder; its last line shows as it goes, and the project opens when it's done. The
+chosen project opens in Studio. The start window is its own shell (shells/Start, one shell per assembly) standing on
+an empty project of its own (%LOCALAPPDATA%\Kettle\start, never saved); shells don't write files, so the host writes
+the list (RecentProjectsFile) and hands the shell the folder picker (SDL's, GpuDevice.ChooseFolder), `kettle new` and
+`kettle try`. A script's `open-folder PATH` stands in for the picker. Checks: editor-start-window; scene-camera skips a
+shell without a view. Pictures: docs/status/editor/start-window*.png. Not yet: the launchers (Kettle.cmd), with split.
+Note: a game whose product name is "Kettle" would keep its PlayerPrefs in the same prefs.json.
+
 **Round 54 (F4 in the developer layout):** engine found `hotkey f4` did nothing in a headless script. Scripts and
 headless runs use the developer layout (PanelMode.All), which had no F4 and ignored the run pill's Game. It now shows
 the focus layout's Game view (only the game and the run pill), and F4 brings its panels back; editor-live-edit checks

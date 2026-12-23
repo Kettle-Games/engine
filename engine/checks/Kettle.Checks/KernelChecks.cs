@@ -10,7 +10,7 @@ static class KernelChecks
 {
     const string MeadowScene = "scenes/meadow.scene.json";
 
-    /// <summary>A fresh copy of the Meadow project in scratch, so checks never touch games/.</summary>
+    /// <summary>A fresh copy of the Meadow project in scratch, so checks never touch the Meadow clone.</summary>
     internal static string Meadow(string name)
     {
         string dir = Paths.Scratch(name);

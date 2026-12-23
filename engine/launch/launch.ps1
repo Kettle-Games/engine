@@ -1,15 +1,15 @@
 <#
-  What the double-click launchers run: Kettle Editor.cmd at the top of this repository, and a game's own launchers in
+  What the double-click launchers run: Kettle.cmd at the top of this repository, and a game's own launchers in
   its repository beside this one (a port's "Play" and "Studio" launchers pass -Port <its folder>). It brings this copy,
   and the game's, up to date with GitHub, makes sure the .NET 10 SDK (and, to build a game, Microsoft's C++ build
   tools) are installed, offering to install them, then starts what was asked.
 #>
-param([ValidateSet('Editor', 'Play', 'Studio')] [string] $What = 'Editor', [string] $Port)
+param([ValidateSet('Kettle', 'Editor', 'Play', 'Studio')] [string] $What = 'Kettle', [string] $Port)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 # the games' repositories sit beside the engine's (C:\Projects\engine, C:\Projects\engine-meadow, ...)
 $beside = Split-Path -Parent $root
-if ($What -ne 'Editor') {
+if ($What -in 'Play', 'Studio') {
     if (-not $Port -or -not (Test-Path -LiteralPath (Join-Path $Port 'port.json'))) {
         throw "Play and Studio need a port folder (one with port.json): launch.ps1 $What -Port <folder>"
     }
@@ -72,7 +72,7 @@ if (-not (Has-Sdk10)) {
 }
 
 # 3. A game is built ahead of time for this PC, which needs Microsoft's C++ build tools.
-if ($What -ne 'Editor') {
+if ($What -in 'Play', 'Studio') {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     function Has-Cpp { (Test-Path $vswhere) -and (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath) }
     if (-not (Has-Cpp)) {
@@ -90,21 +90,14 @@ if ($What -ne 'Editor') {
 # 4. Start it.
 Set-Location $root
 switch ($What) {
+    'Kettle' {
+        # the start window: recent projects, Open folder (a Unity project is converted on the way in), New project
+        Say 'Starting Kettle (the first start builds it, which takes a minute or two)...'
+        & dotnet run --project (Join-Path $root 'engine\hosts\Editor') -c Release
+    }
     'Editor' {
-        # the editor saves every change as it's made: it works on a copy of Meadow (the clone beside this one, or
-        # KETTLE_MEADOW), so the clone stays clean
-        $meadow = Join-Path $env:LOCALAPPDATA 'Kettle\Meadow'
-        if (-not (Test-Path -LiteralPath $meadow)) {
-            $from = if ($env:KETTLE_MEADOW) { $env:KETTLE_MEADOW } else { Join-Path $beside 'engine-meadow' }
-            if (-not (Test-Path -LiteralPath (Join-Path $from 'kettle.project.json'))) {
-                throw "Meadow isn't at $from. Double-click Get Kettle.cmd (it fetches Meadow beside Kettle), or set KETTLE_MEADOW."
-            }
-            Say "Copying the Meadow example to $meadow..."
-            Copy-Item -Recurse -LiteralPath $from -Destination $meadow
-            foreach ($f in '.git', '.gitattributes', '.gitignore') { Remove-Item -Recurse -Force -LiteralPath (Join-Path $meadow $f) -ErrorAction SilentlyContinue }
-        }
-        Say 'Starting the Kettle editor (the first start builds it, which takes a minute or two)...'
-        & dotnet run --project (Join-Path $root 'engine\hosts\Editor') -c Release -- --project $meadow
+        # the old "Kettle Editor" launcher opens the start window too (Meadow is in its list once opened)
+        & dotnet run --project (Join-Path $root 'engine\hosts\Editor') -c Release
     }
     { $_ -in 'Play', 'Studio' } {
         # kettle try with the port: it finds the Unity project from port.json's sources, converts it (only read), builds

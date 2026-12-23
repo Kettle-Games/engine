@@ -16,7 +16,8 @@ static class Cli
 {
     public static int Run(string[] args)
     {
-        if (args.Length == 0 || args[0] is "-h" or "--help" or "help") { Help(); return 0; }
+        if (args.Length > 0 && args[0] is "-h" or "--help" or "help") { Help(); return 0; }
+        if (args.Length == 0) args = ["--start"];   // no project: the start window
         if (args[0] == "--version") { Console.WriteLine($"kettle {KettleInfo.Version} {PlatformInfo.Describe()}"); return 0; }
         Kettle.Kernel.Changes.DriverCommand = DriverCommand();
         // a crash file in the user's Kettle folder (beside editor.json); the next launch says where it is
@@ -61,11 +62,15 @@ static class Cli
     }
 
     static void Help() => Console.WriteLine("""
+        kettle                                           the start window: recent projects, Open folder, New project
+                                                 (a Unity project's folder is converted with kettle try);
+                                                 the project chosen opens in Studio. A window without --project
+                                                 opens it too; --headless --start draws it for a script.
         kettle [--project <folder>] [--headless [--write]] [--script <file.kcmd>] [--shell NAME|none] [--out <folder>] [--size WxH] [--no-render]
                [--ui-scale auto|1.5|150%] [--theme frost|dark|<file.theme.json>] [--panels focus|all]
                                                  open the project and run it live; with --headless the script
                                                  drives it (frames at a fixed step) and the program exits at its end;
-                                                 on a project in the engine's games/ it works on a copy (--write: in place).
+                                                 on a project inside the engine's checkout it works on a copy (--write: in place).
                                                  The UI follows the display's scale unless --ui-scale or "uiScale"
                                                  in the user's editor.json (see EditorSettings) says otherwise; the
                                                  theme is Frost unless --theme or "theme" in editor.json names another;
@@ -293,7 +298,7 @@ static class Cli
     }
 
     /// <summary>A new project folder with an empty scene, ready for source control.</summary>
-    static int New(string[] args)
+    internal static int New(string[] args)
     {
         if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal)) throw new ArgumentException("kettle new <folder> [--name <name>]");
         string dir = Path.GetFullPath(args[1]);
@@ -562,8 +567,27 @@ static class Cli
         bool headless = args.Contains("--headless");
         string script = Arg(args, "--script");
         if (headless && script == null) throw new ArgumentException("--headless needs --script <file.kcmd> (it decides when to stop)");
+        // a window without a project: the start window first, then the project it chose, in Studio
+        if (Arg(args, "--project") == null && Arg(args, "--join") == null && (!headless || args.Contains("--start")))
+        {
+            var start = new List<string>(args.Where(a => a != "--start")) { "--project", StartWindow.Project() };
+            if (Arg(args, "--shell") == null) { start.Add("--shell"); start.Add("start"); }
+            if (Arg(args, "--size") == null) { start.Add("--size"); start.Add("1120x720"); }
+            StartWindow.Chosen = null;
+            int code = Open(start.ToArray());
+            if (code != 0 || StartWindow.Chosen == null || headless) return code;
+            var then = new List<string>();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] is "--start") continue;
+                if (args[i] is "--size" or "--shell") { i++; continue; }
+                then.Add(args[i]);
+            }
+            then.AddRange(["--project", StartWindow.Chosen, "--shell", "studio"]);
+            return Open(then.ToArray());
+        }
         string project = Path.GetFullPath(Arg(args, "--project") ?? ".");
-        // a headless run on a project in the engine's own checkout (its games/) works on a copy, so a script or a check
+        // a headless run on a project inside the engine's own checkout (a fixture) works on a copy, so a script or a check
         // can't change the engine's tracked files by accident; --write edits it in place
         string copy = headless && !args.Contains("--write") && Arg(args, "--join") == null && InEngineCheckout(project) ? ScratchCopy(project) : null;
         if (copy != null) Log.Info($"headless: working on a copy of {project} (--write to edit it in place)");
@@ -571,7 +595,7 @@ static class Cli
         finally { if (copy != null) try { Directory.Delete(copy, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
-    /// <summary>A project inside the engine's own git checkout (its games/): a headless run there mustn't dirty the
+    /// <summary>A project inside the engine's own git checkout (a check's fixture): a headless run there mustn't dirty the
     /// engine's repo. A game's own repo is edited in place, as an agent's script means to.</summary>
     static bool InEngineCheckout(string project)
     {
@@ -629,6 +653,8 @@ static class Cli
         void Step(string what) { double now = SinceStart(); steps.Append(FormattableString.Invariant($", {what} {now - stepAt:0}")); stepAt = now; }
         using var session = Session.Open(copy ?? project, deterministic: headless);
         Step("project and scripts");
+        bool startWindow = StartWindow.IsStart(project);
+        if (!headless && !startWindow) RecentProjectsFile.Touch(session.Project.Root, session.Project.Name);   // the start window's list
         string scriptPath = script == null ? null : Path.GetFullPath(Path.Combine(project, script));
         if (scriptPath != null && !File.Exists(scriptPath)) scriptPath = Path.GetFullPath(script);
         // the game's sound is kept only for a script that writes it out (kept, it grows for as long as the game runs)
@@ -722,8 +748,11 @@ static class Cli
             var viewKeys = Kettle.Shells.ViewKeys.None;
             int themeTick = 0;
             device.StartTextInput();
+            int windowFrames = 0;
             while (device.Pump() && !shells.QuitAsked)
             {
+                // the start window chose a project: this window closes, the project's opens
+                if (shells.Current is Kettle.Shells.Start.StartShell { Chosen: { } chosen }) { StartWindow.Chosen = chosen; break; }
                 // ctrl and +, - or 0: a bigger, smaller or the display's UI scale, kept in the user's editor.json
                 if (Kettle.Platform.Keyboard.FullscreenPressed()) shells.ToggleFullscreen();   // F11, Alt+Enter
                 int zoom = ScaleKeys();
@@ -785,8 +814,12 @@ static class Cli
                 if (Keyboard.Pressed(Keyboard.Key.F8) && session.Capture != null) { session.Capture.Mark("mark"); Log.Info($"mark at frame {session.Capture.Rendered}"); }
                 session.RenderFrame();
                 Opened();
+                // the start window's picture of this project, once it has settled
+                if (++windowFrames == 180 && !startWindow) StartWindow.TakePicture(session);
             }
         }
+        if (headless && shells.Current is Kettle.Shells.Start.StartShell { Chosen: { } picked }) StartWindow.Chosen = picked;
+        if (startWindow) return runner?.Failure != null ? 1 : 0;   // nothing of its own to keep
 
         var sent = shells.Sent.ToList();
         if (runner != null && sent.Count > 0)

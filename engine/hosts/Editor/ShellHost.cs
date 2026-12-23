@@ -2,6 +2,7 @@ using System.Numerics;
 using Kettle;
 using Kettle.Shells;
 using Kettle.Shells.Level;
+using Kettle.Shells.Start;
 using Kettle.Shells.Studio;
 using Kettle.UI;
 
@@ -173,6 +174,7 @@ sealed class ShellHost : IDisposable
             _ => ShellCatalog.Make(name, s.Kernel) ?? throw new ArgumentException($"no shell \"{name}\" (shells: {string.Join(", ", Names)})"),
         };
         if (Current != null) Current.Panels = panels;
+        if (Current is StartShell startShell) StartWindow.Connect(startShell, s.Device);
         if (Current is StudioShell shown)
         {
             // the kettle menu's Quit and Theme, and Invite's clipboard, reach the window through the host

@@ -92,6 +92,26 @@ public sealed unsafe partial class GpuDevice
         return list;
     }
 
+    /// <summary>The system's folder picker, over the window: <paramref name="chosen"/> gets the folder, or null if
+    /// none was chosen (or there is no window). It may be called on another thread, while events are pumped.</summary>
+    public void ChooseFolder(string start, Action<string> chosen)
+    {
+        if (Window == null) { chosen(null); return; }
+        var handle = System.Runtime.InteropServices.GCHandle.Alloc(chosen);
+        SDL_ShowOpenFolderDialog(&FolderChosen, System.Runtime.InteropServices.GCHandle.ToIntPtr(handle), Window,
+            Directory.Exists(start) ? start : null, false);
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    static void FolderChosen(IntPtr user, byte** files, int filter)
+    {
+        var handle = System.Runtime.InteropServices.GCHandle.FromIntPtr(user);
+        var chosen = (Action<string>)handle.Target!;
+        handle.Free();
+        string folder = files != null && files[0] != null ? System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)files[0]) : null;
+        chosen(folder);
+    }
+
     /// <summary>The system clipboard's text ("" if none).</summary>
     public static string ClipboardText
     {

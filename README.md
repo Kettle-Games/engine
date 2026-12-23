@@ -11,9 +11,10 @@ the plan, who works on what and what's waiting on the user, kept in step with th
 
 **On Windows, no terminal needed:** download [Get Kettle.cmd](https://github.com/Kettle-Games/engine/raw/main/Get%20Kettle.cmd)
 and double-click it. It puts the engine, Meadow (the example game) and Bards' port side by side in `C:\Projects`
-(`engine`, `engine-meadow`, `bards-kettle`). Then double-click `Kettle Editor.cmd` here (the editor on a copy of Meadow), or
-`Play Bards.cmd` / `Bards in Studio.cmd` in `C:\Projects\bards-kettle`. Each gets the latest copies first and offers
-to install what's missing.
+(`engine`, `engine-meadow`, `bards-kettle`). Then double-click `Kettle.cmd` here: it gets the latest Kettle, offers to
+install what's missing, and opens the start window (your recent projects, Open folder: a Unity project is converted on
+the way in, with its port if one is beside the engine; New project). Bards: `Play Bards.cmd` / `Bards in Studio.cmd`
+in `C:\Projects\bards-kettle`.
 
 **Games live in their own repositories**, beside this one: [Kettle-Games/engine-meadow](https://github.com/Kettle-Games/engine-meadow)
 (the engine's test game; CI checks it out at the commit [engine/checks/meadow.ref](engine/checks/meadow.ref) names)

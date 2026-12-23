@@ -79,7 +79,7 @@ static class RenderChecks
                         else Expect.Equal("DXBC", System.Text.Encoding.ASCII.GetString(b, 0, 4), $"{name}: DXIL container");
                         n++;
                     }
-            // the repository's surface details (games/*, ports/*), each a variant of the program it extends
+            // the games' and ports' surface details (their repositories beside the engine's), each a variant of the program it extends
             foreach (var project in ShaderCompiler.KeptDetailProjects(Paths.Engine))
                 foreach (var d in ShaderCompiler.Details(project).Values)
                     foreach (var target in new[] { ShaderBytecode.Spirv, ShaderBytecode.Dxil })
