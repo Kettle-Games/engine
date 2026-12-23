@@ -158,6 +158,7 @@ public sealed class LineRenderer : Renderer, IFacesView
 
     float MaxWidth()
     {
+        widthCurve ??= new(new Keyframe(0, 1), new Keyframe(1, 1));   // a script set it to null
         float m = 0;
         for (int i = 0; i < widthCurve.length; i++) m = MathF.Max(m, widthCurve[i].value);
         return m;
@@ -179,6 +180,7 @@ public sealed class LineRenderer : Renderer, IFacesView
     {
         Settle();
         if (m_PositionCount < 2) return;
+        widthCurve ??= new(new Keyframe(0, 1), new Keyframe(1, 1)); colorGradient ??= new();   // a script set them to null
         drawnBy = renderer;
         var drawWorld = useWorldSpace ? Matrix4x4.Identity : world;
         Vector3 localEye = eye, forward = Vector3.UnitZ;
