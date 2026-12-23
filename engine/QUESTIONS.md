@@ -22,6 +22,13 @@ only in their notes. Below it, the judgement calls taken while working unattende
    duplicated `JPH_ContactListener_SetProcs` import, which breaks every browser build; later our iOS and browser
    build jobs, so we could drop our own packages ([natives/jolt/README.md](natives/jolt/README.md)).
 
+13. **Two Kettles on one project** (found 23 Dec): nothing stops it, and both write the same history. Should the second
+    refuse to open, or open read-only? Until you say, both open, and a scene one would overwrite is kept in
+    `.kettle/kept/`.
+14. **Calls by name between players** (found 23 Dec): another player's machine can call any method of an object it owns
+    whose arguments fit, not only those meant for it. Fine among friends; before strangers can join, methods should
+    have to be marked. Marking them changes the games' scripts, so it waits for you.
+
 **Only you can do**
 8. **Try Bards on your PC:** started 23 Dec (it builds and plays on the RTX laptop after two fixes, bafe955). Your
    feedback lifts the lanes' hold; Ultra (milestone 15) waits for it.

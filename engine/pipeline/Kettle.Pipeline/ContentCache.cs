@@ -28,9 +28,20 @@ public sealed class ContentCache
     {
         string path = Path.Combine(Root, platform, key[..2], key);
         if (Whole(path)) { Interlocked.Increment(ref Hits); return path; }
-        Interlocked.Increment(ref Misses);
-        byte[] bytes = cook();
-        try { Keep(path, bytes); return path; }
+        // one maker an entry in this program: a second would replace the file while whoever has its path reads it
+        lock (makers.GetOrAdd(Path.GetFullPath(path), static _ => new object()))
+        {
+            if (Whole(path)) { Interlocked.Increment(ref Hits); return path; }
+            Interlocked.Increment(ref Misses);
+            return Make(path, key, cook());
+        }
+    }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> makers = new(StringComparer.OrdinalIgnoreCase);
+
+    string Make(string path, string key, byte[] bytes)
+    {
+        try { if (!Whole(path)) Keep(path, bytes); return path; }   // (whole: another program made it meanwhile)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             if (Whole(path)) return path;   // another program made it first, and is reading it
@@ -48,8 +59,13 @@ public sealed class ContentCache
 
     static bool Whole(string path)
     {
-        try { return File.Exists(path) && File.Exists(path + ".sum") && File.ReadAllText(path + ".sum") == Sum(File.ReadAllBytes(path)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        for (int i = 0; ; i++)
+            try { return File.Exists(path) && File.Exists(path + ".sum") && File.ReadAllText(path + ".sum") == Sum(File.ReadAllBytes(path)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (i == 3) return false;
+                Thread.Sleep(5 << i);   // another program is putting it in place
+            }
     }
 
     static void Keep(string path, byte[] bytes)

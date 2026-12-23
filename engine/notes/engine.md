@@ -5,6 +5,26 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
 
 ## Status
 
+- **The reliability sweep (23 Dec, branch `reliability`, checks `reliability-*`).** The user's PC test crashed a lot: the
+  cause seen was one exception in the Library's click, which ended the editor because nothing stood round a frame.
+  What holds now, and what new code should lean on:
+  - **A frame is steps** (`FrameGuard`, in both hosts' window loops): each is caught by itself, logged once with its
+    stack, and the next runs. A shell that fails three frames running is made afresh; ten seconds without a picture
+    saves, reports and closes. A headless run isn't guarded, so checks still fail loudly.
+  - **Game code is contained in Core** (`Runtime.CallbackThrew`, `Call`): scripts, constructors, events, systems, static
+    initialisers. Lists that callbacks can change are read afresh after each call (`LiveScene.Destroy`).
+  - **The first process watches the editor** (`HotPatchLaunch`): a stack overflow or a native fault gets a report, with
+    the log's end, and "Open again". A lost GPU (`GpuDeviceLostException`) saves and opens the project again by itself,
+    three times at most.
+  - **Logs and reports** are in the Kettle folder beside editor.json: `%APPDATA%\Kettle\logs` (the last 20 windowed
+    runs) and `crash-*.txt`, with a small `.dmp` for native faults.
+  - **Files** go through `Disk` in the kernel: held files are tried again for a second, then refused by name; what would
+    be overwritten or can't be read is kept in `.kettle/kept/`. Numbers reach Jolt through `Sane`.
+  - **Trying it:** `KETTLE_FAULT="5@60-90"` makes a window's step 5 (drawing) throw on those frames; `!` after it is a
+    lost GPU, `#` ends the process. `Kettle.Checks --part 2/4` runs a quarter of the suite, so parts can run side by side
+    (give each its own TEMP; the `bards-*` slow checks share a folder and stay in one).
+  - **Not covered:** a script's endless loop still hangs the editor (nothing can stop it from inside); a collider that a
+    script moves within its rigidbody's object stays where it was in the body.
 - **When the outside world goes wrong (23 Dec, checks `reliability-*` in ReliabilityPipelineChecks.cs):** scripts that
   are locked, half-saved or gone keep the running code (`ScriptCompiler.Read` waits half a second); kept script builds
   and content-cache entries carry a hash (`.sum`), so damaged ones are made again; `Tools` runs child programs without
@@ -12,7 +32,7 @@ New notes go here from 19 Dec (see [README.md](README.md)). Earlier ones are sti
   (`UnityProject.Problems`, `UnityConverter.Attempt`) and names it in convert-report.md; `kettle try` marks a
   conversion under way (`.converting`), so `--reuse` never takes half of one; `launch/build.ps1` starts the last good
   build when a new one fails or a Kettle is open. `ScriptHost.Load(orNone: true)` opens a project whose scripts don't
-  compile; `Session.Open` doesn't ask for it yet.
+  compile; the editor's window asks for it.
 - **Component IDs in one lookup (20 Dec, net's ask through the Coordinator):** `SceneData.UsesComponentId(id)`
   replaces `Workspace.UsesComponentId`'s walk of every component (CreateObject asked once per ID: about 4 ms a create
   in 21k objects). The scene keeps component ID → object as objects are inserted and removed. `ObjectData.Components`
