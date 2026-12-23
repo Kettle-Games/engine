@@ -640,7 +640,7 @@ public sealed partial class LevelShell : IShell
         return SimplePath().IsMatch(path) ? path : "#" + id;
     }
 
-    static string Quote(string s) => SimplePath().IsMatch(s.Replace(".", "")) ? s : "\"" + s + "\"";
+    static string Quote(string s) => Lines.Quote(s);
 
     static string V(Vector3 v) => $"({N(v.X)}, {N(v.Y)}, {N(v.Z)})";
     static string N(float f) => (MathF.Abs(f) < 1e-5f ? 0 : f).ToString("0.###", CultureInfo.InvariantCulture);

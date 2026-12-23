@@ -640,7 +640,7 @@ public sealed partial class StudioShell
         foreach (var o in k.Scene.Objects)
         {
             if (o.Name != name) continue;
-            Commands.Send($"select \"{k.Scene.PathOf(o.Id)}\"");
+            Commands.Send("select " + Ref(o.Id));
             ToggleConsole(false);
             return;
         }

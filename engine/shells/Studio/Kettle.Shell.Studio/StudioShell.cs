@@ -2767,7 +2767,7 @@ public sealed partial class StudioShell : IShell
         }
         else if (f.Swatch.a > 0)
         {
-            if (ui.TextField(edit, f.Id, f.Text, out var t, size: TextSize.Mono, lead: 20)) SetValue(f, "\"" + t.Trim().Replace("\"", "") + "\"");
+            if (ui.TextField(edit, f.Id, f.Text, out var t, size: TextSize.Mono, lead: 20)) SetValue(f, Lines.Text(t.Trim().Replace("\"", "")));
             c.RoundFill(new Rect(edit.X + 7, edit.Center.Y - 7, 14, 14), 4, f.Swatch);
         }
         else Field(edit, f);
@@ -3191,8 +3191,16 @@ public sealed partial class StudioShell : IShell
         if (ui.TextField(r, f.Id, f.Text, out var text, value.IsNull ? "None" : null) && !(value.IsNull && string.IsNullOrWhiteSpace(text)))
         {
             if (f.Asset != null) text = AssetPath(text.Trim(), f.Asset);   // a name typed for an asset: the file with that name
-            SetValue(f, value.Kind == ValueKind.String ? "\"" + text.Replace("\"", "'") + "\"" : text);
+            if (value.Kind == ValueKind.String) SetValue(f, Lines.Text(text));
+            else if (text.TrimStart() is ['[' or '{' or '"', ..] && !IsJson(text)) Commands.LastRefusal($"\"{text}\" isn't JSON");   // a list half typed
+            else SetValue(f, text);
         }
+    }
+
+    static bool IsJson(string text)
+    {
+        try { Value.ParseJson(text); return true; }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
     }
 
     /// <summary>An asset's name as a person says it: the file's name without its folder or kind ("Golden Afternoon").</summary>
