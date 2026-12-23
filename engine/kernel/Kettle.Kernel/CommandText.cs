@@ -148,7 +148,8 @@ public sealed partial class CommandText
                     return q ?? new Answer(false, $"unknown command \"{verb}\"{Nearest(verb, Verbs)}; help lists them", Unknown: true);
             }
         }
-        catch (Exception e) when (e is CommandError or FormatException or OverflowException)
+        // a value that isn't JSON, a file that can't be read or written: a refusal, as any other
+        catch (Exception e) when (e is CommandError or FormatException or OverflowException or JsonException or System.IO.IOException or UnauthorizedAccessException)
         {
             string message = e.Message;
             if (e is CommandError { Syntax: true } && UsageOf(verb) is { Length: > 0 } usage) message += "; usage: " + usage;
@@ -232,8 +233,7 @@ public sealed partial class CommandText
     Snapshot Prefab(string file)
     {
         string text;
-        try { text = System.IO.File.ReadAllText(k.Workspace.Abs(file)); }
-        catch (System.IO.IOException e) { throw new CommandError($"{file}: {e.Message}"); }
+        text = Disk.ReadText(k.Workspace.Abs(file), file);
         var data = SceneFormat.Read(text, file);
         if (data.Roots.Count != 1) throw new CommandError($"{file} should hold one root object (it has {data.Roots.Count})");
         foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "\"\\$id\": \"([0-9a-f]{16})\""))
@@ -387,6 +387,7 @@ public sealed partial class CommandText
 
     Answer? QueryLine(string verb, Scanner s)
     {
+        if (k.ActiveScene == null && verb is "children" or "with" or "count") throw new CommandError("no scene is open");
         var scene = k.ActiveScene == null ? null : k.Scene;
         switch (verb)
         {
