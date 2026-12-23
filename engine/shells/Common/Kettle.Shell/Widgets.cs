@@ -17,6 +17,9 @@ public sealed class Widgets
     public bool PointerOverUi { get; private set; }
     /// <summary>Where a window drawn later this frame lies over what's drawn now: no clicks get through it.</summary>
     public Rect Covered;
+    /// <summary>The frame before this one ended in an exception: nothing it left half done is carried on.</summary>
+    public bool Recovering { get; private set; }
+    bool open;
 
     public void Begin(UiCanvas c, in ShellInput i)
     {
@@ -25,11 +28,15 @@ public sealed class Widgets
         placed.Clear();
         PointerOverUi = false;
         Covered = default;
+        Recovering = open;   // End never came
+        open = true;
+        if (Recovering) { focus = null; focusSeen = focusedNow = false; downAt = new(-1, -1); }
         if (i.Pressed) downAt = i.Pointer;
     }
 
     public void End()
     {
+        open = false;
         if (input.Released) downAt = new(-1, -1);
         if (focus != null && !focusSeen) focus = null;   // its field wasn't drawn this frame: the edit is dropped
         focusSeen = false;
