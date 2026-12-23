@@ -361,12 +361,20 @@ public sealed class Group : Command
         catch
         {
             var discard = new List<Delta>();
-            for (int i = inverses.Count - 1; i >= 0; i--) inverses[i].Apply(w, discard);
+            for (int i = inverses.Count - 1; i >= 0; i--) TakeBack(inverses[i], w, discard);
             throw;
         }
         deltas.AddRange(mine);
         inverses.Reverse();
         return new Group(Label, inverses);
+    }
+
+    /// <summary>One part of a group being dropped, taken back. One that can't be (its file is held by another program) is
+    /// said, and the parts before it are still taken back.</summary>
+    internal static void TakeBack(Command inverse, Workspace w, List<Delta> discard)
+    {
+        try { inverse.Apply(w, discard); }
+        catch (CommandError e) { Log.Error($"\"{inverse.Describe(w)}\" couldn't be taken back: {e.Message}"); }
     }
 
     public override string Describe(Workspace w) => Label;

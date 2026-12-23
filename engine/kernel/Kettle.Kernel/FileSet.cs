@@ -19,7 +19,7 @@ public sealed class SetFileField : Command
     {
         var e = w.Files.Get(Path) ?? throw new CommandError($"no file {Path}");
         string abs = w.Abs(Path);
-        string text = File.ReadAllText(abs);
+        string text = Disk.ReadText(abs, Path);
         Value old;
         string written;
         if (IsScene(text))
@@ -57,7 +57,7 @@ public sealed class SetFileField : Command
             else at[key] = JsonNode.Parse(NewValue.ToJson());
             written = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         }
-        AtomicFile.Write(abs, written);
+        Disk.Write(abs, written, Path);
         if (!Value.Same(old, NewValue))
             deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Field: Address, Old: old, New: NewValue, Path: Path, OldPath: Path));
         return new SetFileField(Path, Address, old);
