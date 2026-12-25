@@ -115,6 +115,11 @@ jobs:
           key: android-system-image-android-34-google_apis-x86_64
       - name: Meadow on an Android emulator
         run: dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow android-emulator
+      # the quest build's OpenXR loader (natives/openxr), fetched once rather than on every run
+      - uses: actions/cache@v4
+        with:
+          path: engine/.artifacts/openxr
+          key: openxr-loader-${{ hashFiles('engine/natives/openxr/OpenXrLoader.targets') }}
       - name: Build the android and quest targets
         run: |
           dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target android --out build/android --pack
