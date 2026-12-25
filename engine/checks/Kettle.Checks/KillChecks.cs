@@ -57,19 +57,26 @@ static class KillChecks
                 if (begun >= 0) safe = begun;
                 for (int i = at; i < safe; i++) Ok(reference, script[i]);
                 int j = safe;
-                string wantState = State(reference);
+                string wantState = State(reference), wantUndo = null;
                 int matched = -1;
                 for (int extra = 0; extra <= 40; extra++)
                 {
-                    if (!reference.InGroup && State(reference) == got) { matched = j; break; }
+                    // an edit that changes nothing (a move to the parent it has) leaves the project as it was but is in the
+                    // undo history: both say which line the editor got to
+                    if (!reference.InGroup && State(reference) == got)
+                    {
+                        string undo = Undo(reference);
+                        if (undo == history) { matched = j; break; }
+                        wantUndo ??= undo;
+                    }
                     if (j >= script.Count) break;
                     Ok(reference, script[j++]);
                 }
-                if (matched < 0)
+                if (matched < 0 && wantUndo == null)
                     throw new CheckFailed($"kill {kills + 1} (seed {Seed}): the reopened project doesn't hold the {answered} edit(s) answered since line {at}" +
                         $" (nor up to 40 more)\n{Diff(wantState, got)}\n--- history file's end before reopening\n{histTail}\n--- the editor said\n{Tail(said.ToString(), 1500)}");
-                if (Undo(reference) != history)
-                    throw new CheckFailed($"kill {kills + 1} (seed {Seed}): the reopened undo history isn't the one before the kill (after line {matched})\n{Diff(Undo(reference), history)}\n--- history file's end before reopening\n{histTail}" +
+                if (matched < 0)
+                    throw new CheckFailed($"kill {kills + 1} (seed {Seed}): the reopened undo history isn't the one before the kill\n{Diff(wantUndo, history)}\n--- history file's end before reopening\n{histTail}" +
                         $"\n--- the editor said\n{Tail(said.ToString(), 2000)}");
                 points.Add($"{matched - at}/{remaining}");
                 at = matched;

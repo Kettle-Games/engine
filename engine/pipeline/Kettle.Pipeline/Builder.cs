@@ -74,9 +74,9 @@ public static class Builder
         if (Array.IndexOf(target.BuildOn, Targets.HostOs) < 0)
             throw new InvalidOperationException($"target {target.Name}: builds on {string.Join(" or ", target.BuildOn)} (this is {Targets.HostOs}); CI has a runner for it");
         output = Path.GetFullPath(output).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (Directory.Exists(output)) Directory.Delete(output, true);
+        if (Directory.Exists(output)) Tools.DeleteFolder(output);
         string symbols = output + ".symbols";
-        if (Directory.Exists(symbols)) Directory.Delete(symbols, true);
+        if (Directory.Exists(symbols)) Tools.DeleteFolder(symbols);
         // a Mac app is a bundle: the program and its libraries in Contents/MacOS, the game's files in Contents/Resources
         bool app = target.Packaging == "app";
         // an iOS app is made by the iOS SDK from a staging folder: the game's files go in at the bundle's top
@@ -88,7 +88,7 @@ public static class Builder
         string bundle = app ? Path.Combine(output, ProgramName(project.Name) + ".app") : null;
         string home = app ? Path.Combine(bundle, "Contents", "MacOS") : output;
         string resources = app ? Path.Combine(bundle, "Contents", "Resources") : ios || apk ? output + ".bundle" : output;
-        if ((ios || apk) && Directory.Exists(resources)) Directory.Delete(resources, true);
+        if ((ios || apk) && Directory.Exists(resources)) Tools.DeleteFolder(resources);
         string content = Path.Combine(resources, "content");
         Directory.CreateDirectory(content);
         Directory.CreateDirectory(home);
@@ -154,7 +154,7 @@ public static class Builder
                 result.Player = PublishAndroid(target, scripts, keep, plugins, resources, output, project);
                 result.Symbols = null;
             }
-            Directory.Delete(resources, true);
+            Tools.DeleteFolder(resources);
             resources = output;
         }
         else if (ios)
@@ -176,7 +176,7 @@ public static class Builder
                 if (problems.Count > 0) throw new InvalidOperationException($"target {target.Name}: the app wouldn't run on a device:\n  " + string.Join("\n  ", problems));
                 result.SystemLibraries = system;
             }
-            Directory.Delete(resources, true);
+            Tools.DeleteFolder(resources);
             resources = output;
         }
         else if (publishPlayer)
@@ -257,10 +257,14 @@ public static class Builder
     {
         string json = BuildJsonOf(output);
         if (!File.Exists(json)) return null;
-        using var doc = JsonDocument.Parse(File.ReadAllText(json));
-        if (!doc.RootElement.TryGetProperty("player", out var p)) return null;
-        string player = Path.Combine(output, p.GetString()!);
-        return File.Exists(player) ? player : null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(json));
+            if (!doc.RootElement.TryGetProperty("player", out var p) || p.GetString() is not { } program) return null;
+            string player = Path.Combine(output, program);
+            return File.Exists(player) ? player : null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }   // a build stopped while writing it holds no program
     }
 
     /// <summary>Info.plist for a Mac app, and an ad-hoc signature when built on a Mac (Apple silicon runs nothing
@@ -315,13 +319,11 @@ public static class Builder
 
         static (int, string) Codesign(string path, params string[] args)
         {
-            var psi = new ProcessStartInfo("codesign") { RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new ProcessStartInfo("codesign");
             foreach (var a in args) psi.ArgumentList.Add(a);
             psi.ArgumentList.Add(path);
-            using var p = Process.Start(psi)!;
-            string err = p.StandardError.ReadToEnd();
-            p.WaitForExit();
-            return (p.ExitCode, err);
+            var r = Tools.Run(psi);
+            return (r.Code, r.Error);
         }
     }
 
@@ -400,21 +402,21 @@ public static class Builder
         {
             // the iOS SDK publishes for devices only: a simulator app is a Release build
             simulator ? "build" : "publish", csproj, "-c", "Release", "-r", rid, "--nologo", "-v", "quiet",
-            "-p:KettleDefines=" + string.Join("%3B", target.Defines), "-p:KettleBundle=" + staged,
-            "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
+            "-p:KettleDefines=" + string.Join("%3B", target.Defines), Tools.Property("KettleBundle", staged),
+            Tools.Property("KettleGameName", project.Name), "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
         };
         if (!simulator) args.AddRange(new[] { "-o", output });   // a device build's .ipa; the .app stays in the build folder
         // a simulator app is signed ad hoc below, without a trip to Apple's timestamp server (CI clocks drift)
         if (simulator) args.Add("-p:EnableCodeSigning=false");
         if (Environment.GetEnvironmentVariable("KETTLE_IOS_CODESIGN_KEY") is { Length: > 0 } key) args.Add("-p:CodesignKey=" + key);
-        if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
-        if (keep != null) args.Add("-p:KettleGameKeep=" + keep);
-        if (plugins != null) args.Add("-p:KettleGamePlugins=" + plugins);
+        if (scripts != null && Directory.Exists(scripts)) args.Add(Tools.Property("KettleGameScripts", scripts));
+        if (keep != null) args.Add(Tools.Property("KettleGameKeep", keep));
+        if (plugins != null) args.Add(Tools.Property("KettleGamePlugins", plugins));
         // a build to profile keeps Tracy's client (shipped builds leave it out)
         if (Environment.GetEnvironmentVariable("KETTLE_PROFILE_BUILD") == "1") args.Add("-p:KettleProfile=true");
         // the direct GPU back ends (ultra tier) only in a player built for them
         if (target.Quality == "ultra" || Environment.GetEnvironmentVariable("KETTLE_GPU_DIRECT") == "1") args.Add("-p:KettleGpuDirect=true");
-        var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo("dotnet");
         foreach (var a in args) psi.ArgumentList.Add(a);
         // each .NET iOS release needs a given Xcode: KETTLE_XCODE names one (an Xcode_N.app) when the Mac's default differs
         if (Environment.GetEnvironmentVariable("KETTLE_XCODE") is { Length: > 0 } xcode)
@@ -425,11 +427,8 @@ public static class Builder
         // CI Macs lag behind the newest .NET for iOS by an Xcode release: build with the Xcode there is and say so
         // (KETTLE_XCODE_STRICT=1 keeps the SDK's own refusal)
         if (Environment.GetEnvironmentVariable("KETTLE_XCODE_STRICT") != "1") psi.ArgumentList.Add("-p:ValidateXcodeVersion=false");
-        using var p = Process.Start(psi)!;
-        var err = p.StandardError.ReadToEndAsync();
-        string stdout = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException($"publishing the iOS player ({rid}) failed:\n{stdout}\n{err.Result}");
+        var ran = Tools.Run(psi);
+        if (ran.Code != 0) throw new InvalidOperationException($"publishing the iOS player ({rid}) failed:\n{ran.Output}\n{ran.Error}");
         // the SDK leaves the .app in its own build folder (and, for a device, an .ipa in the output)
         // the app with its program in it, newest first (the SDK may also leave a resources-only bundle on the way)
         var apps = Directory.EnumerateDirectories(artifacts, "*.app", SearchOption.AllDirectories)
@@ -457,10 +456,7 @@ public static class Builder
                 Path.Combine(home, "Android", "Sdk"), Path.Combine(home, "Library", "Android", "sdk"), Path.Combine(home, "AppData", "Local", "Android", "Sdk") }
             .FirstOrDefault(d => !string.IsNullOrEmpty(d) && Directory.Exists(Path.Combine(d, "platforms")));
         if (sdk == null) return "no Android SDK (ANDROID_HOME)";
-        var psi = new ProcessStartInfo("dotnet", "workload list") { RedirectStandardOutput = true, RedirectStandardError = true };
-        using var p = Process.Start(psi)!;
-        string list = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
+        string list = Tools.Run(new ProcessStartInfo("dotnet", "workload list")).Output;
         return list.Split('\n').Any(l => l.TrimStart().StartsWith("android ", StringComparison.Ordinal)) ? null : "no .NET Android workload (dotnet workload install android)";
     }
 
@@ -474,38 +470,35 @@ public static class Builder
         string csproj = Path.Combine(engine, "hosts", "PlayerAndroid", "Kettle.Player.Android.csproj");
         string artifacts = Path.Combine(engine, ".artifacts", "targets", target.Name);
         string publish = Path.Combine(artifacts, "out");
-        if (Directory.Exists(publish)) Directory.Delete(publish, true);
+        if (Directory.Exists(publish)) Tools.DeleteFolder(publish);
         string id = !string.IsNullOrEmpty(target.BundleId) ? target.BundleId
             : "games.kettle." + new string(ProgramName(project.Name).Where(c => char.IsAsciiLetterOrDigit(c)).ToArray()).ToLowerInvariant();
         // a Quest is arm64 only; a phone build also carries x64 (Chromebooks, the emulator)
         var args = new List<string>
         {
             "publish", csproj, "-c", "Release", "--nologo", "-v", "quiet", "-o", publish,
-            "-p:KettleDefines=" + string.Join("%3B", target.Defines), "-p:KettleBundle=" + staged, "-p:KettleArm64Only=" + (target.Name == "quest" ? "true" : "false"),
-            "-p:KettleGameName=" + project.Name, "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
+            "-p:KettleDefines=" + string.Join("%3B", target.Defines), Tools.Property("KettleBundle", staged), "-p:KettleArm64Only=" + (target.Name == "quest" ? "true" : "false"),
+            Tools.Property("KettleGameName", project.Name), "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
         };
-        if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
-        if (keep != null) args.Add("-p:KettleGameKeep=" + keep);
-        if (plugins != null) args.Add("-p:KettleGamePlugins=" + plugins);
-        if (Environment.GetEnvironmentVariable("ANDROID_HOME") is { Length: > 0 } sdk) args.Add("-p:AndroidSdkDirectory=" + sdk);
+        if (scripts != null && Directory.Exists(scripts)) args.Add(Tools.Property("KettleGameScripts", scripts));
+        if (keep != null) args.Add(Tools.Property("KettleGameKeep", keep));
+        if (plugins != null) args.Add(Tools.Property("KettleGamePlugins", plugins));
+        if (Environment.GetEnvironmentVariable("ANDROID_HOME") is { Length: > 0 } sdk) args.Add(Tools.Property("AndroidSdkDirectory", sdk));
         if (Environment.GetEnvironmentVariable("KETTLE_ANDROID_KEYSTORE") is { Length: > 0 } store)
         {
             args.Add("-p:AndroidKeyStore=true");
-            args.Add("-p:AndroidSigningKeyStore=" + store);
+            args.Add(Tools.Property("AndroidSigningKeyStore", store));
             args.Add("-p:AndroidSigningKeyAlias=" + (Environment.GetEnvironmentVariable("KETTLE_ANDROID_KEY_ALIAS") ?? "kettle"));
             args.Add("-p:AndroidSigningStorePass=env:KETTLE_ANDROID_KEYSTORE_PASS");
             args.Add("-p:AndroidSigningKeyPass=env:KETTLE_ANDROID_KEYSTORE_PASS");
         }
-        var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo("dotnet");
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        var err = p.StandardError.ReadToEndAsync();
-        string stdout = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0)
+        var ran = Tools.Run(psi);
+        if (ran.Code != 0)
         {
             // the errors, not the warnings around them (the whole output when no line says error)
-            string all = stdout + "\n" + err.Result;
+            string all = ran.Output + "\n" + ran.Error;
             var errors = all.Split('\n').Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
             throw new InvalidOperationException("publishing the Android player failed:\n" + (errors.Count > 0 ? string.Join("\n", errors) : all));
         }
@@ -522,12 +515,11 @@ public static class Builder
     {
         string plist = Path.Combine(app, "Info.plist");
         if (!File.Exists(plist) || !File.Exists("/usr/libexec/PlistBuddy")) return null;
-        var psi = new ProcessStartInfo("/usr/libexec/PlistBuddy") { RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo("/usr/libexec/PlistBuddy");
         foreach (var a in new[] { "-c", "Print :CFBundleExecutable", plist }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi)!;
-        string o = p.StandardOutput.ReadToEnd().Trim();
-        p.WaitForExit();
-        return p.ExitCode == 0 && o.Length > 0 ? o : null;
+        var ran = Tools.Run(psi);
+        string o = ran.Output.Trim();
+        return ran.Code == 0 && o.Length > 0 ? o : null;
     }
 
     static void CopyFolder(string from, string to)
@@ -574,20 +566,18 @@ public static class Builder
             // per-target build folders, so two targets on one runtime never share compiled defines
             "--artifacts-path", Path.Combine(engine, ".artifacts", "targets", target.Name),
         };
-        if (scripts != null && Directory.Exists(scripts)) args.Add("-p:KettleGameScripts=" + scripts);
-        if (keep != null) args.Add("-p:KettleGameKeep=" + keep);
-        if (plugins != null) args.Add("-p:KettleGamePlugins=" + plugins);
+        if (scripts != null && Directory.Exists(scripts)) args.Add(Tools.Property("KettleGameScripts", scripts));
+        if (keep != null) args.Add(Tools.Property("KettleGameKeep", keep));
+        if (plugins != null) args.Add(Tools.Property("KettleGamePlugins", plugins));
         // a build to profile keeps Tracy's client (shipped builds leave it out)
         if (Environment.GetEnvironmentVariable("KETTLE_PROFILE_BUILD") == "1") args.Add("-p:KettleProfile=true");
         // the direct GPU back ends (ultra tier) only in a player built for them
         if (target.Quality == "ultra" || Environment.GetEnvironmentVariable("KETTLE_GPU_DIRECT") == "1") args.Add("-p:KettleGpuDirect=true");
-        var psi = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo("dotnet");
         foreach (var a in args) psi.ArgumentList.Add(a);
         WithVsWhere(psi);
-        using var p = Process.Start(psi)!;
-        string stdout = p.StandardOutput.ReadToEnd(), stderr = p.StandardError.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException($"publishing kettle-player for {target.Name} failed:\n{stdout}\n{stderr}");
+        var ran = Tools.Run(psi);
+        if (ran.Code != 0) throw new InvalidOperationException($"publishing kettle-player for {target.Name} failed:\n{ran.Output}\n{ran.Error}");
     }
 }
 

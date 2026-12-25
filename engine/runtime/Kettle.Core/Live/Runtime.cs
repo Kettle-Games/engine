@@ -61,11 +61,12 @@ public sealed partial class Runtime : IDisposable
 
     public void Unload(LiveScene s)
     {
-        for (int i = s.roots.Count - 1; i >= 0; i--) s.Destroy(s.roots[i]);
+        s.DestroyAll();
         s.EndFrame();
         Scenes.Remove(s);
         if (s == persistent) persistent = null;
-        for (int i = 0; i < systems.Count; i++) systems[i].SceneUnloaded(s);
+        for (int i = 0; i < systems.Count; i++) 
+            try { systems[i].SceneUnloaded(s); } catch (Exception e) when (Caught(systems[i], "SceneUnloaded", e)) { }
         SceneManager.Unloaded(s);
     }
 
@@ -90,8 +91,11 @@ public sealed partial class Runtime : IDisposable
     void Loaded(LiveScene s)
     {
         Current = this;
-        Game?.OnSceneLoaded(s);
-        SceneLoaded?.Invoke(s);
+        try { Game?.OnSceneLoaded(s); }
+        catch (Exception e) { Error($"{Game.GetType().Name}.OnSceneLoaded threw {e.GetType().Name}: {e.Message}; the game keeps running", e); }
+        if (SceneLoaded is { } told)
+            foreach (var h in told.GetInvocationList())
+                try { ((Action<LiveScene>)h)(s); } catch (Exception e) { CallbackThrew(h.Target, "Runtime.SceneLoaded", e); }
         SceneJoined(s);
     }
 
@@ -201,12 +205,29 @@ public sealed partial class Runtime : IDisposable
         {
             var l = loads[i];
             if (!l.Step(this)) continue;
-            loads.RemoveAt(i);
+            loads.Remove(l);
             if (l.Scene != null) { Scenes.Add(l.Scene); Loaded(l.Scene); }
         }
     }
 
     // ---- problems ----
+
+    /// <summary>How many script callbacks are running inside one another (Awake making an object whose Awake...).</summary>
+    internal int depth;
+    /// <summary>More callbacks inside one another than any game means, or little stack left for another.</summary>
+    internal bool TooDeep() => depth > 200 || !global::System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack();
+
+    /// <summary>A component of this type, or null (said once) when its constructor or a field's initializer throws.</summary>
+    internal Behaviour TryCreate(ComponentType type)
+    {
+        try { return type.Create(); }
+        catch (Exception e)
+        {
+            var why = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
+            Error($"{type.Name} can't be made: {why.GetType().Name}: {why.Message}; its saved values are kept", why);
+            return null;
+        }
+    }
 
     internal void Fault(Behaviour b, string phase, Exception e) =>
         Error($"{b} threw in {phase}: {e.GetType().Name}: {e.Message}; switched off, the game keeps running", e);
@@ -236,7 +257,7 @@ public sealed partial class Runtime : IDisposable
         Problems.Add(message);
         Log.Error(message);
         // where: the innermost few frames (the error's text stays one line, so repeats fold)
-        if (e.StackTrace is { } trace)
+        if (e?.StackTrace is { } trace)
             Log.Info("  " + string.Join("\n  ", trace.Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(4).Select(l => l.Trim())));
     }
 
@@ -267,7 +288,9 @@ public sealed partial class Runtime : IDisposable
                 foreach (var f in t.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 {
                     if (f.IsLiteral || f.Name.Contains('<') || t.Name.Contains('<')) continue;
-                    statics.Add((f, f.GetValue(null)));
+                    // reading one runs the class's static initializer, which is the game's code
+                    try { statics.Add((f, f.GetValue(null))); }
+                    catch (Exception e) { Error($"{t.Name}'s statics can't be set up: {(e.InnerException ?? e).Message}", e.InnerException ?? e); break; }
                 }
             }
     }
@@ -279,7 +302,8 @@ public sealed partial class Runtime : IDisposable
         if (statics == null) return list;
         foreach (var (f, was) in statics)
         {
-            var now = f.GetValue(null);
+            object now;
+            try { now = f.GetValue(null); } catch (Exception e) when (e is TypeInitializationException or TargetInvocationException) { continue; }
             bool same = was is null ? now is null : (f.FieldType.IsValueType || was is string) ? was.Equals(now) : ReferenceEquals(was, now);
             if (!same) list.Add($"{f.DeclaringType.Name}.{f.Name}");
         }
@@ -295,6 +319,7 @@ public sealed partial class Runtime : IDisposable
         var paths = Scenes.Select(s => s.path).ToList();
         foreach (var s in Scenes.ToList()) Unload(s);
         accumulator = 0;
+        depth = 0;
         if (Game != null) Boot(Game);
         foreach (var p in paths) Load(saved(p), p);
     }
@@ -321,6 +346,19 @@ public sealed class SceneLoad
     internal bool Step(Runtime r)
     {
         if (!parse.IsCompleted) return false;
+        try { return Build(r); }
+        catch (Exception e)
+        {
+            // half a scene isn't loaded: the game keeps the ones it has
+            Error = e.Message;
+            Scene = null;
+            r.Error($"{Path}: {e.GetType().Name}: {e.Message}; the scene isn't loaded", e);
+            return Done = true;
+        }
+    }
+
+    bool Build(Runtime r)
+    {
         if (parse.IsFaulted) { Error = parse.Exception?.InnerException?.Message ?? "failed"; Log.Error($"{Path}: {Error}"); Done = true; return true; }
         var data = parse.Result;
         if (order == null) { order = data.DepthFirst().ToList(); Scene = new LiveScene(r, Path, data.Name ?? Path, seed); }

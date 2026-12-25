@@ -44,14 +44,15 @@ static class McpVerb
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
         using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
         string file = Path.Combine(project, ".kettle", "mcp-http.json");
-        server.ServeHttp(ip, port, token, stop.Token, p =>
+        try { server.ServeHttp(ip, port, token, stop.Token, p =>
         {
             string url = $"http://{(ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? $"[{ip}]" : ip.ToString())}:{p}/mcp";
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file, new System.Text.Json.Nodes.JsonObject { ["url"] = url, ["token"] = token, ["pid"] = Environment.ProcessId }.ToJsonString());
             Console.Error.WriteLine($"kettle mcp: {host.Describe()}; serving MCP over HTTP at {url} (this machine only)");
             Console.Error.WriteLine($"kettle mcp: token {token} (also in {file}); e.g. claude mcp add --transport http kettle {url} --header \"Authorization: Bearer {token}\"");
-        }, host.Idle);
+        }, host.Idle); }
+        catch (System.Net.Sockets.SocketException e) { throw new InvalidOperationException($"--http {at}: the port can't be opened ({e.Message}); another program has it, perhaps another kettle mcp. Port 0 takes any free one"); }
         try { File.Delete(file); } catch (IOException) { }
         Console.Error.WriteLine($"kettle mcp: stopped after {server.Calls} call(s)");
         return 0;
@@ -73,7 +74,10 @@ static class McpVerb
     {
         readonly string[] args;
         readonly CaptureWriter capture;
-        public Session Session { get; private set; }
+        Session session;
+        /// <summary>The open project. None is open only after an `open` that failed and couldn't go back either: the tools
+        /// say so, and `open` is still there.</summary>
+        public Session Session => session ?? throw new InvalidOperationException("no project is open: open one (the open tool, with its folder)");
         ShellHost shells;
         string output;
         readonly Kettle.Shells.ShellInput idle = new() { Pointer = new(-1, -1) };
@@ -88,7 +92,7 @@ static class McpVerb
         /// open (before, the server was left with nothing open, and the next call ended it).</summary>
         public string Open(string folder)
         {
-            string was = Session?.Project.Root;
+            string was = session?.Project.Root;
             if (was != null)
             {
                 try { Project.Load(folder); }
@@ -121,7 +125,7 @@ static class McpVerb
                 folder = copy;
             }
             var s = Session.Open(folder, deterministic: true);
-            Session = s;
+            session = s;
             s.Heard += KeepBetween;
             output = Path.Combine(s.Project.Root, "build", "mcp");
             Directory.CreateDirectory(output);
@@ -145,8 +149,12 @@ static class McpVerb
             string none = $"no editor is sharing {Path.GetFullPath(folder)}: open it with `kettle share --project {folder}` (the editor, " +
                           "with a session tools on this machine can attach to), or give --join HOST:PORT --token T";
             if (!File.Exists(file)) throw new InvalidOperationException(none);
-            var j = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
-            int pid = j["pid"]!.GetValue<int>();
+            System.Text.Json.Nodes.JsonNode j;
+            try { j = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)); }
+            catch (System.Text.Json.JsonException) { j = null; }
+            if (j is not System.Text.Json.Nodes.JsonObject || j["pid"] == null || j["at"] == null || j["token"] == null)
+                throw new InvalidOperationException($"{file} is only half written: is the share still starting? Try again, or start `kettle share` again");
+            int pid = j["pid"].GetValue<int>();
             bool alive;
             try { using var p = System.Diagnostics.Process.GetProcessById(pid); alive = !p.HasExited; }
             catch (ArgumentException) { alive = false; }
@@ -347,7 +355,7 @@ static class McpVerb
         /// <summary>Between calls: a joined copy keeps taking in the session (the game moves on only when asked).</summary>
         public void Idle()
         {
-            if (Session.Client == null) return;
+            if (session?.Client == null) return;
             between = true;
             try { Session.PumpSession(); }
             finally { between = false; }
@@ -364,7 +372,7 @@ static class McpVerb
         void Close()
         {
             shells?.Dispose(); shells = null;
-            Session?.Dispose(); Session = null;
+            session?.Dispose(); session = null;
         }
 
         public void Dispose() => Close();

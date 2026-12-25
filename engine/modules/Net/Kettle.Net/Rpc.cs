@@ -101,7 +101,9 @@ static class RpcTable
         public readonly Dictionary<uint, RpcInfo> ByHash = new();
     }
 
-    static readonly Dictionary<Type, Table> tables = new();
+    // weak: a script's type kept here would keep its whole assembly after a reload
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, Table> tables = new();
+    static RpcTable() => ScriptHandlers.Cache(tables.Clear);
 
     public static RpcInfo Find(Type type, string name) { var t = Of(type); lock (t) return t.ByName.GetValueOrDefault(name); }
     public static RpcInfo Find(Type type, uint hash) { var t = Of(type); lock (t) return t.ByHash.GetValueOrDefault(hash); }
@@ -143,7 +145,7 @@ static class RpcTable
                     t.ByName[m.Name] = info;
                     t.ByHash[info.Hash] = info;
                 }
-            tables[type] = t;
+            tables.AddOrUpdate(type, t);
             return t;
         }
     }

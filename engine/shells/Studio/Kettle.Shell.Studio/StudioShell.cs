@@ -132,6 +132,7 @@ public sealed partial class StudioShell : IShell
         screenW = c.Width;    // points: the canvas's layout space, whatever the UI scale
         screenH = c.Height;
         ui.Begin(c, input);
+        LetGo(input);
         FollowSessionPlay();
         FollowSceneView();
         FollowItem();
@@ -184,6 +185,22 @@ public sealed partial class StudioShell : IShell
         else BrushIdle(input);
         AltPick(input);
         ui.End();
+    }
+
+    /// <summary>Drops a drag whose release was never seen (its panel closed, the view changed under it) or whose frame
+    /// broke off in an exception: nothing goes on following a pointer that has let go.</summary>
+    void LetGo(in ShellInput input)
+    {
+        if (ui.Recovering) chrome.Forget();
+        else if (input.Held || input.Pressed || input.Released) return;
+        dragScene = null; rowDragging = false;
+        if (dragAxis >= 0)
+        {
+            dragAxis = -1;
+            if (k.ActiveScene != null && k.Scene.Contains(dragging)) Commands.Send("unlock " + Ref(dragging));
+            dragging = ObjectId.None;
+        }
+        if (k.Terrain.Drawing) EndStroke();
     }
 
     // ---- focus mode: the shell of docs/EditorLook.md "The shell (decided 2026-12-19)" ----
@@ -404,7 +421,7 @@ public sealed partial class StudioShell : IShell
             case Menu.Preferences: PreferencesPanel(under); break;
             case Menu.Add: AddMenu(leftSlide.Visible ? new Rect(leftShown.Right + PanelGap, below + 12, 0, 0) : under); break;
             case Menu.History:
-                if (!ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
+                if (versionsTitle == null || !ReferenceEquals(versionsOf, k.ActiveScene)) { versionsOf = k.ActiveScene; versionsTitle = FocusChrome.SceneTitle(k.ActiveScene); }
                 Versions.Draw(ui, new Rect(screenW - m - Kettle.Shells.Versions.Width, 62, 0, 0), screenH - below - 70, versionsTitle);
                 break;
             case Menu.People:
@@ -1513,6 +1530,9 @@ public sealed partial class StudioShell : IShell
     bool NoHandles => SelectOnly && Panels == PanelMode.Focus;
     const float SnapStep = 0.25f;
 
+    /// <summary>What the pointer has hold of (checks read it): a gizmo handle ("dragging"), a hierarchy row ("row"), or nothing ("").</summary>
+    public string DragState => dragAxis >= 0 ? "dragging" : rowDragging ? "row" : "";
+
     void ViewInput(in ShellInput input)
     {
         var id = Selected();
@@ -1551,7 +1571,7 @@ public sealed partial class StudioShell : IShell
             }
         }
         if (dragAxis < 0) return;
-        if (!k.Scene.Contains(dragging)) { dragAxis = -1; return; }
+        if (k.ActiveScene == null || !k.Scene.Contains(dragging)) { dragAxis = -1; return; }
         var origin = ScreenOf(dragOrigin);
         switch (dragTool)
         {
@@ -2747,7 +2767,7 @@ public sealed partial class StudioShell : IShell
         }
         else if (f.Swatch.a > 0)
         {
-            if (ui.TextField(edit, f.Id, f.Text, out var t, size: TextSize.Mono, lead: 20)) SetValue(f, "\"" + t.Trim().Replace("\"", "") + "\"");
+            if (ui.TextField(edit, f.Id, f.Text, out var t, size: TextSize.Mono, lead: 20)) SetValue(f, Lines.Text(t.Trim().Replace("\"", "")));
             c.RoundFill(new Rect(edit.X + 7, edit.Center.Y - 7, 14, 14), 4, f.Swatch);
         }
         else Field(edit, f);
@@ -2757,8 +2777,8 @@ public sealed partial class StudioShell : IShell
     void RefreshSettings()
     {
         int seen = k.History.Timeline.Count;
-        if (seen == settingsSeen && ReferenceEquals(settingsOf, k.Scene)) return;
-        settingsSeen = seen; settingsOf = k.Scene;
+        if (seen == settingsSeen && ReferenceEquals(settingsOf, OpenScene)) return;
+        settingsSeen = seen; settingsOf = OpenScene;
         settingsTitle = FocusChrome.SceneTitle(k.ActiveScene);
         settings.Clear();
         if (k.ActiveScene == null) return;
@@ -2947,6 +2967,7 @@ public sealed partial class StudioShell : IShell
     void SetValue(FieldModel f, string value)
     {
         if (f.SetPrefix != null) { SendFileEdit(f.SetPrefix, value); return; }
+        if (HalfTyped(value)) return;
         if (f.Addresses == null) { SendEdit(SetVerb, f.Address, value); return; }
         Commands.Send($"begin {Lines.Quote($"set {f.Label} on {f.Addresses.Length} objects")}");
         foreach (var a in f.Addresses) Commands.Send($"set {a} {value}");
@@ -3171,7 +3192,19 @@ public sealed partial class StudioShell : IShell
         if (ui.TextField(r, f.Id, f.Text, out var text, value.IsNull ? "None" : null) && !(value.IsNull && string.IsNullOrWhiteSpace(text)))
         {
             if (f.Asset != null) text = AssetPath(text.Trim(), f.Asset);   // a name typed for an asset: the file with that name
-            SetValue(f, value.Kind == ValueKind.String ? "\"" + text.Replace("\"", "'") + "\"" : text);
+            SetValue(f, value.Kind == ValueKind.String ? Lines.Text(text) : text);
+        }
+    }
+
+    /// <summary>A list, an object or a quoted text typed only half: refused here (the shell says why), never sent.</summary>
+    bool HalfTyped(string value)
+    {
+        if (value.TrimStart() is not ['[' or '{' or '"', ..]) return false;
+        try { Value.ParseJson(value); return false; }
+        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            Commands.LastRefusal($"\"{value}\" isn't JSON");
+            return true;
         }
     }
 
@@ -3387,7 +3420,7 @@ public sealed partial class StudioShell : IShell
             string cut = name[..len] + "..";
             if (c.Measure(cut) <= width) return cut;
         }
-        return name[..1];
+        return name.Length > 1 ? name[..1] : name;
     }
 
     void Console(Rect area)

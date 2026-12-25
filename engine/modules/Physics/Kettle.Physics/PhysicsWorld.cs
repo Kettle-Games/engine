@@ -117,7 +117,7 @@ namespace Kettle.Physics
             temp = TempAllocator.CreateImplWithMallocFallback(16 * 1024 * 1024);
         }
 
-        public Vector3 Gravity { get => System.Gravity; set => System.Gravity = value; }
+        public Vector3 Gravity { get => System.Gravity; set { if (Sane.Fine(value)) System.Gravity = value; } }
 
         // ---- layer collision matrix ----
         public bool GetLayerCollision(int a, int b) => matrix[(a & 31) * 32 + (b & 31)];
@@ -159,6 +159,7 @@ namespace Kettle.Physics
         }
 
         // ---- bodies ----
+        /// <summary>A body of that shape, pose and mass, or an invalid ID when the world has no room for more.</summary>
         public BodyID CreateBody(Shape shape, Vector3 position, Quaternion rotation, in BodyDesc d, object owner, bool activate = true)
         {
             var motion = d.Motion == Motion.Static ? MotionType.Static : d.Motion == Motion.Kinematic ? MotionType.Kinematic : MotionType.Dynamic;
@@ -181,16 +182,30 @@ namespace Kettle.Physics
                 {
                     bcs.OverrideMassProperties = OverrideMassProperties.CalculateInertia;
                     var mp = new MassProperties { Mass = d.Mass };
+                    if (d.Motion == Motion.Dynamic && !HasMass(shape))
+                    {
+                        // a flat hull weighs nothing: scaling its inertia to the mass makes NaN, so it turns as a small box does
+                        mp.SetMassAndInertiaOfSolidBox(new Vector3(0.1f), 1000);
+                        mp.ScaleToMass(d.Mass);
+                        bcs.OverrideMassProperties = OverrideMassProperties.MassAndInertiaProvided;
+                    }
                     bcs.MassPropertiesOverride = mp;
                 }
             }
             var id = Bodies.CreateAndAddBody(bcs, activate && d.Motion != Motion.Static ? Activation.Activate : Activation.DontActivate);
-            if (id.IsInvalid) throw new InvalidOperationException("Jolt: out of bodies (MaxBodies " + MaxBodies + ")");
+            if (id.IsInvalid) return id;
             owners[id.Index] = owner;
             shapes[id.Index] = shape;
             BodyCount++;
             addedSinceOptimize++;
             return id;
+        }
+
+        static bool HasMass(Shape shape)
+        {
+            shape.GetMassProperties(out var m);
+            return m.Mass > 0 && float.IsFinite(m.Mass) && Turns(m.Inertia.M11) && Turns(m.Inertia.M22) && Turns(m.Inertia.M33);
+            static bool Turns(float i) => i > 0 && float.IsFinite(i);
         }
 
         public void DestroyBody(BodyID id)
@@ -235,9 +250,11 @@ namespace Kettle.Physics
         {
             if (disposed) return;
             disposed = true;
+            ForgetHits();
             System.Dispose();
             jobs.Dispose();
             temp.Dispose();
+            layerFilter.Dispose();
             Alive.Freed();
         }
     }

@@ -31,18 +31,31 @@ public static class GroundGrid
         }
         var faint = Theme.GridLine;
         var strong = faint with { a = MathF.Min(1, faint.a * 2.2f) };
-        for (float x = MathF.Floor(lo0 / step) * step; x <= hi0; x += step)
+        // counted, not summed: far from the origin (an object at 1e30, framed) a step is lost in the rounding, and x += step never ends
+        float x0 = MathF.Floor(lo0 / step) * step, z0 = MathF.Floor(lo1 / step) * step;
+        int nx = Lines(x0, hi0, step), nz = Lines(z0, hi1, step);
+        for (int i = 0; i < nx; i++)
         {
+            float x = x0 + i * step;
             bool axis = MathF.Abs(x) < step / 2;
             if (cam.Segment(new Vector3(x, 0, lo1), new Vector3(x, 0, hi1), out var s0, out var s1))
                 c.Line(s0, s1, axis ? Theme.AxisZ : Major(x, step) ? strong : faint);
         }
-        for (float z = MathF.Floor(lo1 / step) * step; z <= hi1; z += step)
+        for (int i = 0; i < nz; i++)
         {
+            float z = z0 + i * step;
             bool axis = MathF.Abs(z) < step / 2;
             if (cam.Segment(new Vector3(lo0, 0, z), new Vector3(hi0, 0, z), out var s0, out var s1))
                 c.Line(s0, s1, axis ? Theme.AxisX : Major(z, step) ? strong : faint);
         }
+    }
+
+    /// <summary>How many grid lines from <paramref name="lo"/> to <paramref name="hi"/>: none where a step no longer
+    /// moves the number (or it isn't one).</summary>
+    static int Lines(float lo, float hi, float step)
+    {
+        float n = (hi - lo) / step;
+        return n >= 0 && n < 4096 && lo + step > lo && hi + step > hi ? (int)n + 1 : 0;
     }
 
     static bool Major(float v, float step) => MathF.Abs(MathF.IEEERemainder(v, step * 5)) < step / 2;

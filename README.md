@@ -26,6 +26,7 @@ beside the engine (or listed in `KETTLE_GAMES`); `KETTLE_MEADOW` and `KETTLE_BAR
 |---|---|
 | **Taking over**: what to read, the user's standing decisions, the lanes and the workflow | [docs/Working.md](docs/Working.md) |
 | **The goals**: Kettle's flagship features, why our own engine, the costs | [docs/Goals.md](docs/Goals.md) |
+| What the human makes and how Kettle keeps it (authored vs derived files) | [docs/Authorship.md](docs/Authorship.md) |
 | **Waiting on you**: decisions, things only you can do, defaults to overturn | [engine/QUESTIONS.md](engine/QUESTIONS.md) (top) |
 | **The plan**: layers, formats, milestones and their checks | [engine/PLAN.md](engine/PLAN.md) |
 | **What works today**: per milestone, with pictures; what runs on each platform | [engine/STATUS.md](engine/STATUS.md) |
@@ -42,6 +43,7 @@ beside the engine (or listed in `KETTLE_GAMES`); `KETTLE_MEADOW` and `KETTLE_BAR
 | Shells: what an editor interface may use, the check, and starting a new one from the template | [docs/Shells.md](docs/Shells.md) |
 | Terrain editing (goal 11) | [docs/TerrainEditor.md](docs/TerrainEditor.md) |
 | UI (goal 11) | [docs/UI.md](docs/UI.md) |
+| Unity compatibility: the feature matrix and design questions | [docs/UnityCompat.md](docs/UnityCompat.md) |
 | File formats (version 1; version 2 is in the plan, §6) | [docs/Formats.md](docs/Formats.md) |
 | Shaders a game can use and extend, and its own surface details | [engine/docs/Shaders.md](engine/docs/Shaders.md) |
 | Replacing `main` with Kettle: what changes, the options, the checklist | [engine/docs/ReplacingMain.md](engine/docs/ReplacingMain.md) |

@@ -62,7 +62,8 @@ public sealed partial class Runtime
     /// <summary>Every asset field set for now takes back its value from before (at Stop and Play).</summary>
     void PutBackForNow()
     {
-        for (int i = 0; i < systems.Count; i++) systems[i].PutBackForNow();   // terrain strokes made for now
+        for (int i = 0; i < systems.Count; i++)    // terrain strokes made for now
+            try { systems[i].PutBackForNow(); } catch (Exception e) when (Caught(systems[i], "PutBackForNow", e)) { }
         if (forNow.Count == 0) return;
         foreach (var (path, field, before) in forNow) SetLoaded(path, field, before);
         forNow.Clear();

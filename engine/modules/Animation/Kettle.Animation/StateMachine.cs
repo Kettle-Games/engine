@@ -134,6 +134,7 @@ namespace Kettle.Animation
 
         /// <summary>True if a parameter with this name exists.</summary>
         public bool HasParameter(string name) => name != null && _paramIndex.ContainsKey(name);
+        public bool HasState(string name) => name != null && _stateIndex.ContainsKey(name);
         public void SetFloat(string name, float value) => _params[ParamIndex(name)].F = value;
         public float GetFloat(string name) => _params[ParamIndex(name)].F;
         public void SetBool(string name, bool value) => _params[ParamIndex(name)].B = value;
@@ -243,8 +244,8 @@ namespace Kettle.Animation
             _fading = false; _from = -1;
             Enter(StateIndex(state));
             State s = _states[_cur];
-            s.N = s.PrevN = normalizedTime;
-            s.Fresh = normalizedTime <= 0f;
+            s.N = s.PrevN = float.IsFinite(normalizedTime) ? normalizedTime : 0f;
+            s.Fresh = s.N <= 0f;
         }
 
         /// <summary>Crossfades to a state over <paramref name="duration"/> seconds, from whatever is playing now.</summary>
@@ -281,6 +282,7 @@ namespace Kettle.Animation
             _rootDelta = Vector3.Zero;
             if (_states.Count == 0) { output.SetBind(Skeleton); RootDelta = _rootDelta; return; }
             if (_cur < 0) Enter(_default);
+            if (!float.IsFinite(dt)) dt = 0f;   // (a NaN speed would leave the states' times NaN from then on)
 
             float w = 1f;
             if (_fading)
@@ -288,8 +290,10 @@ namespace Kettle.Animation
                 _fadeT += dt;
                 w = _fadeDur > 0f ? Math.Min(1f, _fadeT / _fadeDur) : 1f;
                 if (_from >= 0) Advance(_states[_from], dt, 1f - w);
+                if (_cur < 0) Enter(_default);
             }
             Advance(_states[_cur], dt, w);
+            if (_cur < 0) Enter(_default);   // an event's listener called Reset
             if (_fading && w >= 1f) { _fading = false; _from = -1; }
 
             CheckTransitions();
@@ -385,7 +389,8 @@ namespace Kettle.Animation
             s.Fresh = false;
             s.PrevN = s.N;
             float len = Length(s);
-            s.N += dt * s.Speed / (len > 1e-6f ? len : 1f);
+            float n = s.N + dt * s.Speed / (len > 1e-6f ? len : 1f);
+            if (MathF.Abs(n) < 1e9f) s.N = n;   // past counting (an endless speed) it stands still
 
             if (s.Clip != null) { Process(s.Clip, prev, s.N, weight, true); return; }
             BlendPair(s, out int i, out int j, out float bw);

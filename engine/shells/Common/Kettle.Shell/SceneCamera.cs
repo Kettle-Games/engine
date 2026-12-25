@@ -206,6 +206,7 @@ public sealed class SceneCamera
     /// <summary>Moves (eased, over 0.15 s) to look at a sphere at <paramref name="centre"/> of <paramref name="radius"/>.</summary>
     public void Frame(Vector3 centre, float radius, bool instant = false)
     {
+        if (!float.IsFinite(centre.X + centre.Y + centre.Z) || !float.IsFinite(radius * 1000)) return;   // no view holds it, and the camera wouldn't come back
         radius = MathF.Max(radius, 0.25f);
         fromPivot = Pivot; fromDistance = Distance; fromZoom = Zoom2D;
         toPivot = centre;
@@ -319,7 +320,8 @@ public sealed class SceneCamera
     {
         if (MathF.Abs(ray.dir.Y) < 1e-5f) return null;
         float t = (height - ray.from.Y) / ray.dir.Y;
-        return t < 0 ? null : ray.from + ray.dir * t;
+        var at = ray.from + ray.dir * t;
+        return t >= 0 && float.IsFinite(at.X + at.Z) ? at : null;   // a camera at the far end of what a float holds has no ground
     }
 
     /// <summary>The point on the ground (y = 0) under a screen point.</summary>

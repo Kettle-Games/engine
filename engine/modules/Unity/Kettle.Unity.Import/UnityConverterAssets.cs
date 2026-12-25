@@ -70,22 +70,24 @@ public sealed partial class UnityConverter
 
     void ConvertReferencedAssets()
     {
-        while (dataToWrite.TryDequeue(out var unityPath))
-        {
-            if (unityPath.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)) { WriteMaterial(unityPath); continue; }
-            if (MeshAsset(unityPath) is { } meshObj) { WriteMesh(unityPath, meshObj); continue; }
-            var main = DataObject(unityPath, out string type);
-            if (main == null) continue;
-            var fields = SavedFields(null, type, (YMap)main.Body);   // may ask for more
-            var doc = Value.Object(
-                ("kettle", Value.Of("asset")), ("version", Value.Of(1)), ("type", Value.Of(type)),
-                ("name", Value.Of(main.Body["m_Name"]?.Text ?? Path.GetFileNameWithoutExtension(unityPath))),
-                ("fields", Value.Object(fields)));
-            string target = Path.Combine(Out, unityPath);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.WriteAllText(target, Pretty(doc.ToJson()) + "\n");
-            Report.Count("data asset");
-        }
+        while (dataToWrite.TryDequeue(out var unityPath)) Attempt("asset", unityPath, () => WriteAsset(unityPath));
+    }
+
+    void WriteAsset(string unityPath)
+    {
+        if (unityPath.EndsWith(".mat", StringComparison.OrdinalIgnoreCase)) { WriteMaterial(unityPath); return; }
+        if (MeshAsset(unityPath) is { } meshObj) { WriteMesh(unityPath, meshObj); return; }
+        var main = DataObject(unityPath, out string type);
+        if (main == null) return;
+        var fields = SavedFields(null, type, (YMap)main.Body);   // may ask for more
+        var doc = Value.Object(
+            ("kettle", Value.Of("asset")), ("version", Value.Of(1)), ("type", Value.Of(type)),
+            ("name", Value.Of(main.Body["m_Name"]?.Text ?? Path.GetFileNameWithoutExtension(unityPath))),
+            ("fields", Value.Object(fields)));
+        string target = Path.Combine(Out, unityPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, Pretty(doc.ToJson()) + "\n");
+        Report.Count("data asset");
     }
 
     /// <summary>The Mesh an .asset holds as its main object (Bards' generated tree and prop LODs), else null.</summary>
@@ -178,7 +180,7 @@ public sealed partial class UnityConverter
                 if (z > a) return t[(a + 1)..z];
             }
         }
-        catch (IOException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return null;
     }
 
@@ -194,7 +196,7 @@ public sealed partial class UnityConverter
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             if (unityPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || unityPath.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
                 || unityPath.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase))
-                File.Copy(source, target, overwrite: true);
+                ProjectFiles.Copy(source, target);
             else
             {
                 var image = StbImageSharp.ImageResult.FromMemory(File.ReadAllBytes(source), StbImageSharp.ColorComponents.RedGreenBlueAlpha);
@@ -204,7 +206,7 @@ public sealed partial class UnityConverter
             }
             Report.Count("picture");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        catch (Exception e) when (ProjectFiles.OneFiles(e))   // the picture readers throw anything on a damaged file
         {
             Report.Skip("picture", $"{unityPath}: {e.Message}");
             path = null;
@@ -239,9 +241,13 @@ public sealed partial class UnityConverter
     {
         string meta = Project.FullPath(unityPath) + ".meta";
         if (!File.Exists(meta)) return null;
-        var text = new StringBuilder("--- !u!1 &1\nMeta:\n");
-        foreach (var line in File.ReadLines(meta)) text.Append("  ").Append(line).Append('\n');
-        return UnityYaml.Read(text.ToString(), meta).FirstOrDefault()?.Body;
+        try
+        {
+            var text = new StringBuilder("--- !u!1 &1\nMeta:\n");
+            foreach (var line in File.ReadLines(meta)) text.Append("  ").Append(line).Append('\n');
+            return UnityYaml.Read(text.ToString(), unityPath + ".meta").FirstOrDefault()?.Body;
+        }
+        catch (Exception e) when (ProjectFiles.OneFiles(e)) { Project.Problems.TryAdd(unityPath + ".meta", e.Message); return null; }   // its picture comes over with the defaults
     }
 
     /// <summary>Everything in a Resources folder that Kettle loads (data assets and pictures), and resources.json,
@@ -256,18 +262,21 @@ public sealed partial class UnityConverter
             string name = unityPath[(at + "/Resources/".Length)..];
             name = name[..^Path.GetExtension(name).Length];
             string path = null;
-            if (IsPicture(unityPath)) { path = Picture(unityPath); if (path != null) SpriteSidecar(unityPath, path, SpriteId); }
-            else if (unityPath.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) && DataScript(unityPath) != null)
+            Attempt("resource", unityPath, () =>
             {
-                if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);
-                path = unityPath;
-            }
-            // a shader is found by the name it declares: "shader:Bards/Inspiration Glow" (the renderer's Shader.Find)
-            else if (unityPath.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) && DeclaredShaderName(unityPath) is { } shader)
-                path = "shader:" + shader;
+                if (IsPicture(unityPath)) { path = Picture(unityPath); if (path != null) SpriteSidecar(unityPath, path, SpriteId); }
+                else if (unityPath.EndsWith(".asset", StringComparison.OrdinalIgnoreCase) && DataScript(unityPath) != null)
+                {
+                    if (dataAsked.Add(unityPath)) dataToWrite.Enqueue(unityPath);
+                    path = unityPath;
+                }
+                // a shader is found by the name it declares: "shader:Bards/Inspiration Glow" (the renderer's Shader.Find)
+                else if (unityPath.EndsWith(".shader", StringComparison.OrdinalIgnoreCase) && DeclaredShaderName(unityPath) is { } shader)
+                    path = "shader:" + shader;
+            });
             if (path != null) names.TryAdd(name, path);
         }
-        ConvertTmpFont(names);
+        Attempt("TMP default font", "TMP Settings", () => ConvertTmpFont(names));
         if (names.Count == 0) return;
         var doc = Value.Object(("kettle", Value.Of("resources")), ("version", Value.Of(1)),
             ("names", Value.Object(names.Select(kv => new KeyValuePair<string, Value>(kv.Key, Value.Of(kv.Value))).ToList())));

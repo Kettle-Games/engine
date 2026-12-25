@@ -4,7 +4,7 @@
 name: engine
 on:
   push:
-    branches: [main, editor, render, net, unity, split]
+    branches: [main, editor, render, net, unity, split, reliability]
   workflow_dispatch:
     inputs:
       linux:

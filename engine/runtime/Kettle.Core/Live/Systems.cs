@@ -14,8 +14,14 @@ public interface IRuntimeSystem
     /// <summary>A command wrote a live field, or moved an object to a new parent (field "parent"). Scripts' own writes
     /// aren't reported.</summary>
     void FieldWritten(Behaviour b, string field) { }
+    /// <summary>An object is about to leave its parent for another (a script's SetParent, or a command); once it has,
+    /// <see cref="FieldWritten"/> says "parent".</summary>
+    void Reparenting(Entity e) { }
     /// <summary>A scene left the runtime (its components were already disabled and destroyed).</summary>
     void SceneUnloaded(LiveScene scene) { }
+    /// <summary>The runtime is done (its scenes unloaded): a system that is some static's current one lets go of it, or it
+    /// would keep the game, and through it the scripts' code.</summary>
+    void RuntimeDone() { }
     /// <summary>Stop or Play: edits made for now (Live edit off) go back to how they were, as asset fields do.</summary>
     void PutBackForNow() { }
     /// <summary>What the system holds, as named counts (a long run's census: anything that only grows is a leak).</summary>
@@ -44,7 +50,20 @@ public sealed partial class Runtime
 
     internal void Written(Behaviour b, string field)
     {
-        for (int i = 0; i < systems.Count; i++) systems[i].FieldWritten(b, field);
+        for (int i = 0; i < systems.Count; i++) 
+            try { systems[i].FieldWritten(b, field); } catch (Exception e) when (Caught(systems[i], "FieldWritten", e)) { }
+    }
+
+    void SystemsDone()
+    {
+        for (int i = 0; i < systems.Count; i++)
+            try { systems[i].RuntimeDone(); } catch (Exception e) when (Caught(systems[i], "RuntimeDone", e)) { }
+    }
+
+    internal void Reparenting(Entity e)
+    {
+        for (int i = 0; i < systems.Count; i++)
+            try { systems[i].Reparenting(e); } catch (Exception x) when (Caught(systems[i], "Reparenting", x)) { }
     }
 
     public T System<T>() where T : class, IRuntimeSystem

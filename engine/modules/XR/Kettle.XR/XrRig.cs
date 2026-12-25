@@ -79,7 +79,8 @@ public sealed class XrRig : IRuntimeSystem
     /// <summary>Frames both eyes went to the headset.</summary>
     public long EyesSubmitted { get; private set; }
 
-    internal XrRig() { Current = this; }
+    readonly Runtime runtime;
+    internal XrRig(Runtime runtime) { this.runtime = runtime; Current = this; }
 
     /// <summary>The origin's world transform (identity without an <see cref="XrOrigin"/>).</summary>
     public Matrix4x4 OriginMatrix
@@ -93,11 +94,12 @@ public sealed class XrRig : IRuntimeSystem
         }
     }
 
-    static XrOrigin Origin
+    /// <summary>This game's origin: another runtime in the process (a check's, a thumbnail's) has its own.</summary>
+    XrOrigin Origin
     {
         get
         {
-            for (int i = 0; i < origins.Count; i++) if (!origins[i].isDestroyed && origins[i].enabled) return origins[i];
+            for (int i = 0; i < origins.Count; i++) if (!origins[i].isDestroyed && origins[i].enabled && origins[i].entity.scene?.runtime == runtime) return origins[i];
             return null;
         }
     }
@@ -171,6 +173,8 @@ public sealed class XrRig : IRuntimeSystem
         s.EndFrame();
     }
 
+    void IRuntimeSystem.RuntimeDone() { if (Current == this) Current = null; }
+
     void IRuntimeSystem.SceneUnloaded(LiveScene scene)
     {
         for (int i = origins.Count - 1; i >= 0; i--) if (origins[i].isDestroyed) origins.RemoveAt(i);
@@ -183,6 +187,6 @@ public static class XrModule
     public static XrRig Register(Runtime runtime)
     {
         runtime.Types.Register<XrOrigin>();
-        return runtime.Add(new XrRig());
+        return runtime.Add(new XrRig(runtime));
     }
 }

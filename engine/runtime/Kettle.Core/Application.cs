@@ -64,7 +64,9 @@ public static class Application
     {
         if (focused == isFocused) return;
         isFocused = focused;
-        focusChanged?.Invoke(focused);
+        if (focusChanged is not { } told) return;
+        foreach (var h in told.GetInvocationList())
+            try { ((Action<bool>)h)(focused); } catch (Exception e) { Runtime.CallbackThrew(h.Target, "Application.focusChanged", e); }
     }
 
     /// <summary>The host's word that the game is closing (raises <see cref="quitting"/> once).</summary>
@@ -72,7 +74,9 @@ public static class Application
     {
         var q = quitting;
         quitting = null;
-        q?.Invoke();
+        if (q == null) return;
+        foreach (var h in q.GetInvocationList())   // each on its own: one may be a game's own save
+            try { ((Action)h)(); } catch (Exception e) { Runtime.CallbackThrew(h.Target, "Application.quitting", e); }
     }
 
     public static string UserFolder(string name)

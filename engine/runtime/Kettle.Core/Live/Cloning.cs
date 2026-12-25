@@ -16,7 +16,10 @@ namespace Kettle;
 static class Cloning
 {
     const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-    static readonly Dictionary<Type, (FieldInfo[] fields, PropertyInfo[] properties)> plans = new();
+    sealed record Copied(FieldInfo[] Fields, PropertyInfo[] Properties);
+    // weak: a script's type kept here would keep its whole assembly after a reload
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, Copied> plans = new();
+    static Cloning() => ScriptHandlers.Cache(plans.Clear);
     static readonly Lock gate = new();
     static readonly MethodInfo memberwiseClone = typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)!;
     static readonly HashSet<string> skipped = new(StringComparer.Ordinal) {
@@ -101,7 +104,7 @@ static class Cloning
     /// properties, from the type up to <see cref="Behaviour"/>.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "behaviour types keep their fields (ComponentType.Members); properties of Kettle's own are kept by the module")]
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "as above, for the base classes")]
-    static (FieldInfo[], PropertyInfo[]) Plan(Type type)
+    static Copied Plan(Type type)
     {
         lock (gate)
         {
@@ -118,8 +121,8 @@ static class Cloning
                         && !skipped.Contains(p.Name) && !p.GetMethod.IsStatic)
                         properties.Add(p);
             }
-            plan = (fields.ToArray(), properties.ToArray());
-            plans[type] = plan;
+            plan = new Copied(fields.ToArray(), properties.ToArray());
+            plans.AddOrUpdate(type, plan);
             return plan;
         }
     }

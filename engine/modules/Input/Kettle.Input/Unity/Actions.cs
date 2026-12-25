@@ -228,7 +228,7 @@ public sealed class InputAction : IDisposable
         bool wasActive = phase is InputActionPhase.Started or InputActionPhase.Performed;
         enabled = false;
         InputSystem.Enabled(this, false);
-        if (wasActive) { phase = InputActionPhase.Canceled; canceled?.Invoke(new CallbackContext(this)); }
+        if (wasActive) { phase = InputActionPhase.Canceled; InputSystem.Raise(canceled, new CallbackContext(this)); }
         phase = InputActionPhase.Disabled;
         value = Vector2.Zero; magnitude = 0; pressed = wasPressed = false;
     }
@@ -300,18 +300,18 @@ public sealed class InputAction : IDisposable
         if (pressedThisFrame)
         {
             phase = InputActionPhase.Started;
-            started?.Invoke(new CallbackContext(this));
+            InputSystem.Raise(started, new CallbackContext(this));
         }
         if (performedThisFrame)
         {
             phase = InputActionPhase.Performed;
-            performed?.Invoke(new CallbackContext(this));
+            InputSystem.Raise(performed, new CallbackContext(this));
             InputSystem.ActionChanged(this, InputActionChange.ActionPerformed);
         }
         if (releasedThisFrame)
         {
             phase = InputActionPhase.Canceled;
-            canceled?.Invoke(new CallbackContext(this));
+            InputSystem.Raise(canceled, new CallbackContext(this));
             phase = InputActionPhase.Waiting;
         }
     }
@@ -482,11 +482,11 @@ public sealed class InputActionAsset : ScriptableObject
                 InputAction.CompositeSyntax? composite = null;
                 foreach (var b in bj.EnumerateArray())
                 {
-                    if (!byName.TryGetValue(Str(b, "action"), out var action)) continue;
-                    bool isComposite = b.TryGetProperty("isComposite", out var ic) && ic.GetBoolean();
-                    bool isPart = b.TryGetProperty("isPartOfComposite", out var ip) && ip.GetBoolean();
-                    if (isComposite) composite = action.AddCompositeBinding(Str(b, "path"), Str(b, "interactions"), Str(b, "processors"));
-                    else if (isPart && composite is { } c) c.With(Str(b, "name"), Str(b, "path"), Str(b, "groups"));
+                    if (Str(b, "action") is not { } of || !byName.TryGetValue(of, out var action)) continue;
+                    bool isComposite = b.TryGetProperty("isComposite", out var ic) && ic.ValueKind == JsonValueKind.True;
+                    bool isPart = b.TryGetProperty("isPartOfComposite", out var ip) && ip.ValueKind == JsonValueKind.True;
+                    if (isComposite) composite = action.AddCompositeBinding(Str(b, "path") ?? "", Str(b, "interactions"), Str(b, "processors"));
+                    else if (isPart && composite is { } c) c.With(Str(b, "name") ?? "", Str(b, "path"), Str(b, "groups"));
                     else { composite = null; action.AddBinding(Str(b, "path"), Str(b, "interactions"), Str(b, "processors"), Str(b, "groups")); }
                 }
             }
@@ -512,8 +512,14 @@ public sealed class InputActionAsset : ScriptableObject
         int n = 0;
         foreach (var f in Directory.EnumerateFiles(folder, "*.inputactions", SearchOption.AllDirectories))
         {
-            FromJson(File.ReadAllText(f)).Register(Path.GetFileNameWithoutExtension(f));
-            n++;
+            try
+            {
+                FromJson(File.ReadAllText(f)).Register(Path.GetFileNameWithoutExtension(f));
+                n++;
+            }
+            // (InvalidOperationException: JSON of another shape than Unity's)
+            catch (Exception e) when (e is JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
+            { Log.Warn($"input actions {f}: {e.Message}"); }
         }
         return n;
     }
@@ -633,7 +639,7 @@ public struct DeltaStateEvent : IInputEventTypeInfo { }
 /// <summary>The Input System's statics (Unity's InputSystem): enabled actions, device and action callbacks.</summary>
 public static class InputSystem
 {
-    static readonly List<InputAction> enabledActions = new();
+    static readonly List<InputAction> enabledActions = new(), evaluating = new();
     static bool hooked;
 
     /// <summary>Raised once a frame for each device whose state changed (Kettle has no per-change events).</summary>
@@ -651,15 +657,32 @@ public static class InputSystem
     public static IReadOnlyList<InputDevice> devices => Gamepad.current != null
         ? new InputDevice[] { Keyboard.current, Mouse.current, Gamepad.current } : new InputDevice[] { Keyboard.current, Mouse.current };
 
+    // The frame's input is read outside the phases that switch a throwing script off, so each handler is called on its
+    // own here: one that throws stops itself, not the other handlers, the other actions and the frame. (Walking the
+    // delegate this way allocates nothing.)
+    internal static void Raise<T>(Action<T> handlers, T value)
+    {
+        foreach (var h in Delegate.EnumerateInvocationList(handlers))
+            try { h(value); }
+            catch (Exception e) { Runtime.CallbackThrew(h.Target, "an input callback", e); }
+    }
+
+    static void Raise<T, U>(Action<T, U> handlers, T value, U second)
+    {
+        foreach (var h in Delegate.EnumerateInvocationList(handlers))
+            try { h(value, second); }
+            catch (Exception e) { Runtime.CallbackThrew(h.Target, "an input callback", e); }
+    }
+
     internal static void Enabled(InputAction action, bool on)
     {
         Hook();
         if (on) { if (!enabledActions.Contains(action)) enabledActions.Add(action); }
         else enabledActions.Remove(action);
-        onActionChange?.Invoke(action, on ? InputActionChange.ActionEnabled : InputActionChange.ActionDisabled);
+        Raise(onActionChange, action, on ? InputActionChange.ActionEnabled : InputActionChange.ActionDisabled);
     }
 
-    internal static void ActionChanged(InputAction action, InputActionChange change) => onActionChange?.Invoke(action, change);
+    internal static void ActionChanged(InputAction action, InputActionChange change) => Raise(onActionChange, action, change);
 
     /// <summary>Fills <paramref name="actions"/> with the enabled actions (cleared first); returns how many.</summary>
     public static int ListEnabledActions(List<InputAction> actions)
@@ -673,12 +696,12 @@ public static class InputSystem
     /// <summary>Makes <see cref="Gamepad.current"/> present without a real one (tests and scripted runs).</summary>
     public static T AddDevice<T>() where T : InputDevice
     {
-        if (typeof(T) == typeof(Gamepad)) { Gamepad.simulated = true; Gamepad.pad.Name(); onDeviceChange?.Invoke(Gamepad.current, InputDeviceChange.Added); }
+        if (typeof(T) == typeof(Gamepad)) { Gamepad.simulated = true; Gamepad.pad.Name(); Raise(onDeviceChange, Gamepad.current, InputDeviceChange.Added); }
         return (T)(InputDevice)(typeof(T) == typeof(Keyboard) ? Keyboard.current : typeof(T) == typeof(Mouse) ? Mouse.current : Gamepad.pad);
     }
     public static void RemoveDevice(InputDevice device)
     {
-        if (device is Gamepad && Gamepad.simulated) { Gamepad.simulated = false; onDeviceChange?.Invoke(device, InputDeviceChange.Removed); }
+        if (device is Gamepad && Gamepad.simulated) { Gamepad.simulated = false; Raise(onDeviceChange, device, InputDeviceChange.Removed); }
     }
 
     static bool padWas;
@@ -714,13 +737,16 @@ public static class InputSystem
     public static void Update()
     {
         bool pad = Gamepad.current != null;
-        if (pad != padWas) { padWas = pad; Gamepad.pad.Name(); onDeviceChange?.Invoke(Gamepad.pad, pad ? InputDeviceChange.Added : InputDeviceChange.Removed); }
+        if (pad != padWas) { padWas = pad; Gamepad.pad.Name(); Raise(onDeviceChange, Gamepad.pad, pad ? InputDeviceChange.Added : InputDeviceChange.Removed); }
         if (onEvent != null)
         {
-            if (Devices.keyboardActive) onEvent(new InputEventPtr(Keyboard.current), Keyboard.current);
-            if (Devices.mouseActive) onEvent(new InputEventPtr(Mouse.current), Mouse.current);
-            if (Devices.padActive && pad) onEvent(new InputEventPtr(Gamepad.pad), Gamepad.pad);
+            if (Devices.keyboardActive) Raise(onEvent, new InputEventPtr(Keyboard.current), Keyboard.current);
+            if (Devices.mouseActive) Raise(onEvent, new InputEventPtr(Mouse.current), Mouse.current);
+            if (Devices.padActive && pad) Raise(onEvent, new InputEventPtr(Gamepad.pad), Gamepad.pad);
         }
-        for (int i = 0; i < enabledActions.Count; i++) enabledActions[i].Evaluate(raise: true);
+        // a handler may switch actions on or off: those on as the frame began are read, each once
+        evaluating.Clear();
+        evaluating.AddRange(enabledActions);
+        for (int i = 0; i < evaluating.Count; i++) if (evaluating[i].enabled) evaluating[i].Evaluate(raise: true);
     }
 }

@@ -105,12 +105,19 @@ public sealed partial class LiveScene
 
     void Resume(Coroutine c)
     {
+        if (runtime.TooDeep())   // one that starts itself, or yields itself, without end (a stack overflow can't be caught)
+        {
+            runtime.Error($"{c.owner} coroutine is started from inside itself, too deep; that coroutine stopped", null);
+            c.done = true;
+            return;
+        }
         c.waitingOn = null;
         c.wakeAt = 0;
         c.lastFrame = runtime.Frame;
         bool more;
         var was = runtime.running;
         runtime.running = c.owner;
+        runtime.depth++;
         try { more = c.routine.MoveNext(); }
         catch (Exception e)
         {
@@ -118,7 +125,7 @@ public sealed partial class LiveScene
             c.done = true;
             return;
         }
-        finally { runtime.running = was; }
+        finally { runtime.running = was; runtime.depth--; }
         if (!more) { c.done = true; return; }
         switch (c.routine.Current)
         {

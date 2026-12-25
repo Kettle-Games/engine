@@ -23,6 +23,7 @@ sealed class McpHttp(TcpListener listener, string token)
         {
             TcpClient c;
             try { c = listener.AcceptTcpClient(); }
+            catch (SocketException) when (!Queue.IsAddingCompleted) { Thread.Sleep(10); continue; }   // that one caller gave up before it was taken
             catch (Exception e) when (e is SocketException or ObjectDisposedException or InvalidOperationException) { return; }
             new Thread(() => Connection(c)) { IsBackground = true, Name = "mcp http connection" }.Start();
         }
@@ -86,7 +87,7 @@ sealed class McpHttp(TcpListener listener, string token)
     static bool Loopback(string authority)
     {
         string h = authority;
-        if (h.StartsWith('[')) h = h[1..h.IndexOf(']')];
+        if (h.StartsWith('[')) { int end = h.IndexOf(']'); if (end < 0) return false; h = h[1..end]; }
         else if (h.LastIndexOf(':') is int i and > 0) h = h[..i];
         return h.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (IPAddress.TryParse(h, out var a) && IPAddress.IsLoopback(a));
     }

@@ -59,7 +59,9 @@ public sealed partial class SceneRenderer
     void BuildGraph(int bloomLevels, bool dof, bool taa)
     {
         if (graph != null) { Device.WaitIdle(); graph.Dispose(); }
-        builtBloom = bloomLevels; builtDof = dof; builtOutput = ActiveOutput;
+        bloomLevels = Math.Max(0, bloomLevels);
+        builtBloom = -1;   // until it's whole: a texture that can't be made leaves a graph to make again, not to draw with
+        builtDof = dof; builtOutput = ActiveOutput;
         graph = new RenderGraph(Device);
         builtScale = ClampedScale;
         hdr = graph.Scaled("hdr", GpuFormat.Rgba16F);
@@ -137,6 +139,7 @@ public sealed partial class SceneRenderer
             result = output;
         }
         CompileGraph();
+        builtBloom = bloomLevels;
     }
 
     /// <summary>Gathered while walking the scene.</summary>

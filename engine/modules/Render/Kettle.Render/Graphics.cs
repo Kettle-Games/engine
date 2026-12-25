@@ -121,7 +121,11 @@ public static class Graphics
     static BlitCommand[] blitQueue = new BlitCommand[4];
     static int blitCount;
     // the game's scripts let go (its runtime disposed): its queued blits, and their materials, go too
-    static Graphics() => ScriptHandlers.Owner(_ => { BlitsRan(); blitRuntime.SetTarget(null); });
+    static Graphics() => ScriptHandlers.Owner(_ =>
+    {
+        BlitsRan(); blitRuntime.SetTarget(null);
+        Array.Clear(queue); count = 0; worldCount = 0; frame = -1; runtime = null;   // and its queued draws: their cameras, materials
+    });
     static readonly WeakReference<Runtime> blitRuntime = new(null);   // weak: a finished game's runtime (its scenes, its scripts) isn't kept by a blit
 
     /// <summary>The blits asked for since the screen's renderer last ran them, in order: it runs them before it draws

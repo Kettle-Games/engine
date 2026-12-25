@@ -243,7 +243,11 @@ public sealed class ParticleSystem : Behaviour
             if (emissionEnabled)
             {
                 owed += rateOverTime.Evaluate(t, Random()) * dt;
-                while (owed >= 1) { owed -= 1; Spawn(null); }
+                if (!float.IsFinite(owed)) owed = owed > 0 ? maxParticles : 0;
+                // no more than it holds: a huge rate would count down for ever (past 2^24, less one is the same float)
+                float whole = MathF.Floor(owed);
+                owed -= whole;
+                for (int n = (int)MathF.Min(whole, maxParticles - count); n > 0; n--) Spawn(null);
             }
             elapsed += dt;
             if (elapsed >= duration)

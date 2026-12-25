@@ -117,8 +117,8 @@ public sealed partial class SceneRenderer
             return had.tex;
         }
         using var _ = textureZone.Begin();
-        had.tex?.Dispose();
         var tex = Device.CreateTexture(t.width, t.height, GpuFormat.Rgba8, t.Pixels, string.IsNullOrEmpty(t.name) ? "data" : t.name);
+        Retire(had.tex);
         linearTextures[t] = (tex, t.version);
         return tex;
     }
@@ -129,7 +129,6 @@ public sealed partial class SceneRenderer
     {
         if (floatTextures.TryGetValue(t, out var had) && had.version == t.version) return had.tex;
         using var _ = textureZone.Begin();
-        had.tex?.Dispose();
         int n = t.width * t.height;
         var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(n * 8);   // heights again after each sculpt: not a new array
         var halves = MemoryMarshal.Cast<byte, Half>(bytes.AsSpan(0, n * 8));
@@ -138,6 +137,7 @@ public sealed partial class SceneRenderer
         GpuTexture tex;
         try { tex = Device.CreateTexture(t.width, t.height, GpuFormat.Rgba16F, bytes.AsSpan(0, n * 8), "heights"); }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(bytes); }
+        Retire(had.tex);
         floatTextures[t] = (tex, t.version);
         return tex;
     }
@@ -146,9 +146,9 @@ public sealed partial class SceneRenderer
     GpuTexture BlitTarget(RenderTexture rt)
     {
         if (blitTargets.TryGetValue(rt, out var t) && t.Width == rt.width && t.Height == rt.height) return t;
-        t?.Dispose();
-        t = Device.CreateTarget(rt.width, rt.height, GpuFormat.Rgba16F, sampled: true, rt.name);
-        blitTargets[rt] = t;
+        var made = Device.CreateTarget(rt.width, rt.height, GpuFormat.Rgba16F, sampled: true, rt.name);
+        if (t != null) { freshTargets.Remove(t); Retire(t); }   // this frame's fog may be drawn from it
+        blitTargets[rt] = t = made;
         freshTargets.Add(t);   // cleared before it's first read (Unity's new render textures are black)
         return t;
     }
@@ -247,7 +247,7 @@ public sealed partial class SceneRenderer
         for (int i = 0; i < releasedTargets.Count; i++)
         {
             var gone = blitTargets[releasedTargets[i]];
-            freshTargets.Remove(gone); gone.Dispose(); blitTargets.Remove(releasedTargets[i]);
+            freshTargets.Remove(gone); Retire(gone); blitTargets.Remove(releasedTargets[i]);
         }
         releasedTargets.Clear();
 

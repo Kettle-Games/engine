@@ -542,7 +542,7 @@ sealed class Carrier
             {
                 if (f.IsLiteral || f.Name.StartsWith("<>", StringComparison.Ordinal)) continue;
                 object v;
-                try { v = f.GetValue(null); } catch (TypeInitializationException) { continue; }
+                try { v = f.GetValue(null); } catch (Exception e) when (e is TypeInitializationException or TargetInvocationException) { break; }   // its static initializer throws: that class has none
                 string where = $"static {Name(t)}.{f.Name}";
                 var nf = nt?.GetField(f.Name, Statics);
                 if (nf == null || nf.IsLiteral)
@@ -550,7 +550,11 @@ sealed class Carrier
                     if (v != null && !(v.GetType().IsValueType && v.Equals(RuntimeHelpers.GetUninitializedObject(v.GetType())))) Drop($"{where} (gone)", v);
                     continue;
                 }
-                if (!Convert(v, nf.FieldType, out var nv)) { Drop($"{where} ({Name(f.FieldType)} → {Name(nf.FieldType)})", v); continue; }
+                object nv;
+                bool fits;
+                try { fits = Convert(v, nf.FieldType, out nv); }   // the game's own code may run (a key's GetHashCode)
+                catch (Exception e) { Drop($"{where} ({e.GetType().Name})", null); continue; }
+                if (!fits) { Drop($"{where} ({Name(f.FieldType)} → {Name(nf.FieldType)})", v); continue; }
                 try
                 {
                     if (!nf.IsInitOnly) { nf.SetValue(null, nv); report.StaticsCarried++; }

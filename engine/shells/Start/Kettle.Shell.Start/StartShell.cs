@@ -47,6 +47,17 @@ public sealed class StartShell : IShell
         public volatile string Project;
     }
 
+    /// <summary>Starts getting a chosen project ready (the host reads it and compiles its scripts); the window stays up
+    /// until it's done, then <see cref="Chosen"/> is set. Null: chosen at once.</summary>
+    public Func<string, Opening> Open;
+
+    /// <summary>A project being opened (the host fills it in).</summary>
+    public sealed class Opening
+    {
+        public string Name;
+        public volatile bool Done, Failed;
+    }
+
     // ---- what it shows ----
     sealed class Row
     {
@@ -56,11 +67,14 @@ public sealed class StartShell : IShell
     }
     readonly List<Row> rows = new();
     readonly string prefs;
-    enum Mode { List, New, Unity, Converting }
+    enum Mode { List, New, Unity, Converting, Opening }
     Mode mode;
     string newName = "My Game", newWhere;
     string unityFolder, unityName, problem;
     Conversion converting;
+    Opening opening;
+    string openingFolder;
+    bool Busy => mode is Mode.Converting or Mode.Opening;
     readonly System.Collections.Concurrent.ConcurrentQueue<Action> answers = new();
 
     public StartShell(K kernel) : this(kernel, null) { }
@@ -117,11 +131,28 @@ public sealed class StartShell : IShell
         problem = "Not a Kettle or Unity project";
     }
 
-    void Choose(string folder) => Chosen = Path.GetFullPath(folder);
+    void Choose(string folder)
+    {
+        folder = Path.GetFullPath(folder);
+        if (Open == null) { Chosen = folder; return; }
+        problem = null;
+        openingFolder = folder;
+        opening = Open(folder);
+        mode = Mode.Opening;
+    }
+
+    void FollowOpening()
+    {
+        if (mode != Mode.Opening || !opening.Done) return;
+        if (!opening.Failed) { Chosen = openingFolder; return; }
+        problem = "Couldn't open " + opening.Name;
+        mode = Mode.List;
+    }
 
     public void Frame(in ShellInput input, UiCanvas c, SceneRenderer renderer)
     {
         while (answers.TryDequeue(out var a)) a();
+        FollowOpening();
         c.Begin(renderer?.Width ?? c.PixelWidth, renderer?.Height ?? c.PixelHeight);
         ui.Begin(c, input);
         float w = c.Width, h = c.Height;
@@ -136,7 +167,7 @@ public sealed class StartShell : IShell
         c.Text(head.X, ui.TextY(head, TextSize.LargeBold), "Projects", Theme.Text, TextSize.LargeBold);
         var newB = new Rect(head.Right - 128, head.Y + 2, 128, 32);
         var openB = new Rect(newB.X - 8 - 128, head.Y + 2, 128, 32);
-        bool busy = mode == Mode.Converting;
+        bool busy = Busy;
         if (ui.Button(openB, "Open folder") && !busy) ChooseFolder?.Invoke(newWhere, f => answers.Enqueue(() => OpenFolder(f)));
         if (ui.Button(newB, "New project", active: true) && !busy) { mode = Mode.New; problem = null; ui.Focus("new name", newName); }
         if (problem != null) c.Text(head.X + 120, ui.TextY(head), problem, Theme.Warn);
@@ -144,6 +175,8 @@ public sealed class StartShell : IShell
         float y = head.Bottom + 16;
         if (mode is Mode.New) y = NewForm(c, new Rect(area.X, y, area.W, 0)) + 12;
         if (mode is Mode.Unity or Mode.Converting) y = UnityForm(c, new Rect(area.X, y, area.W, 0)) + 12;
+
+        if (mode is Mode.Opening) y = OpeningCard(c, new Rect(area.X, y, area.W, 0)) + 12;
 
         // the list
         var list = new Rect(area.X, y, area.W, Math.Max(0, area.Bottom - y));
@@ -202,7 +235,7 @@ public sealed class StartShell : IShell
             i = rows.Count;   // the rows changed: drawn again next frame
             return;
         }
-        if (ui.Clicked(r) && !row.Missing && mode != Mode.Converting) Choose(row.Project.Path);
+        if (ui.Clicked(r) && !row.Missing && !Busy) Choose(row.Project.Path);
     }
 
     float NewForm(UiCanvas c, Rect at)
@@ -226,6 +259,18 @@ public sealed class StartShell : IShell
             problem = MakeProject(folder, newName);
             if (problem == null) Choose(folder);
         }
+        return p.Bottom;
+    }
+
+    float OpeningCard(UiCanvas c, Rect at)
+    {
+        var p = new Rect(at.X, at.Y, at.W, 76);
+        ui.Panel(p);
+        ui.Place("opening", p);
+        float x = p.X + 20;
+        c.Text(x, p.Y + 14, opening.Name, Theme.Text, TextSize.Bold);
+        c.Text(x + c.Measure(opening.Name, TextSize.Bold) + 12, p.Y + 16, "Opening", Theme.Accent, TextSize.Small);
+        c.TextFit(x, p.Y + 44, p.W - 40, Shorten(openingFolder), Theme.Dim, TextSize.Mono);
         return p.Bottom;
     }
 

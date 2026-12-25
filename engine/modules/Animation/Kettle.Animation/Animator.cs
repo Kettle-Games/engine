@@ -65,23 +65,40 @@ public sealed class Animator : Behaviour
         skeleton = new Skeleton(names, parents.ToArray(), bind, null);
         pose = new Pose(bones.Length);
         machine = new StateMachine(skeleton);
-        machine.Event += name => Event?.Invoke(name);
+        machine.Event += Raise;
     }
 
     /// <summary>Raised with the name of each clip event that playback crosses.</summary>
     public event Action<string> Event;
 
+    // a listener that throws is switched off, not the animator that called it (this allocates nothing)
+    void Raise(string name)
+    {
+        foreach (var h in Delegate.EnumerateInvocationList(Event))
+            try { h(name); }
+            catch (Exception e) { Runtime.CallbackThrew(h.Target, "an animation event", e); }
+    }
+
     /// <summary>How far root motion moved this object in the last update (world space).</summary>
     public Vector3 deltaPosition { get; private set; }
 
-    public void SetFloat(string name, float value) => Controller.SetFloat(name, value);
-    public float GetFloat(string name) => Controller.GetFloat(name);
-    public void SetBool(string name, bool value) => Controller.SetBool(name, value);
-    public bool GetBool(string name) => Controller.GetBool(name);
-    public void SetTrigger(string name) => Controller.SetTrigger(name);
-    public void ResetTrigger(string name) => Controller.ResetTrigger(name);
-    public void Play(string state, float normalizedTime = 0f) => Controller.Play(state, normalizedTime);
-    public void CrossFade(string state, float duration) => Controller.CrossFade(state, duration);
+    // a name the controller doesn't have does nothing, with one warning, as in Unity
+    public void SetFloat(string name, float value) { if (Has(name, "parameter", Controller.HasParameter(name))) machine.SetFloat(name, value); }
+    public float GetFloat(string name) => Has(name, "parameter", Controller.HasParameter(name)) ? machine.GetFloat(name) : 0;
+    public void SetBool(string name, bool value) { if (Has(name, "parameter", Controller.HasParameter(name))) machine.SetBool(name, value); }
+    public bool GetBool(string name) => Has(name, "parameter", Controller.HasParameter(name)) && machine.GetBool(name);
+    public void SetTrigger(string name) { if (Has(name, "parameter", Controller.HasParameter(name))) machine.SetTrigger(name); }
+    public void ResetTrigger(string name) { if (Has(name, "parameter", Controller.HasParameter(name))) machine.ResetTrigger(name); }
+    public void Play(string state, float normalizedTime = 0f) { if (Has(state, "state", Controller.HasState(state))) machine.Play(state, normalizedTime); }
+    public void CrossFade(string state, float duration) { if (Has(state, "state", Controller.HasState(state))) machine.CrossFade(state, duration); }
+
+    HashSet<string> said;
+    bool Has(string name, string what, bool has)
+    {
+        if (!has && (said ??= new(StringComparer.Ordinal)).Add(name ?? "")) Log.Warn($"{this}: no animation {what} \"{name}\"");
+        return has;
+    }
+
     public string CurrentState => machine?.CurrentState;
     public bool IsInTransition => machine != null && machine.IsInTransition;
 

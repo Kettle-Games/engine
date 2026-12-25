@@ -125,7 +125,7 @@ namespace Kettle.Net
         public ReadOnlySpan<byte> RemainingSpan => new ReadOnlySpan<byte>(data, position, end - position);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void Need(int n) { if (position + n > end) throw new IndexOutOfRangeException($"Net message too short: need {n} more bytes, {end - position} left"); }
+        void Need(int n) { if (n < 0 || n > end - position) throw new IndexOutOfRangeException($"Net message too short: need {n} more bytes, {end - position} left"); }
 
         public byte ReadByte() { Need(1); return data[position++]; }
         public bool ReadBool() => ReadByte() != 0;

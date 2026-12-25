@@ -82,15 +82,20 @@ public sealed class SessionInvites
     {
         var list = new List<SessionInvite>();
         if (!File.Exists(file)) return list;
-        foreach (var v in Value.ParseJson(File.ReadAllText(file)).Get("invites").Items)
-            list.Add(new SessionInvite
-            {
-                Id = v.Get("id").AsString, Hash = v.Get("hash").AsString, Role = Enum.Parse<Role>(v.Get("role").AsString, true),
-                Name = v.Get("name") is { Kind: ValueKind.String } n ? n.AsString : null,
-                Made = v.Get("made") is { Kind: ValueKind.String } d ? d.AsString : null,
-                Folders = v.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : Array.Empty<string>(),
-                Revoked = v.Get("revoked") is { Kind: ValueKind.Bool } r && r.AsBool,
-            });
+        string text = Disk.ReadText(file, file);
+        try
+        {
+            foreach (var v in Value.ParseJson(text).Get("invites").Items)
+                list.Add(new SessionInvite
+                {
+                    Id = v.Get("id").AsString, Hash = v.Get("hash").AsString, Role = Enum.Parse<Role>(v.Get("role").AsString, true),
+                    Name = v.Get("name") is { Kind: ValueKind.String } n ? n.AsString : null,
+                    Made = v.Get("made") is { Kind: ValueKind.String } d ? d.AsString : null,
+                    Folders = v.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : Array.Empty<string>(),
+                    Revoked = v.Get("revoked") is { Kind: ValueKind.Bool } r && r.AsBool,
+                });
+        }
+        catch (Exception e) when (Disk.Unreadable(e)) { throw new CommandError($"{file} can't be read ({e.Message}): delete it and invite everyone again"); }
         return list;
     }
 
@@ -107,9 +112,13 @@ public sealed class SessionInvites
             return Value.Object(m.ToArray());
         }))));
         string tmp = file + ".tmp";
-        File.WriteAllText(tmp, v.ToJson() + "\n");
-        SessionCertificate.Private(tmp);
-        File.Move(tmp, file, overwrite: true);
+        try
+        {
+            File.WriteAllText(tmp, v.ToJson() + "\n");
+            SessionCertificate.Private(tmp);
+            Disk.Retry(() => { File.Move(tmp, file, overwrite: true); return true; });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Disk.Error(file, "written", e); }
     }
 
     /// <summary>The file to itself while one change is made: `kettle invite` and a running server (which writes its owner's
@@ -212,6 +221,7 @@ public sealed class StreamWire : IWire, IRemoteWire, IWireMeter
     {
         this.socket = socket; this.stream = stream; this.maxLine = maxLine;
         Remote = (socket.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? socket.RemoteEndPoint?.ToString();
+        socket.SendTimeout = TcpWire.SendTimeoutMs;
         new Thread(Read) { IsBackground = true, Name = "kettle wire (tls)" }.Start();
     }
 
@@ -249,16 +259,15 @@ public sealed class StreamWire : IWire, IRemoteWire, IWireMeter
     {
         if (!open) return;
         var bytes = Encoding.UTF8.GetBytes(message.ToJson() + "\n");
-        try { lock (writeLock) { stream.Write(bytes); stream.Flush(); } Interlocked.Add(ref sent, bytes.Length); }
+        try { lock (writeLock) WireText.Send(stream, bytes); Interlocked.Add(ref sent, bytes.Length); }
         catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException or InvalidOperationException) { open = false; }
     }
 
     public bool TryReceive(out Value message)
     {
-        message = null;
-        if (!inbox.TryDequeue(out var line)) return false;
-        message = Value.ParseJson(line);
-        return true;
+        bool got = WireText.Next(inbox, out message, out bool bad);
+        if (bad) Dispose();
+        return got;
     }
 
     int disposed;
@@ -300,20 +309,30 @@ public sealed class SessionListener : IDisposable
     {
         while (!stopped)
         {
-            TcpClient c;
-            try { c = listener.AcceptTcpClient(); }
-            catch (Exception e) when (e is SocketException or ObjectDisposedException or InvalidOperationException) { return; }
-            c.NoDelay = true;
-            if (certificate == null) { ready.Enqueue(new TcpWire(c)); continue; }
-            _ = Handshake(c);
+            TcpClient c = null;
+            try
+            {
+                c = listener.AcceptTcpClient();
+                c.NoDelay = true;
+                if (certificate == null) ready.Enqueue(new TcpWire(c)); else _ = Handshake(c);
+            }
+            catch (Exception e) when (e is SocketException or IOException or InvalidOperationException)
+            {
+                // someone who was gone again before they were let in (a port scan): the next one is still welcome
+                c?.Dispose();
+                if (stopped) return;
+                Interlocked.Increment(ref Failed);
+                Thread.Sleep(10);
+            }
         }
     }
 
     async Task Handshake(TcpClient c)
     {
-        var ssl = new SslStream(c.GetStream(), leaveInnerStreamOpen: false);
+        SslStream ssl = null;
         try
         {
+            ssl = new SslStream(c.GetStream(), leaveInnerStreamOpen: false);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
             {
@@ -323,10 +342,10 @@ public sealed class SessionListener : IDisposable
             if (stopped) { ssl.Dispose(); c.Dispose(); return; }
             ready.Enqueue(new StreamWire(c.Client, ssl, maxLine: 16 << 20));
         }
-        catch (Exception e) when (e is IOException or System.Security.Authentication.AuthenticationException or OperationCanceledException or SocketException or ObjectDisposedException)
+        catch (Exception e) when (e is IOException or System.Security.Authentication.AuthenticationException or OperationCanceledException or SocketException or InvalidOperationException)
         {
             Interlocked.Increment(ref Failed);
-            ssl.Dispose();
+            ssl?.Dispose();
             c.Dispose();
         }
     }

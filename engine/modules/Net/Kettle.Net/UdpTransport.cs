@@ -45,7 +45,8 @@ namespace Kettle.Net
             key = connectionKey;
             this.maxConnections = maxConnections;
             manager = CreateManager();
-            var v4 = string.IsNullOrEmpty(listenAddress) || listenAddress == "0.0.0.0" ? IPAddress.Any : IPAddress.Parse(listenAddress);
+            var v4 = string.IsNullOrEmpty(listenAddress) || listenAddress == "0.0.0.0" ? IPAddress.Any : IPAddress.TryParse(listenAddress, out var given) ? given : null;
+            if (v4 == null || port is < 0 or > 65535) { Log.Warn($"net: can't listen on {listenAddress}:{port}: not an address and a port"); manager = null; return false; }
             // Loopback only: no IPv6 socket either (binding IPv6Any is a public listen, which makes Windows ask about the firewall).
             bool loopback = IPAddress.IsLoopback(v4);
             manager.IPv6Enabled = !loopback;
@@ -65,7 +66,13 @@ namespace Kettle.Net
             manager.IPv6Enabled = !loopback;
             bool started = loopback ? manager.Start(IPAddress.Loopback, IPAddress.IPv6Loopback, 0) : manager.Start();
             if (!started) { manager = null; return false; }
-            serverPeer = manager.Connect(address, port, connectionKey);
+            try { serverPeer = manager.Connect(address, port, connectionKey); }
+            catch (Exception e) when (e is SocketException or ArgumentException)   // a name nothing answers to, a port that can't be
+            {
+                Log.Warn($"net: can't connect to {address}:{port}: {e.Message}");
+                Shutdown();
+                return false;
+            }
             Log.Info($"net: connecting to {address}:{port}");
             return serverPeer != null;
         }
@@ -168,6 +175,10 @@ namespace Kettle.Net
             serverPeer = null;
         }
 
+        // An exception out of one of these would lose the rest of the poll's events with it (messages, other players).
+        static void Tell<T>(Action<T> to, T a) { try { to?.Invoke(a); } catch (Exception e) { Log.Error("net: connected: " + e); } }
+        static void Tell<T, U>(Action<T, U> to, T a, U b) { try { to?.Invoke(a, b); } catch (Exception e) { Log.Error("net: disconnected: " + e); } }
+
         // ---- LiteNetLib events ----
         void INetEventListener.OnConnectionRequest(ConnectionRequest request)
         {
@@ -209,20 +220,20 @@ namespace Kettle.Net
         void INetEventListener.OnPeerConnected(NetPeer peer)
         {
             GrowUnreliableQueue(peer, UnreliableUpFront);
-            if (IsServer) { peers[peer.Id + 1] = peer; Connected?.Invoke(peer.Id + 1); }
-            else { serverPeer = peer; Connected?.Invoke(0); }
+            if (IsServer) { peers[peer.Id + 1] = peer; Tell(Connected, peer.Id + 1); }
+            else { serverPeer = peer; Tell(Connected, 0); }
         }
 
         void INetEventListener.OnPeerDisconnected(NetPeer peer, DisconnectInfo info)
         {
             if (IsServer)
             {
-                if (peers.Remove(peer.Id + 1)) Disconnected?.Invoke(peer.Id + 1, info.Reason.ToString());
+                if (peers.Remove(peer.Id + 1)) Tell(Disconnected, peer.Id + 1, info.Reason.ToString());
             }
             else
             {
                 serverPeer = null;
-                Disconnected?.Invoke(0, info.Reason.ToString());
+                Tell(Disconnected, 0, info.Reason.ToString());
             }
         }
 

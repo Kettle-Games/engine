@@ -34,7 +34,7 @@ static class EditorLoopChecks
         foreach (var d in Directory.GetDirectories(converted))
         {
             string name = Path.GetFileName(d), to = Path.Combine(root, name);
-            if (name is "models" or "StreamingAssets" or "terrains" or "collision") Directory.CreateSymbolicLink(to, d);
+            if (name is "models" or "StreamingAssets" or "terrains" or "collision") Paths.Link(to, d);
             else if (name != ".kettle") BardsStudioChecks.CopyTree(d, to);
         }
         foreach (var f in Directory.GetFiles(converted)) File.Copy(f, Path.Combine(root, Path.GetFileName(f)));

@@ -16,6 +16,7 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
     SDL_GPURenderPass* pass;
     SDL_GPUTransferBuffer* readBuffer;
     uint readSize;
+    IntPtr d3d12;   // SDL's own device, borrowed to ask whether it was removed (0: not Direct3D 12)
 
     /// <param name="xr">Ask SDL to create the device for OpenXR (it creates the instance and picks the adapter the
     /// headset is on); the instance and system come back in it. Null: no XR.</param>
@@ -27,6 +28,7 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
         Device = xr == null ? SDL_CreateGPUDevice(format, debug, driver) : CreateForXr(format, debug, driver, xr);
         if (Device == null) throw new InvalidOperationException($"no GPU device ({driver}): {SDL_GetError()}");
         Driver = SDL_GetGPUDeviceDriver(Device);
+        if (Driver == "direct3d12") d3d12 = D3D12Removal.Borrow();
         var props = SDL_GetGPUDeviceProperties(Device);
         string name = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, null);
         string version = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, null);
@@ -107,6 +109,7 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
 
     public override void Dispose()
     {
+        d3d12 = 0;
         if (Device != null) SDL_DestroyGPUDevice(Device);
         Device = null;
     }
@@ -121,10 +124,21 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    static InvalidOperationException Removed(string what) => new($"GPU device removed: {what} ({SDL_GetError()})");
+    static GpuDeviceLostException Removed(string what) => new($"GPU device removed: {what} ({SDL_GetError()})");
+
+    /// <summary>Before recording: SDL would write uniforms through a null pointer on a removed device.</summary>
+    void CheckRemoved()
+    {
+        int why = D3D12Removal.Reason(d3d12);
+        if (why != 0) ThrowRemoved(why);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void ThrowRemoved(int why) => throw new GpuDeviceLostException($"GPU device removed: {D3D12Removal.Name(why)} (the graphics driver was updated, reset or crashed, or the GPU was switched off)");
 
     void Wait(SDL_GPUFence* fence)
     {
+        if (fence == null) throw Removed("the work couldn't be submitted");   // waiting for no fence reads a null pointer
         SDL_WaitForGPUFences(Device, true, &fence, 1);
         SDL_ReleaseGPUFence(Device, fence);
     }
@@ -133,6 +147,14 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
     {
         var tci = new SDL_GPUTransferBufferCreateInfo { usage = usage, size = size };
         return SDL_CreateGPUTransferBuffer(Device, &tci);
+    }
+
+    /// <summary>A command buffer of its own, for work outside a frame (load time).</summary>
+    SDL_GPUCommandBuffer* Acquire()
+    {
+        var c = SDL_AcquireGPUCommandBuffer(Device);
+        if (c == null) throw Removed("no command buffer");
+        return c;
     }
 
     static SDL_GPUTexture* Tex(GpuTexture t) => (SDL_GPUTexture*)t.Native;
@@ -160,18 +182,22 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
         int lw = Math.Max(1, t.Width >> level), lh = Math.Max(1, t.Height >> level);
         uint size = (uint)GpuTexture.LevelSize(t.Format, lw, lh);
         var transfer = CreateTransfer(SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size);
-        void* p = Map(transfer, false);
-        fixed (byte* src = pixels) System.Buffer.MemoryCopy(src, p, size, size);
-        SDL_UnmapGPUTransferBuffer(Device, transfer);
-        var c = SDL_AcquireGPUCommandBuffer(Device);
-        var copy = SDL_BeginGPUCopyPass(c);
-        bool blocks = GpuTexture.IsCompressed(t.Format);
-        var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = blocks ? 0u : (uint)lw, rows_per_layer = blocks ? 0u : (uint)lh };   // 0: tightly packed (block rows)
-        var to = new SDL_GPUTextureRegion { texture = Tex(t), mip_level = (uint)level, w = (uint)lw, h = (uint)lh, d = 1 };
-        SDL_UploadToGPUTexture(copy, &from, &to, false);
-        SDL_EndGPUCopyPass(copy);
-        Wait(SDL_SubmitGPUCommandBufferAndAcquireFence(c));
-        SDL_ReleaseGPUTransferBuffer(Device, transfer);
+        if (transfer == null) throw Removed($"no transfer buffer for texture {t.Name}");
+        try
+        {
+            void* p = Map(transfer, false);
+            fixed (byte* src = pixels) System.Buffer.MemoryCopy(src, p, size, size);
+            SDL_UnmapGPUTransferBuffer(Device, transfer);
+            var c = Acquire();
+            var copy = SDL_BeginGPUCopyPass(c);
+            bool blocks = GpuTexture.IsCompressed(t.Format);
+            var from = new SDL_GPUTextureTransferInfo { transfer_buffer = transfer, offset = 0, pixels_per_row = blocks ? 0u : (uint)lw, rows_per_layer = blocks ? 0u : (uint)lh };   // 0: tightly packed (block rows)
+            var to = new SDL_GPUTextureRegion { texture = Tex(t), mip_level = (uint)level, w = (uint)lw, h = (uint)lh, d = 1 };
+            SDL_UploadToGPUTexture(copy, &from, &to, false);
+            SDL_EndGPUCopyPass(copy);
+            Wait(SDL_SubmitGPUCommandBufferAndAcquireFence(c));
+        }
+        finally { SDL_ReleaseGPUTransferBuffer(Device, transfer); }
     }
 
     public override void Release(GpuTexture t)
@@ -191,12 +217,18 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
         b.Native = (nint)SDL_CreateGPUBuffer(Device, &ci);
         if (b.Native == 0) throw new InvalidOperationException($"buffer {name}: {SDL_GetError()}");
         b.Transfer = (nint)CreateTransfer(SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, (uint)b.Size);
+        if (b.Transfer != 0) return;
+        var why = Removed($"no transfer buffer for buffer {name}");
+        SDL_ReleaseGPUBuffer(Device, Buf(b));
+        b.Native = 0;
+        throw why;
     }
 
     public override void UploadNow(GpuBuffer b, ReadOnlySpan<byte> data)
     {
-        var c = SDL_AcquireGPUCommandBuffer(Device);
-        Copy(c, b, data, 0, true);
+        var c = Acquire();
+        try { Copy(c, b, data, 0, true); }
+        catch { SDL_SubmitGPUCommandBuffer(c); throw; }
         Wait(SDL_SubmitGPUCommandBufferAndAcquireFence(c));
     }
 
@@ -333,6 +365,7 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
 
     public override void BeginFrame()
     {
+        CheckRemoved();
         cmd = SDL_AcquireGPUCommandBuffer(Device);
         if (cmd == null) throw new InvalidOperationException("SDL_AcquireGPUCommandBuffer: " + SDL_GetError());
     }
@@ -376,18 +409,28 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
         var dst = new SDL_GPUTextureTransferInfo { transfer_buffer = tb };
         SDL_DownloadFromGPUTexture(copy, &src, &dst);
         SDL_EndGPUCopyPass(copy);
-        Wait(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd));
+        var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+        cmd = null; pass = null;   // submitted, whatever comes next
+        Wait(fence);
         byte* p = (byte*)Map(tb, false);
         new ReadOnlySpan<byte>(p, (int)size).CopyTo(into);
         SDL_UnmapGPUTransferBuffer(Device, tb);
-        cmd = null; pass = null;
     }
 
     public override void SubmitAndWait()
     {
         var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-        if (fence != null) Wait(fence);
+        cmd = null;
+        Wait(fence);
         BeginFrame();
+    }
+
+    public override void Abandon(bool inPass)
+    {
+        if (cmd == null) return;
+        if (inPass && pass != null) SDL_EndGPURenderPass(pass);
+        SDL_SubmitGPUCommandBuffer(cmd);
+        cmd = null; pass = null;
     }
 
     void Copy(SDL_GPUCommandBuffer* c, GpuBuffer b, ReadOnlySpan<byte> data, int offset, bool whole)
@@ -429,6 +472,7 @@ internal sealed unsafe class SdlGpu : GpuBackEnd
 
     public override void BeginPass(in ColorTarget color, in DepthTarget depth)
     {
+        CheckRemoved();
         var c = new SDL_GPUColorTargetInfo
         {
             texture = color.Texture != null ? Tex(color.Texture) : null,

@@ -85,7 +85,7 @@ public sealed class SessionClient : IDisposable
                 if (SessionServer.FileHash(Kernel, path) != hash.AsString) return false;
             return true;
         }
-        catch (Exception e) when (e is IOException or CommandError or InvalidDataException or UnauthorizedAccessException) { return false; }
+        catch (Exception e) when (Disk.Unreadable(e)) { return false; }
     }
     public bool Welcomed { get; private set; }
     public int PendingCount => pending.Count;
@@ -176,7 +176,9 @@ public sealed class SessionClient : IDisposable
             case "save":
             {
                 if (line.Trim() != "save") break;   // `save checkpoint` is git's
-                int n = Kernel.Save();
+                int n;
+                try { n = Kernel.Save(); }
+                catch (CommandError e) { return Answer.No(e.Message); }
                 if (Role is Role.Owner or Role.Editor) wire.Send(SessionServer.Msg("save"));
                 return Answer.Yes($"saved {n} file{(n == 1 ? "" : "s")} here" + (Role is Role.Owner or Role.Editor ? "; the shared project too" : ""));
             }
@@ -191,10 +193,15 @@ public sealed class SessionClient : IDisposable
             var p = new Pending { Id = ++nextId, Entry = e.Seq, Command = e.Forward, Inverse = e.Inverse, Label = e.Label, Applied = true };
             if (SessionServer.TouchesFiles(e.Forward))
             {
-                // off again until it comes back in its place
-                Kernel.ApplyShared(e.Inverse, Who.Peer, "(waits) " + e.Label, timeline: false);
-                SaveFiles();
-                p.Applied = false; p.Waits = true;
+                // off again until it comes back in its place; a file another program has just opened can't be: it stays as
+                // it is here, as any other edit does
+                try
+                {
+                    Kernel.ApplyShared(e.Inverse, Who.Peer, "(waits) " + e.Label, timeline: false);
+                    SaveFiles();
+                    p.Applied = false; p.Waits = true;
+                }
+                catch (CommandError) { }
             }
             pending.Add(p);
             if (Ready) Send(p);   // else the welcome sends it, after the older ones
@@ -631,8 +638,17 @@ public sealed class SessionClient : IDisposable
                 if (m.Get("files") is { Kind: ValueKind.Array } files) SyncFiles(files);
                 foreach (var (path, text) in scenes.Members)
                 {
-                    if (!Kernel.Workspace.Scenes.ContainsKey(path)) Kernel.Workspace.Open(path);
-                    SceneDiff.Apply(Kernel, path, SceneFormat.Read(text.AsString, path), Who.Peer, "join the session");
+                    var theirs = SceneFormat.Read(text.AsString, path);
+                    if (!Kernel.Workspace.Scenes.ContainsKey(path))
+                        try { Kernel.Workspace.Open(path); }
+                        catch (Exception e) when (e is CommandError or FormatException)
+                        {
+                            // this copy hasn't got it (made since its last pull), or it can't be read here: the session's it is
+                            Messages.Add($"{path} is the session's: {e.Message}");
+                            Kernel.Workspace.Add(path, theirs);
+                            continue;
+                        }
+                    SceneDiff.Apply(Kernel, path, theirs, Who.Peer, "join the session");
                 }
             });
             Seq = (long)m.Get("seq").AsNumber;
@@ -698,9 +714,11 @@ public sealed class SessionClient : IDisposable
 
     void Apply(Value m, string by)
     {
-        var cmd = Command.FromValue(m.Get("cmd"));
-        SessionServer.OpenScenes(Kernel, m.Get("cmd"));   // another's scene, not open in this copy yet
         string label = $"{by}: {SessionServer.S(m, "label")}";
+        Command cmd;
+        try { cmd = Command.FromValue(m.Get("cmd")); }
+        catch (Exception e) when (Disk.Unreadable(e)) { Messages.Add($"out of step: \"{label}\" can't be read here ({e.Message})"); return; }   // a host of another version
+        SessionServer.OpenScenes(Kernel, m.Get("cmd"));   // another's scene, not open in this copy yet
         applyingBy = by;
         try { if (Kernel.ApplyShared(cmd, Who.Peer, label) is { } e) { madeBy[e.Seq] = by; sessionSeq[e.Seq] = (long)m.Get("seq").AsNumber; } }
         catch (CommandError e) { Messages.Add($"out of step: \"{label}\" didn't apply here ({e.Message})"); }
@@ -737,7 +755,7 @@ public sealed class SessionClient : IDisposable
                 if (!File.ReadAllBytes(w.Abs(path)).AsSpan().SequenceEqual(bytes)) { Join(new DeleteFile(path)); Join(new CreateFile(path, bytes, id, labels)); continue; }
                 if (!mine.Labels.SequenceEqual(labels)) Join(new LabelFile(path, labels));
             }
-            catch (Exception e) when (e is CommandError or IOException or FormatException) { Messages.Add($"out of step: {path} didn't match the session's ({e.Message})"); }
+            catch (Exception e) when (Disk.Unreadable(e)) { Messages.Add($"out of step: {path} didn't match the session's ({e.Message})"); }
         }
         SaveFiles();
     }
@@ -752,20 +770,24 @@ public sealed class SessionClient : IDisposable
         {
             var p = pending[i];
             if (!p.Applied) continue;
-            Kernel.ApplyShared(p.Inverse, Who.Peer, "(under) " + p.Label, timeline: false);
+            try { Kernel.ApplyShared(p.Inverse, Who.Peer, "(under) " + p.Label, timeline: false); }
+            catch (CommandError e) { Messages.Add($"out of step: \"{p.Label}\" couldn't be moved after the others' edits ({e.Message})"); }
             p.Applied = false;
         }
-        change();
-        foreach (var p in pending)
+        try { change(); }
+        finally
         {
-            if (p.Waits) continue;
-            try
+            foreach (var p in pending)
             {
-                var e = Kernel.ApplyShared(p.Command, Who.Peer, "(over) " + p.Label, timeline: false);
-                p.Inverse = e.Inverse;
-                p.Applied = true;
+                if (p.Waits) continue;
+                try
+                {
+                    var e = Kernel.ApplyShared(p.Command, Who.Peer, "(over) " + p.Label, timeline: false);
+                    p.Inverse = e.Inverse;
+                    p.Applied = true;
+                }
+                catch (CommandError) { p.Applied = false; }
             }
-            catch (CommandError) { p.Applied = false; }
         }
     }
 

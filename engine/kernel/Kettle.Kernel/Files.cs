@@ -93,19 +93,14 @@ public sealed class FileIndex
     /// entries whose file is gone. Returns the paths added and removed.</summary>
     public (List<string> added, List<string> removed) Load()
     {
-        byPath.Clear(); byId.Clear();
         string file = System.IO.Path.Combine(root, FileName);
-        if (File.Exists(file))
+        var entries = File.Exists(file) ? ReadIndex(file) : [];   // read whole first: a file that can't be used leaves the index as it was
+        byPath.Clear(); byId.Clear();
+        foreach (var e in entries)
         {
-            var doc = Value.ParseJson(File.ReadAllText(file));
-            int v = doc.Get("version") is { Kind: ValueKind.Number } n ? (int)n.AsNumber : 0;
-            if (doc.Get("kettle")?.AsString != "assets" || v != Version) throw new FormatException($"{file}: expected a version {Version} file index");
-            foreach (var m in doc.Get("assets").Members)
-            {
-                var e = new Entry { Path = m.Key, Id = ObjectId.Parse(m.Value.Get("id").AsString), Type = TypeOf(m.Key) };
-                if (m.Value.Get("labels") is { } l) e.Labels.AddRange(l.Items.Select(x => x.AsString));
-                byPath[e.Path] = e; byId[e.Id] = e;
-            }
+            // two files with one ID (a merge, a hand edit): the first keeps it, the other gets a new one below
+            if (byPath.ContainsKey(e.Path) || byId.ContainsKey(e.Id)) { Log.Warn($"{FileName}: a second entry for {e.Path} ({e.Id}) was dropped"); continue; }
+            byPath[e.Path] = e; byId[e.Id] = e;
         }
         var onDisk = new List<string>();
         foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
@@ -144,6 +139,49 @@ public sealed class FileIndex
         atOpen = prints;
         Dirty |= added.Count > 0 || removed.Count > 0 || Moved.Count > 0;
         return (added, removed);
+    }
+
+    /// <summary>The entries of the index file. One a merge left conflict marks in, or that was cut short or edited by
+    /// hand, gives every entry that can still be read (it holds one a line), with a copy of it kept: the files' IDs are
+    /// what references go by, so as many as possible live.</summary>
+    List<Entry> ReadIndex(string file)
+    {
+        string text = Disk.ReadText(file, FileName);
+        var list = new List<Entry>();
+        int dropped = 0;
+        void Take(Value assets)
+        {
+            foreach (var m in assets.Members)
+            {
+                if (m.Value.Get("id") is not { Kind: ValueKind.String } id || !ObjectId.TryParse(id.AsString, out var oid) || oid.IsNone) { dropped++; continue; }
+                var e = new Entry { Path = m.Key, Id = oid, Type = TypeOf(m.Key) };
+                if (m.Value.Get("labels") is { } l) e.Labels.AddRange(l.Items.Where(x => x.Kind == ValueKind.String).Select(x => x.AsString));
+                list.Add(e);
+            }
+        }
+        Value doc = null;
+        try { doc = Value.ParseJson(text); }
+        catch (JsonException)
+        {
+            foreach (var line in text.Split('\n'))
+            {
+                string l = line.Trim().TrimEnd(',');
+                if (!l.StartsWith('"') || !l.EndsWith('}')) continue;
+                try { Take(Value.ParseJson("{" + l + "}")); } catch (JsonException) { dropped++; }
+            }
+            dropped++;
+        }
+        if (doc != null)
+        {
+            int v = doc.Get("version") is { Kind: ValueKind.Number } n ? (int)n.AsNumber : 0;
+            if (doc.Get("kettle") is not { Kind: ValueKind.String, AsString: "assets" } || v != Version) throw new FormatException($"{file}: expected a version {Version} file index");
+            Take(doc.Get("assets") ?? Value.Null);
+        }
+        if (dropped == 0) return list;
+        Dirty = true;
+        string kept = Disk.KeepAside(root, FileName, Encoding.UTF8.GetBytes(text));
+        Log.Warn($"{FileName} is damaged (a merge's marks, or cut short): {list.Count} entries read from it; files without one get new IDs{(kept == null ? "" : $"; the file as it was is {kept}")}");
+        return list;
     }
 
     /// <summary>Indexed files <see cref="Load"/> found with another size or time than when last seen (their content
@@ -242,7 +280,7 @@ public sealed class FileIndex
                     foreach (var m in Value.ParseJson(File.ReadAllText(p.file)).Get("files").Members)
                         p.cached[m.Key] = new Print((long)m.Value.Get("size").AsNumber, (long)m.Value.Get("time").AsNumber, m.Value.Get("hash").AsString);
             }
-            catch (Exception e) when (e is FormatException or InvalidOperationException or IOException or NullReferenceException or JsonException)
+            catch (Exception e) when (Disk.Unreadable(e))
             {
                 p.cached.Clear();   // a cache: rebuilt below
             }
@@ -254,7 +292,7 @@ public sealed class FileIndex
         public Print Seen(string path) => fresh.TryGetValue(path, out var f) ? f : null;
 
         /// <summary>The file's print now, reusing the cached one when size and time match. With <paramref name="onlySizes"/>
-        /// a file of another size isn't read (it can't match anything).</summary>
+        /// a file of another size isn't read (it can't match anything). Null too for one another program holds.</summary>
         public Print Compute(string path, HashSet<long> onlySizes = null)
         {
             if (fresh.TryGetValue(path, out var f)) return f;
@@ -263,12 +301,14 @@ public sealed class FileIndex
             long size = info.Length, time = info.LastWriteTimeUtc.Ticks;
             if (cached.TryGetValue(path, out var c) && c.Size == size && c.Time == time) return fresh[path] = c;
             if (onlySizes != null && !onlySizes.Contains(size)) return null;
-            return fresh[path] = new Print(size, time, Hash(info.FullName, size));
+            try { return fresh[path] = new Print(size, time, Hash(info.FullName, size)); }
+            catch (IOException) { return null; }   // held by another program, or cut shorter since: known the next time
+            catch (UnauthorizedAccessException) { return null; }
         }
 
         static string Hash(string abs, long size)
         {
-            using var s = new FileStream(abs, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var s = new FileStream(abs, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var buf = new byte[(int)Math.Min(size, 2L * Sample)];
             int head = (int)Math.Min(size, Sample);
             s.ReadExactly(buf, 0, head);
@@ -323,7 +363,7 @@ public sealed class FileIndex
             sb.Append('}').Append(++i < byPath.Count ? ",\n" : "\n");
         }
         sb.Append("  }\n}\n");
-        AtomicFile.Write(System.IO.Path.Combine(root, FileName), sb.ToString());
+        Disk.Write(System.IO.Path.Combine(root, FileName), sb.ToString(), FileName);
         Dirty = false;
     }
 }
@@ -348,10 +388,15 @@ public static class Files
         _ => null,
     };
 
+    static readonly System.Buffers.SearchValues<char> NotInNames = System.Buffers.SearchValues.Create(System.IO.Path.GetInvalidFileNameChars());
+
     internal static string CheckPath(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || path.StartsWith('/') || path.Contains('\\') || path.Split('/').Any(p => p is "" or "." or ".."))
+        if (string.IsNullOrWhiteSpace(path) || path.StartsWith('/') || path.Contains('\\') || path.Contains('\0') || path.Split('/').Any(p => p is "" or "." or ".."))
             throw new CommandError($"\"{path}\" isn't a project path (relative, '/' separators, no '..')");
+        // Windows: "C:/x" is another place altogether, "a.txt:b" a hidden stream of a.txt, and the rest no file can have
+        if (OperatingSystem.IsWindows() && path.Split('/').Any(p => p.AsSpan().IndexOfAny(NotInNames) >= 0))
+            throw new CommandError($"\"{path}\" isn't a project path (a file's name can't have any of < > : \" | ? *)");
         if (FileIndex.Ignored(path)) throw new CommandError($"{path} is not project content");
         return path;
     }
@@ -372,8 +417,7 @@ public sealed class CreateFile : Command
         string abs = w.Abs(Path);
         if (File.Exists(abs) || w.Files.Get(Path) != null) throw new CommandError($"{Path} already exists");
         if (w.Files.Get(FileId) != null) throw new CommandError($"file ID {FileId} is already in use");
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(abs)!);
-        AtomicFile.Write(abs, Bytes);
+        Disk.Write(abs, Bytes, Path);
         w.Files.Add(Path, FileId, Labels);
         deltas.Add(new Delta(DeltaKind.FileCreated, null, FileId, Path: Path));
         return new DeleteFile(Path);
@@ -395,8 +439,8 @@ public sealed class DeleteFile : Command
         var e = w.Files.Get(Path) ?? throw new CommandError($"no file {Path}");
         if (w.Scenes.ContainsKey(Path)) throw new CommandError($"{Path} is open; close it first");
         string abs = w.Abs(Path);
-        byte[] bytes = File.ReadAllBytes(abs);
-        File.Delete(abs);
+        byte[] bytes = Disk.Read(abs, Path);
+        Disk.Delete(abs, Path);
         w.Files.Remove(Path);
         deltas.Add(new Delta(DeltaKind.FileDeleted, null, e.Id, Path: Path));
         return new CreateFile(Path, bytes, e.Id, e.Labels.ToList());
@@ -418,10 +462,9 @@ public sealed class MoveFile : Command
         var e = w.Files.Get(From) ?? throw new CommandError($"no file {From}");
         string a = w.Abs(From), b = w.Abs(To);
         if (File.Exists(b) || w.Files.Get(To) != null) throw new CommandError($"{To} already exists");
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(b)!);
-        File.Move(a, b);
+        Disk.Move(a, b, From);
         w.Files.Move(From, To);
-        if (w.Scenes.Remove(From, out var doc)) { doc.Path = To; w.Scenes[To] = doc; }
+        w.Renamed(From, To);
         foreach (var d in w.Scenes.Values) d.Dirty |= UsesFile(d.Data, e.Id); // their stored paths need refreshing
         deltas.Add(new Delta(DeltaKind.FileMoved, null, e.Id, Path: To, OldPath: From));
         return new MoveFile(To, From);
@@ -447,7 +490,7 @@ public sealed class DuplicateFile : Command
     public override Command Apply(Workspace w, List<Delta> deltas)
     {
         var e = w.Files.Get(From) ?? throw new CommandError($"no file {From}");
-        var create = new CreateFile(To, File.ReadAllBytes(w.Abs(From)), NewId, e.Labels.ToList());
+        var create = new CreateFile(To, Disk.Read(w.Abs(From), From), NewId, e.Labels.ToList());
         return create.Apply(w, deltas);
     }
 

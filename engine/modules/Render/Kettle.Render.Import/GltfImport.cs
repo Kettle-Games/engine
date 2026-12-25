@@ -17,6 +17,14 @@ public static class GltfImport
     /// <summary>A .glb, or a .gltf whose buffers and images are inside it (data URIs).</summary>
     public static ModelData Import(byte[] file, string name)
     {
+        try { return Read(file, name); }
+        // a damaged file, or one still being saved: the parsers throw whatever they tripped on (their own exceptions,
+        // an index past an accessor), and a loader needs one kind that says the file can't be read
+        catch (Exception e) when (e is not (FormatException or OutOfMemoryException)) { throw new FormatException($"{name}: can't be read as glTF: {e.Message}", e); }
+    }
+
+    static ModelData Read(byte[] file, string name)
+    {
         var settings = new ReadSettings { Validation = SharpGLTF.Validation.ValidationMode.TryFix };
         ModelRoot root;
         if (file.Length > 0 && file[0] == (byte)'{')

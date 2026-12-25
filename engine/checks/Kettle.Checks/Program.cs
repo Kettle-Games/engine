@@ -2,17 +2,26 @@ using System.Diagnostics;
 using System.Reflection;
 using Kettle.Checks;
 
-// The headless check runner. Usage: Kettle.Checks [name-filter ...] [--slow] [--list]
+// The headless check runner. Usage: Kettle.Checks [name-filter ...] [--slow] [--list] [--part 2/4]
+// --part runs every fourth check from the second, so four runners at once cover the suite; each takes its own scratch folder.
 // Every check is a static method marked [Check]; it passes unless it throws. Slow checks (builds, GPU) run with --slow.
 bool slow = args.Contains("--slow");
 foreach (var c in Kettle.Render.Import.RenderCookers.ForTargets()) Kettle.Pipeline.Cookers.Register(c.Extension, c.Settings, c.Cook);
-var filters = args.Where(a => !a.StartsWith("--")).ToArray();
+int partAt = Array.IndexOf(args, "--part"), part = 1, parts = 1;
+if (partAt >= 0 && (partAt + 1 >= args.Length || args[partAt + 1].Split('/') is not [var one, var of] || !int.TryParse(one, out part) || !int.TryParse(of, out parts) || part < 1 || part > parts))
+{
+    Console.Error.WriteLine("--part takes a number of a number: --part 2/4");
+    return 2;
+}
+Paths.Part = parts > 1 ? "-" + part : "";
+var filters = args.Where((a, i) => !a.StartsWith("--") && (partAt < 0 || i != partAt + 1)).ToArray();
 var checks = typeof(Check).Assembly.GetTypes()
     .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
     .Select(m => (m, a: m.GetCustomAttribute<Check>()))
     .Where(x => x.a != null)
     .OrderBy(x => x.a.Order).ThenBy(x => x.a.Name)
     .ToList();
+if (parts > 1) checks = checks.Where((_, i) => i % parts == part - 1).ToList();
 if (args.Contains("--list")) { foreach (var (m, a) in checks) Console.WriteLine($"{a.Name}{(a.Slow ? " (slow)" : "")}"); return 0; }
 Kettle.Log.Echo = false;
 // A check fails on any error line it logs (or a crash on another thread while it runs) unless it names the line as
@@ -60,7 +69,7 @@ foreach (var (m, a) in checks)
     }
 }
 Kettle.Checks.RenderChecks.Release();   // the shared renderer and device: the runner's, freed before the report
-if (Kettle.Platform.Leaks.Report() is { } left) { failed++; Console.WriteLine("FAIL  leak report at exit: " + left); }
+if (Kettle.Platform.Leaks.Report() is { } left) { failed++; Console.WriteLine("FAIL  leak report at exit: " + left); if (Environment.GetEnvironmentVariable("KETTLE_LEAK_WHO") == "1") Console.WriteLine(Kettle.Checks.WhoHolds.Report()); }
 // KETTLE_LEAK_PAUSE=1: wait at exit (10 min) so a heap dump can show what holds a leak (dotnet-dump collect -p <pid>)
 if (Environment.GetEnvironmentVariable("KETTLE_LEAK_PAUSE") == "1") { Console.WriteLine("PAUSE " + Environment.ProcessId); Thread.Sleep(600000); }
 Console.WriteLine($"{passed} passed, {failed} failed, {skipped} skipped in {total.Elapsed.TotalSeconds:F1} s");
@@ -160,9 +169,19 @@ namespace Kettle.Checks
 
         /// <summary>A file in Meadow (<see cref="Meadow"/>).</summary>
         public static string InMeadow(string rel) => Path.Combine(Meadow, rel);
+        public static string Part = "";
+        /// <summary>A folder that is another folder: on Windows a junction, which needs no administrator (a symbolic link
+        /// does, outside developer mode).</summary>
+        public static void Link(string at, string folder)
+        {
+            if (!OperatingSystem.IsWindows()) { Directory.CreateSymbolicLink(at, folder); return; }
+            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{Path.GetFullPath(at)}\" \"{Path.GetFullPath(folder)}\"") { RedirectStandardOutput = true, RedirectStandardError = true };
+            var ran = Kettle.Pipeline.Tools.Run(psi);
+            if (!Directory.Exists(at)) throw new IOException($"no junction from {at} to {folder}: {ran.Output}");
+        }
         public static string Scratch(string name)
         {
-            string d = Path.Combine(Path.GetTempPath(), "kettle-checks", name);
+            string d = Path.Combine(Path.GetTempPath(), "kettle-checks" + Part, name);
             if (Directory.Exists(d)) Directory.Delete(d, true);
             Directory.CreateDirectory(d);
             return d;

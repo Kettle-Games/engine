@@ -43,7 +43,7 @@ public sealed partial class SceneRenderer : IDisposable
     RenderGraph.Pass forward;
     readonly List<Mesh> meshes = new();
     readonly Dictionary<string, int> meshByName = new();
-    readonly Dictionary<MeshData, int> meshByData = new();
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshData, MeshSlot> meshByData = new();
     public GpuTexture Output { get; private set; }
     float clearAlpha = 1;   // this frame's background alpha (below 1: the picture keeps the scene's alpha)
     public int Width { get; private set; }
@@ -221,6 +221,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         ShadowCascades = Math.Clamp(ShadowCascades, 0, 4);
         ShadowResolution = Math.Clamp(ShadowResolution, 64, 4096);
+        if (builtBloom < 0) return;   // no whole graph (one couldn't be made): this frame makes it, at these settings
         if (appliedCascades == ShadowCascades && appliedResolution == ShadowResolution && graph.Compiled) return;
         if (appliedCascades >= 0) Device.WaitIdle();
         appliedCascades = ShadowCascades; appliedResolution = ShadowResolution;
@@ -231,11 +232,12 @@ public sealed partial class SceneRenderer : IDisposable
     /// <summary>A new output size (a window resize): textures remade, pipelines kept.</summary>
     public void Resize(int width, int height)
     {
-        if (width == Width && height == Height) return;
+        if (width == Width && height == Height || width <= 0 || height <= 0) return;   // no size: a minimised window
         Device.WaitIdle();
+        var made = Device.CreateTarget(width, height, GpuFormat.Rgba8Srgb, sampled: true, name: "output");
         Width = width; Height = height;
         Output.Dispose();
-        Output = Device.CreateTarget(width, height, GpuFormat.Rgba8Srgb, sampled: true, name: "output");
+        Output = made;
         BuildGraph(builtBloom, builtDof, builtTaa);   // every texture at the new size, the history forgotten
     }
 
@@ -250,6 +252,7 @@ public sealed partial class SceneRenderer : IDisposable
             using (presentZone.Begin()) Device.EndFrame(Presented, CaptureIn(readback));
             Drawn();
         }
+        catch { FrameFailed(); throw; }
         finally { framesOpen--; }
     }
 
@@ -266,6 +269,7 @@ public sealed partial class SceneRenderer : IDisposable
                 catch (InvalidOperationException e) { throw Lost(e); }
             Drawn();
         }
+        catch { FrameFailed(); throw; }
         finally { framesOpen--; }
     }
 
@@ -292,11 +296,48 @@ public sealed partial class SceneRenderer : IDisposable
             Drawn();
             return picture;
         }
+        catch { FrameFailed(); throw; }
         finally { framesOpen--; Still = false; }
+    }
+
+    /// <summary>After an exception part-way through a frame (a drawer's, the overlay's): the frame let go and what was
+    /// gathered for it forgotten, so the next one starts as if this had never been. Uploads not sent yet stay queued:
+    /// their meshes and textures are marked as sent.</summary>
+    void FrameFailed()
+    {
+        Device.AbandonFrame();
+        drawsOnly = false; gatherMask = -1; gatherOrder = 0; forcedCamera = null;
+        Array.Clear(volumes, 0, volumeCount);
+        volumeCount = 0;
+        drawCount = 0; glassLineCount = 0;
+        gathered.Clear(); facing.Clear();
+        historyValid = false;
+        drawing = false;
+        FreeRetired();
+    }
+
+    // GPU things let go of while a frame is being put together may be in its draws already (a texture changed between
+    // two draws, a mesh forgotten by a callback): they are freed once the frame has been submitted
+    bool drawing;
+    readonly List<IDisposable> retired = new();
+
+    void Retire(IDisposable d)
+    {
+        if (d == null) return;
+        if (drawing) retired.Add(d); else d.Dispose();
+    }
+
+    void FreeRetired()
+    {
+        for (int i = 0; i < retired.Count; i++) retired[i].Dispose();
+        retired.Clear();
+        freeMeshes.AddRange(freedThisFrame);
+        freedThisFrame.Clear();
     }
 
     GpuFrame DrawFrame(LiveScene scene)
     {
+        drawing = true;
         SweepDestroyedTextures();
         WatchFiles(scene?.runtime);
         if (!forTexture)
@@ -323,6 +364,9 @@ public sealed partial class SceneRenderer : IDisposable
     // the frame is done: the pipeline's end callbacks
     void Drawn()
     {
+        drawing = false;
+        FreeRetired();
+        FreeUnusedMeshes();
         var called = customView && !forTexture ? sceneViewList : drawnCameras;
         for (int i = 0; i < called.Count; i++) RenderPipelineManager.EndCamera(called[i]);
         if (!forTexture) RenderPipelineManager.EndContext(called);
@@ -337,6 +381,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         foreach (var (tex, from, x0, y0, x1, y1, flip) in rowUploads)
         {
+            if (tex.Released || tex.Width != from.width || tex.Height != from.height) continue;   // made again whole since
             int row = from.width * 4, rows = y1 - y0 + 1, h = from.height, span = (x1 - x0 + 1) * 4;
             var pixels = from.Pixels;
             if (!flip && span == row) { frame.UploadRows(tex, pixels.Slice(y0 * row, rows * row), y0, rows); continue; }
@@ -356,7 +401,9 @@ public sealed partial class SceneRenderer : IDisposable
         foreach (var (m, d, first, count) in streamed)
         {
             if (m.Vertices == null) continue;   // forgotten since
-            if (count >= 0)
+            // changed again since it was queued (a callback this frame, or the frame that queued it threw): make room
+            bool fits = FitBuffers(d, m);
+            if (count >= 0 && fits && first + count <= d.Vertices.Count)
             {
                 // a brush moved some vertices: just those, and the same span of their extras and bone weights
                 frame.UploadPart<Vertex>(m.Vertices, CollectionsMarshal.AsSpan(d.Vertices).Slice(first, count), first);
@@ -372,6 +419,24 @@ public sealed partial class SceneRenderer : IDisposable
         streamed.Clear();
     }
 
+    /// <summary>Buffers that hold the mesh as it is now, with room to grow; false if new ones were made (empty).</summary>
+    bool FitBuffers(MeshData d, Mesh m)
+    {
+        if (d.Vertices.Count * Vertex.Stride <= m.Vertices.Size && d.Indices.Count * 4 <= m.Indices.Size) return true;
+        Replace(ref m.Vertices, BufferUsage.Vertex, Math.Max(1, d.Vertices.Count * 3 / 2) * Vertex.Stride, d.Name);
+        Replace(ref m.Indices, BufferUsage.Index, Math.Max(1, d.Indices.Count * 3 / 2) * 4, d.Name);
+        return false;
+    }
+
+    /// <summary>A bigger buffer in place of <paramref name="b"/>: the old one goes only once the new one is made, so a
+    /// failure leaves nothing disposed in use.</summary>
+    void Replace(ref GpuBuffer b, BufferUsage usage, int size, string name)
+    {
+        var made = Device.CreateBuffer(usage, size, name);
+        Retire(b);
+        b = made;
+    }
+
     Mesh Upload(MeshData d, Mesh m)
     {
         // only a span of vertices moved since this copy (same counts, same indices): stream that span
@@ -383,10 +448,9 @@ public sealed partial class SceneRenderer : IDisposable
             QueuePart(m, d, first, count);
             return m;
         }
-        m.Name = d.Name; m.IndexCount = d.Indices.Count; m.Version = d.Version;
+        m.Name = d.Name; m.IndexCount = d.Indices.Count;
         m.Sphere = Bounds(d);
-        UploadSkin(d, m);
-        UploadExtras(d, m);
+        if (m.Vertices != null) { UploadSkin(d, m); UploadExtras(d, m); }
         if (d.SubMeshes.Count == 0) { if (m.SubMeshes is not { Length: 1 }) m.SubMeshes = new SubMesh[1]; m.SubMeshes[0] = new SubMesh { FirstIndex = 0, IndexCount = d.Indices.Count }; }
         else
         {
@@ -400,22 +464,32 @@ public sealed partial class SceneRenderer : IDisposable
             for (int i = 0; i < streamed.Count && at < 0; i++) if (ReferenceEquals(streamed[i].mesh, m)) at = i;
             if (at < 0) streamed.Add((m, d, 0, -1));
             else streamed[at] = (m, d, 0, -1);   // the whole mesh now, whatever span was queued
+            m.Version = d.Version;
             return m;
         }
-        bool again = m.Vertices != null;
-        m.Vertices?.Dispose(); m.Indices?.Dispose();
-        if (again)
+        if (m.Vertices != null)
         {
-            m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count * 3 / 2) * Vertex.Stride, d.Name);
-            m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count * 3 / 2) * 4, d.Name);
+            FitBuffers(d, m);
             streamed.Add((m, d, 0, -1));
+            m.Version = d.Version;
             return m;
         }
         // new: streamed with the frame's uploads too, not uploaded now (waiting on the GPU for each new mesh stalled the
         // first frames of a scene by half a second on a software GPU)
-        m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
-        m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
+        try
+        {
+            UploadSkin(d, m); UploadExtras(d, m);
+            m.Vertices = Device.CreateBuffer(BufferUsage.Vertex, Math.Max(1, d.Vertices.Count) * Vertex.Stride, d.Name);
+            m.Indices = Device.CreateBuffer(BufferUsage.Index, Math.Max(1, d.Indices.Count) * 4, d.Name);
+        }
+        catch   // the GPU is out of memory: nothing half made is kept
+        {
+            m.Skin?.Dispose(); m.Extras?.Dispose(); m.Vertices?.Dispose();
+            m.Skin = m.Extras = m.Vertices = null;
+            throw;
+        }
         streamed.Add((m, d, 0, -1));
+        m.Version = d.Version;
         return m;
     }
 
@@ -470,24 +544,67 @@ public sealed partial class SceneRenderer : IDisposable
     /// <summary>A mesh made in code on the GPU: uploaded the first time and again when it changes.</summary>
     int MeshIndex(MeshData mesh)
     {
-        if (!meshByData.TryGetValue(mesh, out int index))
+        int index;
+        if (meshByData.TryGetValue(mesh, out var slot)) index = slot.Index;
+        else
         {
             using var _ = meshZone.Begin();
-            index = meshes.Count;
-            meshes.Add(Upload(mesh, new Mesh()));
-            meshByData[mesh] = index;
+            index = AddMesh(Upload(mesh, new Mesh()));
+            meshByData.Add(mesh, new MeshSlot(index));
+            codeMeshes.Add((new WeakReference<MeshData>(mesh), index));
         }
-        else if (meshes[index].Version != mesh.Version) { using var _ = meshZone.Begin(); Upload(mesh, meshes[index]); }
+        if (meshes[index].Version != mesh.Version) { using var _ = meshZone.Begin(); Upload(mesh, meshes[index]); }
         return index;
     }
+
+    // meshes made in code are held weakly: a script that makes one after another (a new Mesh a frame, a rebuilt
+    // prop) lets the old ones go without telling the renderer, and their buffers go once they are collected
+    sealed class MeshSlot(int index) { public readonly int Index = index; }
+    readonly List<(WeakReference<MeshData> data, int index)> codeMeshes = new();
+    readonly List<int> freeMeshes = new();   // slots of meshes let go, used again
+    int unusedAt;
+
+    int AddMesh(Mesh m)
+    {
+        if (freeMeshes.Count == 0) { meshes.Add(m); return meshes.Count - 1; }
+        int index = freeMeshes[^1];
+        freeMeshes.RemoveAt(freeMeshes.Count - 1);
+        meshes[index] = m;
+        return index;
+    }
+
+    /// <summary>Looks at a few of the meshes made in code each frame, freeing those nothing holds any more.</summary>
+    void FreeUnusedMeshes()
+    {
+        for (int k = 0; k < 64 && codeMeshes.Count > 0; k++)
+        {
+            if (unusedAt >= codeMeshes.Count) { unusedAt = 0; if (k > 0) return; }
+            var (data, index) = codeMeshes[unusedAt];
+            if (data.TryGetTarget(out _)) { unusedAt++; continue; }
+            FreeMesh(index);
+            codeMeshes[unusedAt] = codeMeshes[^1];
+            codeMeshes.RemoveAt(codeMeshes.Count - 1);
+        }
+    }
+
+    void FreeMesh(int index)
+    {
+        var m = meshes[index];
+        Retire(m.Vertices); Retire(m.Indices); Retire(m.Skin); Retire(m.Extras);
+        m.Vertices = m.Indices = m.Skin = m.Extras = null; m.IndexCount = 0;
+        // this frame's draws may name the slot still: only a later frame's mesh may take it
+        if (drawing) freedThisFrame.Add(index); else freeMeshes.Add(index);
+    }
+    readonly List<int> freedThisFrame = new();
 
     /// <summary>Lets go of a mesh made in code (its object is gone).</summary>
     public void Forget(MeshData mesh)
     {
-        if (mesh == null || !meshByData.Remove(mesh, out int index)) return;
-        var m = meshes[index];
-        m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose();
-        m.Vertices = m.Indices = m.Skin = m.Extras = null; m.IndexCount = 0;
+        if (mesh == null || !meshByData.TryGetValue(mesh, out var slot)) return;
+        meshByData.Remove(mesh);
+        for (int i = 0; i < codeMeshes.Count; i++)
+            if (codeMeshes[i].index == slot.Index) { codeMeshes[i] = codeMeshes[^1]; codeMeshes.RemoveAt(codeMeshes.Count - 1); break; }
+        FreeMesh(slot.Index);
     }
 
     // ---- gathering the scene (no allocation) ----
@@ -516,6 +633,7 @@ public sealed partial class SceneRenderer : IDisposable
         frameData = default;
         cameras.Clear();
         facing.Clear();
+        volumeCount = 0;
         glassLineCount = 0;
         groundFog = null;
         waterCount = 0;
@@ -528,6 +646,12 @@ public sealed partial class SceneRenderer : IDisposable
         {
             if (!forTexture) RenderPipelineManager.BeginContext(called);
             for (int i = 0; i < called.Count; i++) RenderPipelineManager.BeginCamera(called[i]);
+        }
+        if (cam is { isDestroyed: true })   // by one of those callbacks
+        {
+            cameras.Clear();
+            FindCamerasIn(scene);
+            cam = PickCameras();
         }
         gatherMask = customView && !forTexture ? -1 : cam?.cullingMask ?? -1;
         LodView(cam);
@@ -543,7 +667,7 @@ public sealed partial class SceneRenderer : IDisposable
         if (shotCamera)
         {
             camPos = shotEye; rot = shotRotation;
-            proj = Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(shotFov * MathF.PI / 180, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
+            proj = Camera.Perspective(shotFov * MathF.PI / 180, (float)Width / Height, cam?.near ?? 0.1f, cam?.far ?? 1000);
         }
         Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(camPos), out var view);
         if (customView) camPos = eyeOverride;
@@ -781,7 +905,7 @@ public sealed partial class SceneRenderer : IDisposable
     void LodView(Camera cam)
     {
         Matrix4x4 proj = customView ? projectionOverride
-            : shotCamera ? Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(shotFov * MathF.PI / 180, (float)Width / Height, 0.1f, 1000)
+            : shotCamera ? Camera.Perspective(shotFov * MathF.PI / 180, (float)Width / Height, 0.1f, 1000)
             : cam != null ? cam.Projection((float)Width / Height, FramedAspect)
             : Matrix4x4.CreatePerspectiveFieldOfViewLeftHanded(MathF.PI / 3, (float)Width / Height, 0.1f, 1000);
         lodEye = customView ? eyeOverride : shotCamera ? shotEye : cam != null ? cam.transform.localToWorldMatrix.Translation : new Vector3(0, 1, -10);
@@ -925,6 +1049,7 @@ public sealed partial class SceneRenderer : IDisposable
                     float r = d.Sphere.W;
                     if (MathF.Abs(p.X - box.X) > box.Z + r || MathF.Abs(p.Y - box.Y) > box.Z + r || p.Z + r < box.W || p.Z - r > cascadeFar[c]) continue;
                     var m = meshes[d.Mesh];
+                    if (m.Vertices == null) continue;   // let go of since it was gathered
                     int skinned = d.Foliage != 0 ? 3 : d.Skin != 0 ? 1 : d.InstanceCount > 0 ? 2 : 0;
                     if (skinned != boundSkinned) { pass.Bind(skinned == 3 ? foliageShadow : skinned == 1 ? shadowSkinned : skinned == 2 ? shadowInstanced : shadowCaster); boundSkinned = skinned; }
                     if (d.Mesh != bound) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); bound = d.Mesh; }
@@ -975,6 +1100,8 @@ public sealed partial class SceneRenderer : IDisposable
 
     void DrawOne(GpuPass pass, ref Draw d, ref int boundMesh, ref int boundPipeline, ref GpuMaterial boundMaterial)
     {
+        var m = meshes[d.Mesh];
+        if (m.Vertices == null) return;   // let go of since it was gathered
         int pipeline = d.Grass != 0 ? 20 : d.Detail != 0 ? 24 + 2 * (d.Detail - 1) + (d.Pipeline & 1) : d.Foliage != 0 ? 21 + (d.Pipeline & 1) : d.Pipeline + (d.Skin != 0 ? 6 : d.InstanceCount > 0 ? 12 : 0);
         if (pipeline != boundPipeline)
         {
@@ -991,7 +1118,6 @@ public sealed partial class SceneRenderer : IDisposable
             boundPipeline = pipeline;
         }
         if (!ReferenceEquals(d.Textures, boundMaterial)) { BindMaterial(pass, d.Textures); boundMaterial = d.Textures; }
-        var m = meshes[d.Mesh];
         if (d.Mesh != boundMesh) { pass.BindVertices(m.Vertices); pass.BindIndices(m.Indices); boundMesh = d.Mesh; }
         pass.VertexUniforms(0, d.Object);
         if (d.Skin != 0) BindSkin(pass, d);
@@ -1103,6 +1229,7 @@ public sealed partial class SceneRenderer : IDisposable
     {
         WatchFiles(null);
         Device.WaitIdle();
+        FreeRetired();
         graph.Dispose();
         Output.Dispose();
         foreach (var m in meshes) { m.Vertices?.Dispose(); m.Indices?.Dispose(); m.Skin?.Dispose(); m.Extras?.Dispose(); }

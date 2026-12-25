@@ -39,7 +39,8 @@ public sealed class Assembled
             var srcFile = project.File(src.Guid);
             if (srcFile == null || depth > 16) { report.Skip("prefab instance", $"source prefab {project.PathOf(src.Guid) ?? src.Guid} isn't a text prefab"); continue; }
             var source = Expand(project, srcFile, report, cache, depth + 1);
-            a.Instantiate(inst, source, report, project.PathOf(src.Guid));
+            try { a.Instantiate(inst, source, report, project.PathOf(src.Guid)); }
+            catch (Exception e) when (ProjectFiles.OneFiles(e)) { report.Skip("prefab instance", $"of {project.PathOf(src.Guid)} in {file.Path}: {e.Message}"); continue; }
             report.Count("prefab instance");
         }
         // the stand-ins: a stripped object is the copy that has its source object, made by its prefab instance

@@ -34,6 +34,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     public ShaderBytecode Bytecode { get; }
     public long FrameIndex { get; private set; }
     readonly GpuFrame frame;
+    bool frameOpen;   // begun and not ended yet
 
     /// <summary>KETTLE_GPU_DRIVER (vulkan, direct3d12, metal) if set; else the platform's own.</summary>
     public static string ChooseDriver()
@@ -95,7 +96,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     public GpuTexture CreateTexture(int width, int height, GpuFormat format, ReadOnlySpan<byte> pixels, string name = null)
     {
         var t = new GpuTexture(this, width, height, format, sampled: true, name, target: false);
-        t.UploadNow(pixels);
+        try { t.UploadNow(pixels); }
+        catch { t.Dispose(); throw; }
         return t;
     }
 
@@ -104,7 +106,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     public GpuTexture CreateTexture(int width, int height, GpuFormat format, IReadOnlyList<byte[]> levels, string name = null)
     {
         var t = new GpuTexture(this, width, height, format, sampled: true, name, target: false, levels: levels.Count);
-        for (int i = 0; i < levels.Count; i++) t.UploadNow(levels[i], i);
+        try { for (int i = 0; i < levels.Count; i++) t.UploadNow(levels[i], i); }
+        catch { t.Dispose(); throw; }
         return t;
     }
 
@@ -172,6 +175,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// nothing is allocated.</summary>
     public GpuFrame BeginFrame()
     {
+        AbandonFrame();   // the last one, if it threw before its end
         if (Window != null)
         {
             int w, h;
@@ -179,17 +183,29 @@ public sealed unsafe partial class GpuDevice : IDisposable
             if (w > 0 && h > 0) { Width = w; Height = h; }
         }
         frame.Begin();
+        frameOpen = true;
         return frame;
+    }
+
+    /// <summary>Lets go of a frame that threw before its end: its pass closed, what it recorded submitted but not
+    /// shown, so the next one starts clean. Does nothing between frames.</summary>
+    public void AbandonFrame()
+    {
+        if (!frameOpen) return;
+        frameOpen = false;
+        frame.Abandon();
     }
 
     /// <summary>Ends the frame: copies <paramref name="present"/> to the window (if any) and submits. With a
     /// <paramref name="readback"/>, the picture is also copied for reading later (live capture).</summary>
     public void EndFrame(GpuTexture present, GpuReadback readback = null)
     {
+        if (present != null) GpuFrame.Live(present.Native, present.Name);
         bool reading = readback != null && present != null && readback.Enqueue(present, FrameIndex);
         nint fence = Back.EndFrame(Window, present, reading);
         if (reading) readback.Submitted(fence);
         frame.End();
+        frameOpen = false;
         FrameIndex++;
         if (Headless && FrameIndex % 3 == 0) Back.WaitIdle();   // a software GPU queues without limit
     }
@@ -209,8 +225,10 @@ public sealed unsafe partial class GpuDevice : IDisposable
     {
         int size = target.Width * target.Height * GpuTexture.BytesPerPixel(target.Format);
         if (into.Length < size) throw new ArgumentException($"{into.Length} bytes can't hold a {target.Width}x{target.Height} picture");
+        GpuFrame.Live(target.Native, target.Name);
         Back.EndFrameAndRead(target, into);
         frame.End();
+        frameOpen = false;
         FrameIndex++;
     }
 
@@ -229,6 +247,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
     {
         SDL_Event e;
         bool open = true;
+        RethrowFromCallback();
         Mouse.BeginFrame();
         TextInput.BeginFrame();
         while (SDL_PollEvent(&e))
@@ -270,6 +289,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     {
         if (!Back.Alive) return;
         Alive.Freed();
+        AbandonFrame();
+        if (!Headless) Gamepad.Stop();
         Back.Release(Window);
         if (Window != null) { SDL_DestroyWindow(Window); Window = null; }
         Back.Dispose();

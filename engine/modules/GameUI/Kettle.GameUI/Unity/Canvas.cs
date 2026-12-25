@@ -50,7 +50,13 @@ public sealed partial class Canvas : Behaviour
     /// <summary>Raised each frame just before the canvases are laid out and drawn (after every LateUpdate).</summary>
     public static event WillRenderCanvases willRenderCanvases;
     static Canvas() => ScriptHandlers.Owner(a => willRenderCanvases = ScriptHandlers.Without(willRenderCanvases, a));
-    internal static void RaiseWillRender() => willRenderCanvases?.Invoke();
+    internal static void RaiseWillRender()
+    {
+        // one script's handler that throws stops itself, not the UI's drawing (this allocates nothing)
+        foreach (var h in Delegate.EnumerateInvocationList(willRenderCanvases))
+            try { h(); }
+            catch (Exception e) { Runtime.CallbackThrew(h.Target, "Canvas.willRenderCanvases", e); }
+    }
 }
 
 /// <summary>

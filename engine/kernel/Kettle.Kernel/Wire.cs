@@ -15,6 +15,32 @@ public interface IWire : IDisposable
     bool Open { get; }
 }
 
+static class WireText
+{
+    /// <summary>The next message in <paramref name="inbox"/>. False when there is none, and (with <paramref name="bad"/>
+    /// set) when it isn't a JSON object: the other end isn't Kettle, and its link is to be closed.</summary>
+    public static bool Next(ConcurrentQueue<string> inbox, out Value message, out bool bad)
+    {
+        message = null; bad = false;
+        if (!inbox.TryDequeue(out var line)) return false;
+        try { message = Value.ParseJson(line); } catch (System.Text.Json.JsonException) { }
+        if (message is { Kind: ValueKind.Object }) return true;
+        message = null; bad = true;
+        inbox.Clear();
+        return false;
+    }
+
+    const int Part = 64 * 1024;
+
+    /// <summary>Writes a message in parts, so that the socket's send timeout is about the other end having stopped reading
+    /// and not about how long a big message takes.</summary>
+    public static void Send(System.IO.Stream stream, byte[] bytes)
+    {
+        for (int at = 0; at < bytes.Length; at += Part) stream.Write(bytes, at, Math.Min(Part, bytes.Length - at));
+        stream.Flush();
+    }
+}
+
 /// <summary>A wire from another machine, which knows its address (for limiting wrong invites per address).</summary>
 public interface IRemoteWire
 {
@@ -47,10 +73,9 @@ public sealed class MemoryWire : IWire
 
     public bool TryReceive(out Value message)
     {
-        message = null;
-        if (!inbox.TryDequeue(out var line)) return false;
-        message = Value.ParseJson(line);
-        return true;
+        bool got = WireText.Next(inbox, out message, out bool bad);
+        if (bad) closed = true;
+        return got;
     }
 
     public void Dispose() => closed = true;
@@ -67,11 +92,15 @@ public sealed class TcpWire : IWire, IRemoteWire
     readonly StreamReader lines;
     volatile bool open = true;
     public string Remote { get; }
+    /// <summary>How long a send waits for an end that has stopped reading (a laptop asleep) before its link is dropped: sends
+    /// are on the editor's own thread.</summary>
+    public static int SendTimeoutMs = 5000;
 
     public TcpWire(TcpClient client)
     {
         this.client = client;
         client.NoDelay = true;
+        client.SendTimeout = SendTimeoutMs;
         stream = client.GetStream();
         // made here, not on the reading thread: a wire disposed at once (a probe that only says hello) would leave
         // that thread a closed stream, and its throw would end the process
@@ -114,16 +143,15 @@ public sealed class TcpWire : IWire, IRemoteWire
     {
         if (!open) return;
         var bytes = Encoding.UTF8.GetBytes(message.ToJson() + "\n");
-        try { lock (writeLock) stream.Write(bytes); }
+        try { lock (writeLock) WireText.Send(stream, bytes); }
         catch (Exception e) when (e is IOException or ObjectDisposedException or SocketException) { open = false; }
     }
 
     public bool TryReceive(out Value message)
     {
-        message = null;
-        if (!inbox.TryDequeue(out var line)) return false;
-        message = Value.ParseJson(line);
-        return true;
+        bool got = WireText.Next(inbox, out message, out bool bad);
+        if (bad) Dispose();
+        return got;
     }
 
     bool disposed;
@@ -151,7 +179,13 @@ public sealed class TcpHost : IDisposable
         listener.Start();
     }
 
-    public TcpWire Accept() => listener.Pending() ? new TcpWire(listener.AcceptTcpClient()) : null;
+    public TcpWire Accept()
+    {
+        if (!listener.Pending()) return null;
+        TcpClient c = null;
+        try { return new TcpWire(c = listener.AcceptTcpClient()); }
+        catch (Exception e) when (e is IOException or SocketException or InvalidOperationException) { c?.Dispose(); return null; }   // gone again already
+    }
 
     public void Dispose() => listener.Stop();
 }

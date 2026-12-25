@@ -288,20 +288,49 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
     /// frame at the same fixed step whatever the wall clock does (scripts and checks use this).</summary>
     /// <param name="captureAudio">Keep every sample the game mixes (offline only): for a script's <c>wav</c> or an
     /// offline render's sound. Off otherwise, since the kept sound grows for as long as the game runs.</param>
-    public static Session Open(string folder, bool deterministic, bool captureAudio = false)
+    public static Session Open(string folder, bool deterministic, bool captureAudio = false) => Open(Prepare(folder), deterministic, captureAudio);
+
+    /// <summary>A project read and its scripts compiled, nothing running yet: the slow part of opening one the first
+    /// time (its files indexed, every script compiled), which touches no window, device or runtime.</summary>
+    public sealed record Prepared(Project Project, Kernel Kernel, ScriptHost Scripts) : IDisposable
+    {
+        /// <summary>For one that is never opened (<see cref="Open(Prepared, bool, bool)"/> takes it over).</summary>
+        public void Dispose() { Kernel.Dispose(); Scripts?.Dispose(); }
+    }
+
+    /// <summary>Reads a project and compiles its scripts, on any thread (the start window does it on a worker, so it
+    /// stays up meanwhile); then <see cref="Open(Prepared, bool, bool)"/> on the main thread. With
+    /// <paramref name="brokenScripts"/> (the editor's window) scripts that don't compile don't keep it from opening: the
+    /// errors are logged, and the first reload that compiles brings the scripts in.</summary>
+    public static Prepared Prepare(string folder, bool brokenScripts = false)
     {
         var project = Project.Load(folder);
-        // the game's shader and property names (shader-map.json, a port's), before any scene, material or script uses them
-        int aliased = Kettle.Render.ShaderMap.Load(project.Root);
-        if (aliased > 0) Log.Info($"shader map: {aliased} name(s)");
         var kernel = Kettle.Kernel.Kernel.Open(project.Root);
         try
         {
             var host = project.Scripts == null ? null : new ScriptHost(project.PathOf(project.Scripts), project.Name + ".Scripts",
                 new[] { typeof(Behaviour).Assembly, typeof(Shape).Assembly, typeof(Kettle.Physics.Collider).Assembly, typeof(Kettle.Audio.AudioSource).Assembly, typeof(InputRecording).Assembly, typeof(PlatformInfo).Assembly, typeof(Kettle.Net.NetworkObject).Assembly, typeof(Kettle.Animation.Animator).Assembly, typeof(Kettle.Terrain.Terrain).Assembly, typeof(Kettle.GameUI.Ui).Assembly, typeof(Kettle.GameUI.GameUiModule).Assembly, typeof(Kettle.XR.XrOrigin).Assembly }.Select(a => a.Location),
                 plugins: project.Plugins == null ? null : project.PathOf(project.Plugins), cache: Path.Combine(project.Root, ".kettle", "cache", "scripts"));
-            var scripts = host?.Load();
-            if (host != null) Log.Info($"{(host.FromCache ? "loaded" : "compiled")} {host.Files} script file{(host.Files == 1 ? "" : "s")}{(host.FromCache ? " (compiled before, from the cache)" : "")}");
+            host?.Load(orNone: brokenScripts);
+            if (host?.Assembly != null) Log.Info($"{(host.FromCache ? "loaded" : "compiled")} {host.Files} script file{(host.Files == 1 ? "" : "s")}{(host.FromCache ? " (compiled before, from the cache)" : "")}");
+            return new Prepared(project, kernel, host);
+        }
+        catch
+        {
+            kernel.Dispose();
+            throw;
+        }
+    }
+
+    public static Session Open(Prepared prepared, bool deterministic, bool captureAudio = false)
+    {
+        var (project, kernel, host) = prepared;
+        // the game's shader and property names (shader-map.json, a port's), before any scene, material or script uses them
+        int aliased = Kettle.Render.ShaderMap.Load(project.Root);
+        if (aliased > 0) Log.Info($"shader map: {aliased} name(s)");
+        try
+        {
+            var scripts = host?.Assembly;
             var runtime = new Runtime { Deterministic = deterministic, Editing = true };   // the editor: OnValidate as things load and change
             if (host != null) runtime.FreshStatics = () => host.Fresh(runtime);   // Play starts the scripts' statics over
             RenderModule.Register(runtime.Types);
@@ -336,7 +365,7 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
         }
         catch
         {
-            kernel.Dispose();
+            prepared.Dispose();
             throw;
         }
     }
@@ -346,7 +375,9 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
         if (scripts == null || string.IsNullOrEmpty(name)) return null;
         var t = scripts.GetTypes().FirstOrDefault(x => x.Name == name && typeof(Game).IsAssignableFrom(x));
         if (t == null) { Log.Warn($"game class {name} isn't in the scripts"); return null; }
-        return (Game)Activator.CreateInstance(t);
+        // its constructor is the game's code: what it throws is reported, and the project opens without it
+        try { return (Game)Activator.CreateInstance(t); }
+        catch (Exception e) { Log.Error($"game class {name} couldn't be made: {(e as TargetInvocationException)?.InnerException ?? e}"); return null; }
     }
 
     string followedOpen, followedGame;
@@ -391,7 +422,14 @@ sealed class Session : IDisposable, Kettle.Kernel.IViews
 
     /// <summary>Hot reload: the scripts compiled again and swapped in under the running game. Null (old code kept)
     /// if they don't compile.</summary>
-    public SwapReport ReloadScripts() => ScriptHost?.Reload(Runtime);
+    public SwapReport ReloadScripts()
+    {
+        bool first = ScriptHost?.Assembly == null;
+        var report = ScriptHost?.Reload(Runtime);
+        if (first && report != null)   // the project opened with scripts that didn't compile: what opening would have done
+            Runtime.Boot(MakeGame(ScriptHost.Assembly, Project.Game));
+        return report;
+    }
 
     /// <summary>Makes the GPU device and renderer: a window, or an offscreen target when headless.</summary>
     public void OpenRenderer(bool headless, int width, int height)

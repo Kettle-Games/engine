@@ -81,7 +81,7 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
     }
 
     /// <summary>The listener's master volume (Unity's AudioListener.volume).</summary>
-    public float Volume { get => mixer.Listener.Volume; set => mixer.Listener.Volume = Math.Max(0, value); }
+    public float Volume { get => mixer.Listener.Volume; set { if (float.IsFinite(value)) mixer.Listener.Volume = Math.Max(0, value); } }
 
     // ---- clips ----
 
@@ -98,7 +98,7 @@ public sealed class AudioSystem : IRuntimeSystem, IDisposable
             clips[path] = c;
             return c;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException or ArgumentException or NotSupportedException)
         {
             missing.Add(path);
             Log.Warn($"audio: can't load {path}: {e.Message}");

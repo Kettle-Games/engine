@@ -83,8 +83,8 @@ public sealed partial class LiveScene
     {
         var type = runtime.Types.Get(c.Type);
         Behaviour b;
-        if (type == null) b = new DataComponent { typeName = c.Type };
-        else b = type.Create();
+        if (type == null) b = new DataComponent { typeName = c.Type ?? "" };
+        else if ((b = runtime.TryCreate(type)) == null) { b = new DataComponent { typeName = c.Type }; type = null; }   // its values are kept
         b.type = type;
         return AddBehaviour(e, b, c.Id, c.Name, null, lifecycle: false);
     }
@@ -116,7 +116,7 @@ public sealed partial class LiveScene
             if (binding == null && f.Key == EnabledKey) { b.enabled = f.Value.Kind != ValueKind.Bool || f.Value.AsBool; continue; }
             if (binding == null) { runtime.Warn(Unbound(b, f.Key)); continue; }
             try { binding.Set(b, f.Value, b.type.Default(f.Key)); }
-            catch (FormatException ex) { runtime.Warn($"{b}: {ex.Message}"); }
+            catch (Exception ex) when (ex is FormatException or ArgumentException) { runtime.Warn($"{b}: {ex.Message}"); }
         }
     }
 
@@ -396,12 +396,34 @@ public sealed partial class LiveScene
 
     public void Destroy(Entity e)
     {
-        if (e.destroyed) return;
-        for (int i = e.children.Count - 1; i >= 0; i--) Destroy(e.children[i]);
-        for (int i = 0; i < e.components.Count; i++) DestroyBehaviour(e.components[i], detach: false);
+        // its scripts' OnDisable and OnDestroy may destroy it again, its parent, its children or its other components: each
+        // goes once, and the lists are read afresh after every call
+        if (e.destroyed || e.destroying) return;
+        if (e.scene != null && e.scene != this) { e.scene.Destroy(e); return; }   // another scene's: it goes from there
+        e.destroying = true;
+        for (int i = e.children.Count - 1; i >= 0; i = Math.Min(i, e.children.Count) - 1) Destroy(e.children[i]);
+        for (int calls = 0; calls < 1000 && NextToDestroy(e) is { } b; calls++) DestroyBehaviour(b, detach: false);
         e.destroyed = true;
         entities.Remove(e.id);
         (e.parent == null ? roots : e.parent.children).Remove(e);
+    }
+
+    static Behaviour NextToDestroy(Entity e)
+    {
+        var cs = e.components;
+        for (int i = 0; i < cs.Count; i++) if (!cs[i].destroyed && !cs[i].destroying) return cs[i];
+        return null;
+    }
+
+    /// <summary>Destroys everything (the scene is unloading), what its scripts make on the way out too.</summary>
+    internal void DestroyAll()
+    {
+        for (int pass = 0; pass < 8 && roots.Count > 0; pass++)
+            for (int i = roots.Count - 1; i >= 0; i = Math.Min(i, roots.Count) - 1) Destroy(roots[i]);
+        if (roots.Count == 0) return;
+        runtime.Warn($"{name}: its scripts kept making objects as it unloaded; {roots.Count} let go without OnDestroy");
+        roots.Clear();
+        entities.Clear();
     }
 
     public void Destroy(Behaviour b) => DestroyBehaviour(b, detach: true);
@@ -419,7 +441,9 @@ public sealed partial class LiveScene
 
     void DestroyBehaviour(Behaviour b, bool detach)
     {
-        if (b.destroyed) return;
+        if (b.destroyed || b.destroying) return;
+        if (b.entity.scene != null && b.entity.scene != this) { b.entity.scene.DestroyBehaviour(b, detach); return; }
+        b.destroying = true;
         if (b.awake && b.enabled && !b.faulted && b.entity.hierarchyActive) Call(b, Phase.OnDisable);
         if (b.awake) Call(b, Phase.OnDestroy);
         b.destroyed = true;
@@ -429,6 +453,7 @@ public sealed partial class LiveScene
 
     public void Reparent(Entity e, Entity parent, int index = -1)
     {
+        runtime.Reparenting(e);
         (e.parent == null ? roots : e.parent.children).Remove(e);
         bool was = e.hierarchyActive;
         Attach(e, parent, index);
@@ -637,7 +662,7 @@ public sealed partial class LiveScene
         int n = behaviours.Count;
         int p = phase == Phase.FixedUpdate ? 0 : phase == Phase.Update ? 1 : phase == Phase.LateUpdate ? 2 : -1;
         int statPhase = Kettle.Platform.Profiler.Stats ? p : -1;
-        for (int i = 0; i < n; i++)
+        for (int i = 0; i < n && i < behaviours.Count; i++)
         {
             var b = behaviours[i];
             if (b.destroyed || b.faulted || !b.enabled || !b.started || !b.entity.hierarchyActive) continue;
@@ -714,11 +739,20 @@ public sealed partial class LiveScene
         }
         else if (phase != Phase.OnFieldChanged && !b.awake) return;   // asleep: no OnEnable, Start or anything after
         // --stats: a script type's Awake, OnEnable and Start are timed too (a scene's load is mostly them)
+        // a script whose callback leads back to itself without end (an OnEnable that switches its object off, whose OnDisable
+        // switches it on; an Awake that copies its own object): stopped here, since a stack overflow can't be caught
+        if (runtime.TooDeep())
+        {
+            b.faulted = true;
+            runtime.Error($"{b}.{phase} is called from inside itself, too deep; switched off, the game keeps running", null);
+            return;
+        }
         int slot = !Kettle.Platform.Profiler.Stats || b.type == null ? -1 : phase switch { Phase.Awake => 3, Phase.OnEnable => 4, Phase.Start => 5, _ => -1 };
         long t = 0, bytes = 0;
         if (slot >= 0) t = Kettle.Platform.Profiler.StatStart(out bytes);
         var was = runtime.running;
         runtime.running = b;
+        runtime.depth++;
         try
         {
             switch (phase)
@@ -739,7 +773,7 @@ public sealed partial class LiveScene
             b.faulted = true;
             runtime.Fault(b, phase.ToString(), ex);
         }
-        finally { runtime.running = was; }
+        finally { runtime.running = was; runtime.depth--; }
         if (slot >= 0) Kettle.Platform.Profiler.StatEnd(b.type.StatSlot(slot), t, bytes);
     }
 

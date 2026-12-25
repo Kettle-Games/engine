@@ -144,7 +144,7 @@ public sealed class SessionServer : IDisposable
                         resends[f[0]] = (f[1], id);
                 }
         }
-        catch (Exception e) when (e is System.Text.Json.JsonException or FormatException or IOException or InvalidOperationException) { }
+        catch (Exception e) when (Disk.Unreadable(e)) { }
     }
 
     /// <summary>Notes that this person's edit <paramref name="id"/> is in (before it is sent to anyone).</summary>
@@ -160,7 +160,7 @@ public sealed class SessionServer : IDisposable
             }
             takenLog.Write(p.Name); takenLog.Write('\t'); takenLog.Write(p.Instance); takenLog.Write('\t'); takenLog.Write(id); takenLog.Write('\n');
         }
-        catch (IOException) { }
+        catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     void SaveResends()
@@ -179,7 +179,7 @@ public sealed class SessionServer : IDisposable
             }
             if (TakenFile is { } log && File.Exists(log)) File.Delete(log);   // all in people.json now
         }
-        catch (IOException) { }
+        catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     // ---- where the session started ----
@@ -194,7 +194,13 @@ public sealed class SessionServer : IDisposable
 
     internal static string Hash(byte[] bytes) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes), 0, 16);
     internal static string SceneHash(Kernel k, SceneDoc d) => Hash(System.Text.Encoding.UTF8.GetBytes(SceneFormat.Write(d.Data, k.Workspace.Files.PathOf)));
-    internal static string FileHash(Kernel k, string path) => k.Workspace.Root != null && File.Exists(k.Workspace.Abs(path)) ? Hash(File.ReadAllBytes(k.Workspace.Abs(path))) : "-";
+    /// <summary>A file's hash; "-" when it isn't there or can't be read (a copy that differs is sent everything).</summary>
+    internal static string FileHash(Kernel k, string path)
+    {
+        if (k.Workspace.Root == null || !File.Exists(k.Workspace.Abs(path))) return "-";
+        try { return Hash(Disk.Read(k.Workspace.Abs(path), path)); }
+        catch (CommandError) { return "-"; }
+    }
 
     /// <summary>Notes the start of any scene opened since (call before an edit applies).</summary>
     void RememberStarts()
@@ -301,10 +307,11 @@ public sealed class SessionServer : IDisposable
         string name = S(m, "name"), instance = S(m, "instance");
         Role role;
         SessionInvite invite = null;
-        string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : Array.Empty<string>();
+        string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? Strings(f) : Array.Empty<string>();
         if (Invites != null)
         {
-            invite = Invites.Find(S(m, "token"));
+            try { invite = Invites.Find(S(m, "token")); }
+            catch (CommandError e) { Tell(e.Message); Bye(w, "the host can't check invites just now: try again later"); return; }
             if (Waiting(w) is long ms and > 0) { Throttled++; Bye(w, $"too many wrong invites from your address: try again in {(ms + 999) / 1000} s"); return; }
             if (invite == null) { Strike(w); Bye(w, "that invite isn't valid here (wrong or revoked): ask the owner for a new one"); return; }
             strikes.Remove(AddressOf(w));    // a good invite: its address starts afresh
@@ -472,7 +479,9 @@ public sealed class SessionServer : IDisposable
             : who.Role == Role.Owner ? "owners can't stop each other"
             : null;
         if (why != null) { Refuse(p, -1, why); return; }
-        if (who.Invite != null) Invites?.Revoke(who.Invite);
+        if (who.Invite != null)
+            try { Invites?.Revoke(who.Invite); }
+            catch (Exception e) when (e is CommandError or IOException or UnauthorizedAccessException) { Refuse(p, -1, $"{who.Name}'s invite wasn't revoked: {e.Message}"); }
         who.Wire?.Send(Msg("bye", ("why", Value.Of($"{p.Name} stopped you"))));
         Left(who, $"stopped by {p.Name}");
     }
@@ -485,15 +494,19 @@ public sealed class SessionServer : IDisposable
     void Invite(Person p, Value m)
     {
         bool known = Enum.TryParse<Role>(S(m, "role") ?? "editor", true, out var role);
+        string name = S(m, "name");
         string why = p.Role != Role.Owner ? "only an owner invites people"
             : Invites == null ? "this session takes no invites (start it with kettle serve to have them)"
             : !known ? $"no role \"{S(m, "role")}\""
+            : name != null && (name.Length == 0 || name.Any(char.IsWhiteSpace)) ? "a name is one word"
             : null;
         if (why != null) { p.Wire.Send(Msg("invited", ("why", Value.Of(why)))); return; }
-        string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? f.Items.Select(x => x.AsString).ToArray() : null;
-        string token = Invites.Make(role, S(m, "name"), folders);
-        Tell($"{p.Name} made an invite for {(S(m, "name") ?? "anyone")} as {role.ToString().ToLowerInvariant()}");
-        p.Wire.Send(Msg("invited", ("token", Value.Of(token)), ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(S(m, "name"))), ("at", Value.Of(JoinAddress))));
+        string[] folders = m.Get("folders") is { Kind: ValueKind.Array } f ? Strings(f) : null;
+        string token;
+        try { token = Invites.Make(role, name, folders); }
+        catch (Exception e) when (e is CommandError or IOException or UnauthorizedAccessException) { p.Wire.Send(Msg("invited", ("why", Value.Of(e.Message)))); return; }
+        Tell($"{p.Name} made an invite for {(name ?? "anyone")} as {role.ToString().ToLowerInvariant()}");
+        p.Wire.Send(Msg("invited", ("token", Value.Of(token)), ("role", Value.Of(role.ToString().ToLowerInvariant())), ("name", Value.Of(name)), ("at", Value.Of(JoinAddress))));
     }
 
     void Left(Person p, string why)
@@ -567,7 +580,9 @@ public sealed class SessionServer : IDisposable
             case "unlock": Lock(p, m, false); break;
             case "save":
                 if (p.Role is Role.Viewer or Role.Agent) { p.Wire.Send(Msg("refused", ("id", Value.Of(-1)), ("why", Value.Of("only owners and editors save the shared project")))); break; }
-                int files = Kernel.Save();
+                int files;
+                try { files = Kernel.Save(); }
+                catch (CommandError e) { Refuse(p, -1, "the shared project couldn't be saved: " + e.Message); break; }
                 Broadcast(Msg("saved", ("seq", Value.Of(Seq)), ("by", Value.Of(p.Id)), ("files", Value.Of(files))));
                 break;
             case "beat": p.Wire.Send(Beat); break;
@@ -590,7 +605,8 @@ public sealed class SessionServer : IDisposable
 
     void Edit(Person p, Value m)
     {
-        long id = (long)m.Get("id").AsNumber;
+        if (m.Get("id") is not { Kind: ValueKind.Number } number) { Refuse(p, -1, "unreadable edit: it has no number"); return; }
+        long id = (long)number.AsNumber;
         if (id <= p.LastId) return;                  // a resend after a reconnect: already in the order
         p.LastId = id;
         string label = S(m, "label") ?? "edit";
@@ -598,7 +614,7 @@ public sealed class SessionServer : IDisposable
         if (p.Role == Role.Viewer) { Refuse(p, id, "viewers don't edit"); return; }
         Command cmd;
         try { cmd = Command.FromValue(m.Get("cmd")); }
-        catch (Exception x) when (x is FormatException or InvalidOperationException or KeyNotFoundException) { Refuse(p, id, "unreadable edit: " + x.Message); return; }
+        catch (Exception x) when (Disk.Unreadable(x)) { Refuse(p, id, "unreadable edit: " + x.Message); return; }
         OpenScenes(Kernel, m.Get("cmd"));
         RememberStarts();
         if (TouchesFiles(cmd)) RememberFiles(m.Get("cmd"));
@@ -608,7 +624,8 @@ public sealed class SessionServer : IDisposable
         string why = Allowed(p, e);
         if (why != null)
         {
-            Kernel.ApplyShared(e.Inverse, Who.Peer, "refused: " + label, timeline: false);
+            try { Kernel.ApplyShared(e.Inverse, Who.Peer, "refused: " + label, timeline: false); }
+            catch (CommandError ce) { Kettle.Log.Error($"\"{label}\" by {p.Name} was refused ({why}) but couldn't be taken back here: {ce.Message}"); }
             Refuse(p, id, why);
             return;
         }
@@ -714,10 +731,17 @@ public sealed class SessionServer : IDisposable
     Value FilesNow()
     {
         var w = Kernel.Workspace;
-        return Value.Array(filesTouched.Select(path => w.Files.Get(path) is { } f
-            ? Value.Object(("path", Value.Of(path)), ("exists", Value.Of(true)), ("id", Value.Of(f.Id.ToString())),
-                ("labels", Value.Array(f.Labels.Select(Value.Of))), ("bytes", Value.Of(Convert.ToBase64String(File.ReadAllBytes(w.Abs(path))))))
-            : Value.Object(("path", Value.Of(path)), ("exists", Value.Of(false)))));
+        var list = new List<Value>();
+        foreach (var path in filesTouched)
+        {
+            if (w.Files.Get(path) is not { } f) { list.Add(Value.Object(("path", Value.Of(path)), ("exists", Value.Of(false)))); continue; }
+            byte[] bytes;
+            try { bytes = Disk.Read(w.Abs(path), path); }
+            catch (CommandError e) { Tell($"a newcomer goes without {path}: {e.Message}"); continue; }   // theirs stays as it is
+            list.Add(Value.Object(("path", Value.Of(path)), ("exists", Value.Of(true)), ("id", Value.Of(f.Id.ToString())),
+                ("labels", Value.Array(f.Labels.Select(Value.Of))), ("bytes", Value.Of(Convert.ToBase64String(bytes)))));
+        }
+        return Value.Array(list);
     }
 
     /// <summary>Opens the project's scenes an edit names that aren't open here yet: each person edits the scene they have
@@ -733,7 +757,9 @@ public sealed class SessionServer : IDisposable
             if (key == "scene" && x.Kind == ValueKind.String)
             {
                 string path = x.AsString;
-                if (!k.Workspace.Scenes.ContainsKey(path) && k.Workspace.Files.Get(path) != null) k.Workspace.Open(path);
+                if (k.Workspace.Scenes.ContainsKey(path) || k.Workspace.Files.Get(path) == null) continue;
+                try { k.Workspace.Open(path); }
+                catch (Exception e) when (e is CommandError or FormatException) { Kettle.Log.Warn($"{path} can't be opened: {e.Message}"); }   // the edit is then refused: it isn't open
             }
             else OpenScenes(k, x);
         }
@@ -773,7 +799,7 @@ public sealed class SessionServer : IDisposable
     /// Refused when an undo or redo of theirs came in between (those stay steps of their own).</summary>
     void Squash(Person p, Value m)
     {
-        long from = (long)(m.Get("from")?.AsNumber ?? 0);
+        long from = m.Get("from") is { Kind: ValueKind.Number } first ? (long)first.AsNumber : 0;
         string label = S(m, "label") is { Length: > 0 } l ? l : "edits";
         if (p.Role == Role.Viewer) { Refuse(p, -1, "viewers don't edit"); return; }
         // where the burst starts in the order: their first edit from `from` on (it may since have been undone; redo
@@ -899,7 +925,7 @@ public sealed class SessionServer : IDisposable
 
     void Lock(Person p, Value m, bool on)
     {
-        var id = ObjectId.Parse(m.Get("object").AsString);
+        if (!ObjectId.TryParse(S(m, "object"), out var id)) { Refuse(p, -1, "which object?"); return; }
         if (on)
         {
             if (p.Role is Role.Viewer) { Refuse(p, -1, "viewers don't lock"); return; }
@@ -936,6 +962,8 @@ public sealed class SessionServer : IDisposable
         fields.CopyTo(all, 1);
         return Value.Object(all);
     }
+
+    static string[] Strings(Value list) => list.Items.Where(x => x.Kind == ValueKind.String).Select(x => x.AsString).ToArray();
 
     internal static string S(Value m, string key) => m.Get(key) is { Kind: ValueKind.String } v ? v.AsString : null;
 

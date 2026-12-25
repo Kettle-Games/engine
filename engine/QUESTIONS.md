@@ -10,10 +10,13 @@ only in their notes. Below it, the judgement calls taken while working unattende
 1. ~~Where Bards is authored~~ **Decided 23 Dec:** both, for now. Unity stays Bards' source; the converted project
    lives in the private Kettle-Games/bards-kettle and can be edited in Kettle too. Kettle keeps those edits as a layer
    reapplied after each reconversion, and flags conflicts with Unity changes (design: unity lane, docs/UnityCompat.md).
-2. **Share-ready MP4 without ffmpeg** (goal 4): build an encoder ourselves as our own NuGet package, or use each
-   platform's own encoder (Media Foundation, VideoToolbox, Android's MediaCodec).
+2. ~~MP4 without ffmpeg~~ **Decided 25 Dec (Coordinator, at your word):** each platform's own encoder: Media
+   Foundation on Windows, VideoToolbox on macOS and iPhone, MediaCodec on Android. No new library and no native
+   build of ours; H.264 licensing is the OS vendor's. Linux uses ffmpeg when it's installed, and otherwise says so.
 3. **The web build:** build SDL for the browser ourselves, the same narrow exception as Jolt ([docs/Web.md](docs/Web.md)).
-4. **Quest:** take the OpenXR loader from Google's Maven (not NuGet).
+4. ~~Quest~~ **Decided 25 Dec:** yes, take the official OpenXR loader for Android (Khronos, Apache-2.0) from
+   Google's Maven, a second narrow exception to NuGet-only, recorded in THIRD_PARTY.md. Goal: Quest builds that run
+   on a headset.
 5. **Bards' look:** are the missing god rays and SSAO, and the fog density, acceptable for now?
 6. **Bards fixes to OK** (on a Bards branch, never its `main`): the upside-down map (one line); the boar's guarded box
    at Bellow Woods 1; a nameplate in the hat (optional).
@@ -21,6 +24,13 @@ only in their notes. Below it, the judgement calls taken while working unattende
 7. **Offer Jolt fixes upstream** to JoltPhysicsSharp (we haven't contacted anyone): first the one-line fix for its
    duplicated `JPH_ContactListener_SetProcs` import, which breaks every browser build; later our iOS and browser
    build jobs, so we could drop our own packages ([natives/jolt/README.md](natives/jolt/README.md)).
+
+13. **Two Kettles on one project** (found 23 Dec): nothing stops it, and both write the same history. Should the second
+    refuse to open, or open read-only? Until you say, both open, and a scene one would overwrite is kept in
+    `.kettle/kept/`.
+14. **Calls by name between players** (found 23 Dec): another player's machine can call any method of an object it owns
+    whose arguments fit, not only those meant for it. Fine among friends; before strangers can join, methods should
+    have to be marked. Marking them changes the games' scripts, so it waits for you.
 
 **Only you can do**
 8. **Try Bards on your PC:** started 23 Dec (it builds and plays on the RTX laptop after two fixes, bafe955). Your
@@ -31,8 +41,9 @@ only in their notes. Below it, the judgement calls taken while working unattende
 10. **Second machine, Steam and devices:** a two-machine session (TrySession.md in bards-kettle), a Steam
    test with two accounts, a real headset. You have an iPhone and an Apple developer account: what's left is a
    signing key and provisioning profile from it, added as CI secrets, for builds that install on your iPhone.
-11. **Two branches waiting for you:** `claude/dreamy-ride-9ngtos` (`docs/Authorship.md`) and
-    `claude/jolly-wright-j7buel` (16 Unity screenshots).
+11. ~~Two branches~~ **Decided 25 Dec (Coordinator, at your word):** `docs/Authorship.md` from `claude/dreamy-ride-9ngtos`
+    is on main; `claude/jolly-wright-j7buel` (screenshots from the old engine, which is gone) isn't merged. Both
+    branches can be deleted on GitHub.
 
 **Defaults taken that you can overturn**
 12. HDR output off by default. The editor follows your spec over the boards in four places (Play an equal third of

@@ -68,7 +68,9 @@ public sealed class AudioSource : Behaviour
     // the behaviours' OnAudioFilterRead methods (found by name, as Unity does) and filter components, in order
     Action<float[], int> filters;
     int filtersFor = -1;
-    static readonly Dictionary<Type, System.Reflection.MethodInfo> filterMethods = new();
+    // weak: a script's type kept here would keep its whole assembly after a reload
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Type, System.Reflection.MethodInfo> filterMethods = new();
+    static AudioSource() => ScriptHandlers.Cache(filterMethods.Clear);
 
     /// <summary>The filters on one object, each skipped while its behaviour is switched off (read on the audio
     /// thread; a change lands at the next block).</summary>
@@ -96,8 +98,8 @@ public sealed class AudioSource : Behaviour
             if (b is IAudioFilter f) { owners.Add(b); run.Add(f.Process); continue; }
             var t = b.GetType();
             if (!filterMethods.TryGetValue(t, out var m))
-                filterMethods[t] = m = t.GetMethod("OnAudioFilterRead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                    null, new[] { typeof(float[]), typeof(int) }, null);
+                filterMethods.AddOrUpdate(t, m = t.GetMethod("OnAudioFilterRead", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
+                    null, new[] { typeof(float[]), typeof(int) }, null));
             if (m != null) { owners.Add(b); run.Add((Action<float[], int>)Delegate.CreateDelegate(typeof(Action<float[], int>), b, m)); }
         }
         if (run.Count > 0) filters = new FilterChain(owners.ToArray(), run.ToArray()).Run;
@@ -217,7 +219,10 @@ public sealed class AudioLowPassFilter : Behaviour, IAudioFilter
     void IAudioFilter.Process(float[] data, int channels)
     {
         float rate = AudioSettings.outputSampleRate;
-        float f = Math.Clamp(cutoffFrequency, 10, rate * 0.45f), q = Math.Max(0.1f, lowpassResonanceQ * 0.7071f);
+        float cutoff = cutoffFrequency, sharp = lowpassResonanceQ;
+        if (!float.IsFinite(cutoff) || !float.IsFinite(sharp)) return;
+        if (!float.IsFinite(l1 + l2 + r1 + r2)) l1 = l2 = r1 = r2 = x1l = x2l = x1r = x2r = 0;   // a NaN it was given once would ring for ever
+        float f = Math.Clamp(cutoff, 10, rate * 0.45f), q = Math.Max(0.1f, sharp * 0.7071f);
         float w = 2 * MathF.PI * f / rate, alpha = MathF.Sin(w) / (2 * q), cw = MathF.Cos(w);
         float a0 = 1 + alpha, b0 = (1 - cw) / 2 / a0, b1 = (1 - cw) / a0, b2 = b0, a1 = -2 * cw / a0, a2 = (1 - alpha) / a0;
         for (int i = 0; i + 1 < data.Length; i += channels)

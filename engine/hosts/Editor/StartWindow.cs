@@ -14,6 +14,40 @@ static class StartWindow
     /// <summary>What the start window chose (set as its loop ends).</summary>
     public static string Chosen;
 
+    /// <summary>The chosen project, read and compiled while the start window was still up.</summary>
+    static Session.Prepared prepared;
+
+    /// <summary>What <see cref="Prepare"/> made of this project, once; null when it wasn't prepared.</summary>
+    public static Session.Prepared Take(string project)
+    {
+        var p = prepared;
+        prepared = null;
+        if (p == null || string.Equals(Path.GetFullPath(p.Project.Root), Path.GetFullPath(project), StringComparison.OrdinalIgnoreCase)) return p;
+        p.Dispose();
+        return null;
+    }
+
+    /// <summary>Reads the chosen project and compiles its scripts on a worker (most of a minute for a big one's first
+    /// time): the start window stays up, and stays when it can't be opened.</summary>
+    public static StartShell.Opening Prepare(string folder)
+    {
+        var job = new StartShell.Opening { Name = Path.GetFileName(folder.TrimEnd('/', '\\')) };
+        try { job.Name = Kettle.Project.Load(folder).Name ?? job.Name; }
+        catch (Exception e) when (e is not OutOfMemoryException) { Failed(e); return job; }
+        void Failed(Exception e)
+        {
+            Log.Error($"opening {folder}: {e.Message}");
+            job.Failed = true;
+            job.Done = true;
+        }
+        Task.Run(() =>
+        {
+            try { prepared = Session.Prepare(folder, brokenScripts: true); job.Done = true; }
+            catch (Exception e) when (e is not OutOfMemoryException) { Failed(e); }
+        });
+        return job;
+    }
+
     /// <summary>The start window's own project: an empty scene for it to stand on, made the first time.</summary>
     public static string Project()
     {

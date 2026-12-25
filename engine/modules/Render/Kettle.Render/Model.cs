@@ -248,7 +248,7 @@ public static class Ktx2
 
     public static TextureData Read(ReadOnlySpan<byte> data, string name = "")
     {
-        if (!Is(data)) throw new FormatException($"{name}: not a KTX2 file");
+        if (!Is(data) || data.Length < 80) throw new FormatException($"{name}: not a KTX2 file");
         static uint U32(ReadOnlySpan<byte> d, int at) => BitConverter.ToUInt32(d.Slice(at, 4));
         static ulong U64(ReadOnlySpan<byte> d, int at) => BitConverter.ToUInt64(d.Slice(at, 8));
         uint format = U32(data, 12);
@@ -266,13 +266,20 @@ public static class Ktx2
         if (U32(data, 44) != 0) throw new FormatException($"{name}: supercompressed KTX2 isn't read yet");
         var t = new TextureData { Name = name, Width = (int)U32(data, 20), Height = (int)U32(data, 24), Srgb = srgb, Encoding = encoding };
         int levels = Math.Max(1, (int)U32(data, 40));
+        if (t.Width is < 1 or > MaxSize || t.Height is < 1 or > MaxSize || levels > 1 + System.Numerics.BitOperations.Log2((uint)Math.Max(t.Width, t.Height)) || 80 + levels * 24 > data.Length)
+            throw new FormatException($"{name}: a damaged KTX2 file ({t.Width}x{t.Height}, {levels} levels)");
         for (int i = 0; i < levels; i++)
         {
-            int at = 80 + i * 24;
-            t.Levels.Add(data.Slice((int)U64(data, at), (int)U64(data, at + 8)).ToArray());
+            int at = 80 + i * 24, w = Math.Max(1, t.Width >> i), h = Math.Max(1, t.Height >> i);
+            ulong from = U64(data, at), size = U64(data, at + 8), length = (ulong)data.Length;
+            long need = encoding == TextureEncoding.Rgba8 ? (long)w * h * 4 : (w + 3L) / 4 * ((h + 3L) / 4) * 16;
+            if (from > length || size > length - from || size < (ulong)need) throw new FormatException($"{name}: a damaged KTX2 file (level {i} is cut short)");
+            t.Levels.Add(data.Slice((int)from, (int)size).ToArray());
         }
         return t;
     }
+
+    const int MaxSize = 16384;   // the most a GPU's 2D textures go to
 
     static long Align(long v, int a) => (v + a - 1) / a * a;
 }
@@ -359,9 +366,9 @@ public static class ModelFormat
         int version = r.ReadInt32();
         if (version < 1 || version > Version) throw new FormatException($"{name}: .kmodel version {version}, this engine reads 1 to {Version} (cook it again)");
         var m = new ModelData { Name = r.ReadString() };
-        int textures = r.ReadInt32();
-        for (int i = 0; i < textures; i++) { string tn = r.ReadString(); m.Textures.Add(Ktx2.Read(r.ReadBytes(r.ReadInt32()), tn)); }
-        int materials = r.ReadInt32();
+        int textures = Count(r, 8, name);
+        for (int i = 0; i < textures; i++) { string tn = r.ReadString(); m.Textures.Add(Ktx2.Read(r.ReadBytes(Count(r, 1, name)), tn)); }
+        int materials = Count(r, 60, name);
         for (int i = 0; i < materials; i++)
         {
             var x = new MaterialData { Name = r.ReadString(), BaseColor = V4(r), Emissive = V3(r) };
@@ -370,45 +377,49 @@ public static class ModelFormat
             x.BaseColorTexture = r.ReadInt32(); x.NormalTexture = r.ReadInt32(); x.MetallicRoughnessTexture = r.ReadInt32(); x.OcclusionTexture = r.ReadInt32(); x.EmissiveTexture = r.ReadInt32();
             m.Materials.Add(x);
         }
-        int meshes = r.ReadInt32();
+        int meshes = Count(r, 12, name);
         for (int i = 0; i < meshes; i++)
         {
             var mesh = new MeshData(r.ReadString());
-            int vc = r.ReadInt32();
+            int vc = Count(r, Vertex.Stride, name);
             CollectionsMarshal.SetCount(mesh.Vertices, vc);
             r.Read(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Vertices)));
-            int ic = r.ReadInt32();
+            int ic = Count(r, 4, name);
             CollectionsMarshal.SetCount(mesh.Indices, ic);
             r.Read(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Indices)));
-            int sc = r.ReadInt32();
+            int sc = Count(r, 12, name);
             for (int s = 0; s < sc; s++) mesh.SubMeshes.Add(new SubMesh { FirstIndex = r.ReadInt32(), IndexCount = r.ReadInt32(), Material = r.ReadInt32() });
             if (version >= 2)
             {
-                int skin = r.ReadInt32();
+                int skin = Count(r, SkinVertex.Stride, name);
                 CollectionsMarshal.SetCount(mesh.Skin, skin);
                 r.Read(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Skin)));
             }
             if (version >= 3)
             {
-                int extras = r.ReadInt32();
+                int extras = Count(r, VertexExtra.Stride, name);
                 CollectionsMarshal.SetCount(mesh.Extras, extras);
                 r.Read(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(mesh.Extras)));
             }
+            foreach (uint index in mesh.Indices) if (index >= (uint)vc) throw new FormatException($"{name}: mesh {mesh.Name} has an index past its {vc} vertices");
+            foreach (var s in mesh.SubMeshes)
+                if (s.FirstIndex < 0 || s.IndexCount < 0 || (long)s.FirstIndex + s.IndexCount > ic) throw new FormatException($"{name}: mesh {mesh.Name} has a sub-mesh past its {ic} indices");
             m.Meshes.Add(mesh);
         }
-        int nodes = r.ReadInt32();
+        int nodes = Count(r, 73, name);
         for (int i = 0; i < nodes; i++)
         {
             var n = new ModelNode { Name = r.ReadString(), Parent = r.ReadInt32(), Mesh = r.ReadInt32(), Skin = version >= 2 ? r.ReadInt32() : -1 };
             r.Read(MemoryMarshal.AsBytes(new Span<Matrix4x4>(ref n.Local)));
+            if (n.Parent >= nodes) throw new FormatException($"{name}: node {n.Name}'s parent isn't one of its {nodes} nodes");
             m.Nodes.Add(n);
         }
         if (version < 2) return m;
-        int skins = r.ReadInt32();
+        int skins = Count(r, 9, name);
         for (int i = 0; i < skins; i++)
         {
             var s = new SkinData { Name = r.ReadString(), Skeleton = r.ReadInt32() };
-            int joints = r.ReadInt32();
+            int joints = Count(r, 69, name);
             s.Joints = new int[joints]; s.JointNames = new string[joints]; s.InverseBind = new Matrix4x4[joints];
             for (int j = 0; j < joints; j++)
             {
@@ -417,21 +428,30 @@ public static class ModelFormat
             }
             m.Skins.Add(s);
         }
-        int animations = r.ReadInt32();
+        int animations = Count(r, 5, name);
         for (int i = 0; i < animations; i++)
         {
             var a = new AnimationData { Name = r.ReadString() };
-            int channels = r.ReadInt32();
+            int channels = Count(r, 20, name);
             for (int c = 0; c < channels; c++)
             {
                 var ch = new AnimationChannel { Node = r.ReadInt32(), Path = (AnimationPath)r.ReadInt32(), Interpolation = (AnimationInterpolation)r.ReadInt32() };
-                ch.Times = new float[r.ReadInt32()]; r.Read(MemoryMarshal.AsBytes(ch.Times.AsSpan()));
-                ch.Values = new float[r.ReadInt32()]; r.Read(MemoryMarshal.AsBytes(ch.Values.AsSpan()));
+                ch.Times = new float[Count(r, 4, name)]; r.Read(MemoryMarshal.AsBytes(ch.Times.AsSpan()));
+                ch.Values = new float[Count(r, 4, name)]; r.Read(MemoryMarshal.AsBytes(ch.Values.AsSpan()));
                 a.Channels.Add(ch);
             }
             m.Animations.Add(a);
         }
         return m;
+    }
+
+    /// <summary>How many of something follow, each at least <paramref name="size"/> bytes: more than the file has left (it
+    /// was cut short, or isn't whole yet) is a file that can't be read, not an array to make.</summary>
+    static int Count(BinaryReader r, int size, string name)
+    {
+        int n = r.ReadInt32();
+        if (n < 0 || (long)n * size > r.BaseStream.Length - r.BaseStream.Position) throw new FormatException($"{name}: the file is damaged or cut short");
+        return n;
     }
 
     static void W(BinaryWriter w, Vector4 v) { w.Write(v.X); w.Write(v.Y); w.Write(v.Z); w.Write(v.W); }

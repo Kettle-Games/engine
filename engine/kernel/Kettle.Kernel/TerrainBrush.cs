@@ -274,11 +274,12 @@ public sealed class TerrainBrush
 
     internal static TerrainFile Read(Workspace w, string path)
     {
-        try { return TerrainFile.Parse(File.ReadAllText(w.Abs(path)), path); }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or InvalidOperationException) { throw new CommandError($"{path}: {ex.Message}"); }
+        string text = Disk.ReadText(w.Abs(path), path);
+        try { return TerrainFile.Parse(text, path); }
+        catch (Exception ex) when (Disk.Unreadable(ex)) { throw new CommandError($"{path}: {ex.Message}"); }
     }
 
-    internal static void Write(Workspace w, string path, TerrainFile f) => AtomicFile.Write(w.Abs(path), f.ToJson());   // never half a terrain file
+    internal static void Write(Workspace w, string path, TerrainFile f) => Disk.Write(w.Abs(path), f.ToJson(), path);   // never half a terrain file
 
     internal static string ToolOf(string strokeJson)
     {

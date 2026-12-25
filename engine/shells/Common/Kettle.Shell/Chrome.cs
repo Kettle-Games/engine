@@ -381,7 +381,7 @@ public sealed partial class FocusChrome
         if (tipText == null) return;
         var c = ui.Canvas;
         float w = 10 + MathF.Ceiling(c.Measure(tipText)) + (tipKey != null ? 8 + ChipW(c, tipKey) : 0) + 6;
-        float x = Math.Clamp(tipUnder.Center.X - w / 2, 4, screenW - 4 - w);
+        float x = MathF.Max(4, MathF.Min(tipUnder.Center.X - w / 2, screenW - 4 - w));
         var r = new Rect(x, tipUnder.Bottom + 8, w, 28);
         ui.Panel(r, 9);
         ui.Place("tooltip", r);
@@ -389,6 +389,9 @@ public sealed partial class FocusChrome
         if (tipKey != null) KeyChip(c, r.Right - 6 - ChipW(c, tipKey), r.Center.Y, tipKey, Theme.Text, new Color(1, 1, 1, 0.2f));
         tipText = null; tipKey = null;
     }
+
+    /// <summary>Drops what a frame that never ended had asked for.</summary>
+    public void Forget() { tipText = tipKey = null; keys = 0; }
 
     /// <summary>The tooltip drawn last frame (checks read it), or null.</summary>
     public string TipShown => tipShown;

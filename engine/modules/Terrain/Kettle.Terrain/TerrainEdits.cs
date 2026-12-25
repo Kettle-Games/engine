@@ -107,11 +107,12 @@ public sealed partial class TerrainSystem : ITerrainEditing
         if (d == null) return;
         if (drawingData == d) End(false);
         TerrainFile f;
-        try { f = TerrainFile.Parse(File.ReadAllText(Path.Combine(ProjectRoot, path)), path); }
+        try { f = TerrainData.Read(File.ReadAllText(Path.Combine(ProjectRoot, path)), path); }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException) { Log.Warn($"terrain: can't read {path} again: {e.Message}"); return; }
         changedForNow.Remove(key);
         if (drawnData == d) drawn = null;
-        d.Take(f);
+        try { d.Take(f); }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { Log.Warn($"terrain: can't build {path} again: {e.Message}"); return; }
         // the pictures' brushes stay (they keep each picture as it loaded); a detail map the file no longer names goes back
         foreach (var k in details.Keys.Where(k => k.data == d && !d.Detail.Any(m => m.Name == k.name)).ToList()) { details[k].PutBack(); runtime.AssetChanged(details[k].Map); details.Remove(k); }
         if (paints.TryGetValue(d, out var paint)) paint.Redo(); else if (Has(d, TerrainTool.Paint)) PaintOf(d, quiet: true)?.Redo();

@@ -49,6 +49,7 @@ public sealed class UiCanvas
         vertexCount = 0; batchCount = 0;
         Overflows = 0; FirstOverflow = null; BackdropQuads = 0;
         clip = new Rect(0, 0, Width, Height);
+        backdrop = false;
         NewBatch();
     }
 

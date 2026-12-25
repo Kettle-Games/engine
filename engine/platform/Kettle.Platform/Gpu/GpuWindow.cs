@@ -109,7 +109,16 @@ public sealed unsafe partial class GpuDevice
         var chosen = (Action<string>)handle.Target!;
         handle.Free();
         string folder = files != null && files[0] != null ? System.Runtime.InteropServices.Marshal.PtrToStringUTF8((IntPtr)files[0]) : null;
-        chosen(folder);
+        // an exception can't cross the native code that called this (it would end the process): the next Pump throws it
+        try { chosen(folder); }
+        catch (Exception e) { Interlocked.CompareExchange(ref fromCallback, System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e), null); }
+    }
+
+    static System.Runtime.ExceptionServices.ExceptionDispatchInfo fromCallback;
+
+    static void RethrowFromCallback()
+    {
+        if (fromCallback != null) Interlocked.Exchange(ref fromCallback, null)?.Throw();
     }
 
     /// <summary>The system clipboard's text ("" if none).</summary>

@@ -97,8 +97,11 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     {
         if (_data == null && !string.IsNullOrEmpty(data)) _data = TerrainSystem.Of(this)?.Get(data);
         // the meshes start building now, beside the rest of the scene's start, rather than in the first frame's Draw
-        if (_data?.Heights != null) building = Task.Run(Mesh);
+        if (Whole) building = Task.Run(Mesh);
     }
+
+    /// <summary>The data has heights for its resolution (a script that sets a new resolution has yet to rebuild it).</summary>
+    bool Whole => _data?.Heights is { } h && h.Length == (long)_data.Resolution * _data.Resolution;
 
     Task building;   // the meshes being built in the background (from Awake), until something needs them
     static readonly Kettle.Platform.Zone waitZone = Kettle.Platform.Profiler.Zone("terrain mesh wait"),
@@ -109,9 +112,17 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     {
         if (building == null) return;
         var b = building; building = null;
-        if (b.IsCompleted) { b.Wait(); return; }   // (passes on what it threw)
-        using var _ = waitZone.Begin();
-        b.Wait();
+        try
+        {
+            if (b.IsCompleted) { b.Wait(); return; }
+            using var _ = waitZone.Begin();
+            b.Wait();
+        }
+        catch (AggregateException)
+        {
+            // the terrain changed shape under it (a script gave it another size as it woke): built whole when next drawn
+            meshed = -1; builtHeights = null; chunks = []; chunksX = 0; pendingAt = pendingCount = 0;
+        }
     }
 
     static readonly List<Terrain> enabledTerrains = new();
@@ -191,7 +202,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
 
     void IDrawsMeshes.Draw(SceneRenderer renderer, in Matrix4x4 world)
     {
-        if (_data?.Heights == null) return;
+        if (!Whole) return;
         Built();
         if (meshed != _data.Version || meshedAngle != steepAngle) Mesh();
         else if (patched != _data.EditCount) Patch();
@@ -538,7 +549,7 @@ public sealed class Terrain : Behaviour, IDrawsMeshes, ICollisionShape
     // the heights copied out (scaled, padded) here; the heightfield made from them by the work, on any thread
     Func<JoltShape> ICollisionShape.PrepareShape(Vector3 scale)
     {
-        if (_data?.Heights == null) return static () => null;
+        if (!Whole) return static () => null;
         int res = _data.Resolution;
         int count = (res & 1) == 0 ? res : res + 1;   // Jolt wants an even count: pad with holes
         var heights = new float[count * count];

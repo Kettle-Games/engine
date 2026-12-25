@@ -105,10 +105,12 @@ public sealed class AudioClip : NamedAsset
                 if (format == 0xFFFE && avail >= 26) format = BinaryPrimitives.ReadUInt16LittleEndian(b.Slice(body + 24, 2));   // extensible: the sub-format
             }
             else if (id.SequenceEqual("data"u8)) { pcm = b.Slice(body, avail); haveData = true; }
+            if (size >= b.Length - body) break;   // the last chunk (or one cut short: its size can be anything)
             p = body + size + (size & 1);
         }
         if (format == 0 || !haveData) throw new FormatException($"{name}: no fmt or data chunk");
         if (ch < 1) throw new FormatException($"{name}: {ch} channels");
+        if (rate is < 1000 or > 384000) throw new FormatException($"{name}: a rate of {rate} Hz");
         bool ok = (format == 1 && bits is 8 or 16 or 24 or 32) || (format == 3 && bits == 32);
         if (!ok) throw new FormatException($"{name}: unsupported WAV encoding (format {format}, {bits}-bit); use 16-bit PCM or 32-bit float");
         int bps = bits / 8, frameBytes = bps * ch, frames = pcm.Length / frameBytes, outCh = Math.Min(ch, 2);
@@ -117,7 +119,7 @@ public sealed class AudioClip : NamedAsset
             for (int c = 0; c < outCh; c++)
             {
                 var s = pcm.Slice(f * frameBytes + c * bps, bps);
-                d[f * outCh + c] = format == 3 ? BinaryPrimitives.ReadSingleLittleEndian(s) : bits switch
+                d[f * outCh + c] = format == 3 ? (BinaryPrimitives.ReadSingleLittleEndian(s) is var v && float.IsFinite(v) ? v : 0) : bits switch
                 {
                     8 => (s[0] - 128) / 128f,
                     16 => BinaryPrimitives.ReadInt16LittleEndian(s) / 32768f,

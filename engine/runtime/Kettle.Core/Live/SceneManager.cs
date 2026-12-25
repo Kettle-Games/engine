@@ -62,9 +62,25 @@ public static class SceneManager
     public static void LoadScene(string name, LoadSceneMode mode = LoadSceneMode.Single) => Runtime.Current?.LoadByName(name, mode);
     public static void UnloadSceneAsync(LiveScene scene) { if (scene != null && scene.IsValid()) scene.runtime.UnloadLater(scene); }
 
-    internal static void Loaded(LiveScene s, LoadSceneMode mode) => sceneLoaded?.Invoke(s, mode);
-    internal static void Unloaded(LiveScene s) => sceneUnloaded?.Invoke(s);
-    internal static void ActiveChanged(LiveScene from, LiveScene to) => activeSceneChanged?.Invoke(from, to);
+    internal static void Loaded(LiveScene s, LoadSceneMode mode) 
+    {
+        // each handler on its own: one that throws doesn't keep the scene, or the others, from going on
+        if (sceneLoaded is { } told)
+            foreach (var h in told.GetInvocationList())
+                try { ((Action<LiveScene, LoadSceneMode>)h)(s, mode); } catch (Exception e) { Runtime.CallbackThrew(h.Target, "SceneManager.sceneLoaded", e); }
+    }
+    internal static void Unloaded(LiveScene s) 
+    {
+        if (sceneUnloaded is { } told)
+            foreach (var h in told.GetInvocationList())
+                try { ((Action<LiveScene>)h)(s); } catch (Exception e) { Runtime.CallbackThrew(h.Target, "SceneManager.sceneUnloaded", e); }
+    }
+    internal static void ActiveChanged(LiveScene from, LiveScene to) 
+    {
+        if (activeSceneChanged is { } told)
+            foreach (var h in told.GetInvocationList())
+                try { ((Action<LiveScene, LiveScene>)h)(from, to); } catch (Exception e) { Runtime.CallbackThrew(h.Target, "SceneManager.activeSceneChanged", e); }
+    }
 }
 
 public sealed partial class Runtime
@@ -115,20 +131,25 @@ public sealed partial class Runtime
         for (int i = 0; i < unloadLater.Count; i++) if (Scenes.Contains(unloadLater[i])) Unload(unloadLater[i]);
         unloadLater.Clear();
         if (byName.Count == 0) return;
-        for (int i = 0; i < byName.Count; i++)
+        // each is taken off the list first (one that fails isn't tried again every frame); scenes that load one another as
+        // they wake go on at the next frame
+        for (int loaded = 0; loaded < 16 && byName.Count > 0; loaded++)
         {
-            var (name, mode) = byName[i];
+            var (name, mode) = byName[0];
+            byName.RemoveAt(0);
             (string path, SceneData data)? found;
-            using (readZone.Begin()) found = FindScene?.Invoke(name);
+            try { using (readZone.Begin()) found = FindScene?.Invoke(name); }
+            catch (Exception e) { Error($"scene {name} can't be read: {e.Message}; the game stays where it is", e); continue; }
             if (found is not { } f) { Problem($"no scene called {name} to load" + (FindScene == null ? " (this host reads none)" : "")); continue; }
             ReadAhead(f.data);   // started before the old scenes unload (Load starts what's left)
             if (mode == LoadSceneMode.Single) foreach (var s in Scenes.ToList()) if (s != persistent) Unload(s);
             loadingMode = mode;
-            var made = Load(f.data, f.path);
+            LiveScene made;
+            try { made = Load(f.data, f.path); }
+            catch (Exception e) { Error($"scene {name} didn't load: {e.GetType().Name}: {e.Message}", e); loadingMode = LoadSceneMode.Single; continue; }
             if (mode == LoadSceneMode.Single) active = made;
             loadingMode = LoadSceneMode.Single;
         }
-        byName.Clear();
     }
 
     // ---- RuntimeInitializeOnLoadMethod ----

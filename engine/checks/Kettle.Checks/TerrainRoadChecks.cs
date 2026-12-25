@@ -152,7 +152,7 @@ static class TerrainRoadChecks
         foreach (var d in Directory.GetDirectories(converted))
         {
             string name = Path.GetFileName(d), to = Path.Combine(root, name);
-            if (name is "models" or "StreamingAssets" or "collision" or ".kettle") Directory.CreateSymbolicLink(to, d);
+            if (name is "models" or "StreamingAssets" or "collision" or ".kettle") Paths.Link(to, d);
             else BardsStudioChecks.CopyTree(d, to);
         }
         foreach (var f in Directory.GetFiles(converted)) File.Copy(f, Path.Combine(root, Path.GetFileName(f)));
@@ -191,7 +191,7 @@ static class TerrainRoadChecks
         foreach (var d in Directory.GetDirectories(converted))
         {
             string name = Path.GetFileName(d), to = Path.Combine(root, name);
-            if (name is "models" or "StreamingAssets" or "collision" or ".kettle") Directory.CreateSymbolicLink(to, d);
+            if (name is "models" or "StreamingAssets" or "collision" or ".kettle") Paths.Link(to, d);
             else BardsStudioChecks.CopyTree(d, to);
         }
         foreach (var f in Directory.GetFiles(converted)) File.Copy(f, Path.Combine(root, Path.GetFileName(f)));

@@ -91,7 +91,7 @@ public sealed class NetworkSession : IRuntimeSystem
     public bool Host(int port, string address = "0.0.0.0", int maxPlayers = 8, IPeerTransport via = null)
     {
         Use(via ?? new UdpTransport());
-        if (!transport.StartServer(address, port, maxPlayers, Key)) { Ended = $"couldn't listen on port {port}"; return false; }
+        if (!transport.StartServer(address, port, maxPlayers, Key)) { Ended = $"couldn't listen on port {port}"; Leave(); return false; }
         IsServer = IsClient = true;
         LocalClientId = ServerClientId;
         peers.Clear();
@@ -109,7 +109,7 @@ public sealed class NetworkSession : IRuntimeSystem
         Use(via ?? new UdpTransport());
         IsClient = true;
         synced = false;
-        if (!transport.StartClient(address, port, Key)) { Ended = $"couldn't reach {address}:{port}"; return false; }
+        if (!transport.StartClient(address, port, Key)) { Ended = $"couldn't reach {address}:{port}"; IsClient = false; Leave(); return false; }
         Manager.Started(server: false);
         return true;
     }
@@ -174,8 +174,7 @@ public sealed class NetworkSession : IRuntimeSystem
     {
         if (transport == null) return;
         Log.Info("net: " + Describe());
-        transport.Shutdown();
-        transport = null;
+        Leave().Shutdown();
         bool server = IsServer;
         IsServer = IsClient = ready = synced = false;
         Reset();
@@ -223,7 +222,30 @@ public sealed class NetworkSession : IRuntimeSystem
         t.Connected += OnConnected;
         t.Disconnected += OnDisconnected;
         t.Received += OnReceived;
-        t.Failed += e => Log.Warn("net: " + e);
+        t.Failed += Failed;
+    }
+
+    static void Failed(string why) => Log.Warn("net: " + why);
+
+    /// <summary>Stops listening to the transport and lets go of it: what it still has to deliver (a game that shuts down
+    /// from inside an RPC is in the middle of its poll) is no longer this session's.</summary>
+    IPeerTransport Leave()
+    {
+        var t = transport;
+        transport = null;
+        if (t == null) return null;
+        t.Connected -= OnConnected;
+        t.Disconnected -= OnDisconnected;
+        t.Received -= OnReceived;
+        t.Failed -= Failed;
+        return t;
+    }
+
+    static void Tell<T>(Action<T> handlers, T value, string what)
+    {
+        foreach (var h in Delegate.EnumerateInvocationList(handlers))
+            try { h(value); }
+            catch (Exception e) { Runtime.CallbackThrew(h.Target, what, e); }
     }
 
     // ---- the frame ----
@@ -248,8 +270,7 @@ public sealed class NetworkSession : IRuntimeSystem
         bool was = ready;
         Ended = (was ? "the host went away: " : "couldn't join: ") + reason;
         Log.Warn("net: " + Ended);
-        transport?.Shutdown();
-        transport = null;
+        Leave()?.Shutdown();
         IsServer = IsClient = ready = synced = false;
         int local = LocalClientId;
         LocalClientId = ServerClientId;
@@ -257,9 +278,9 @@ public sealed class NetworkSession : IRuntimeSystem
         if (!was) return;
         scratch.Clear();
         foreach (var o in objects.Values) if (o.prefab != null) scratch.Add(o);
-        foreach (var o in scratch) Remove(o);
+        foreach (var o in scratch.ToArray()) if (!o.isDestroyed) Remove(o);
         Manager.Stopped(server: false, local);
-        HostLeft?.Invoke(Ended);
+        Tell(HostLeft, Ended, "HostLeft");
     }
 
     void IRuntimeSystem.FrameEnd(float dt)
@@ -510,8 +531,11 @@ public sealed class NetworkSession : IRuntimeSystem
         peers.Remove(connection);
         scratch.Clear();
         foreach (var o in objects.Values) if (o.ownerClientId == connection) scratch.Add(o);
-        foreach (var o in scratch)
+        foreach (var o in scratch.ToArray())
         {
+            // its going runs the game's OnNetworkDespawn, which may take others with it, unload the scene or shut down
+            if (!IsServer) return;
+            if (o.isDestroyed || !objects.TryGetValue(o.netId, out var there) || there != o) continue;
             var p = o.transform.position;
             if (o.DontDestroyWithOwner)
             {
@@ -525,7 +549,7 @@ public sealed class NetworkSession : IRuntimeSystem
         SendPeer(connection, joined: false);
         if (sceneLoad != null && sceneLoad.Waiting.Remove(connection)) SceneMaybeDone();
         Manager.Left(connection, raise: true);
-        PlayerLeft?.Invoke(connection);
+        Tell(PlayerLeft, connection, "PlayerLeft");
     }
 
     /// <summary>What this session handed its transport to send, and what it was given, in bytes (payload: no
@@ -536,7 +560,7 @@ public sealed class NetworkSession : IRuntimeSystem
     void Send(int connection, byte[] data, int length, NetDelivery delivery)
     {
         BytesSent += length;
-        transport.Send(connection, data, length, delivery);
+        transport?.Send(connection, data, length, delivery);   // (none: a handler shut the session down)
     }
 
     void OnReceived(int from, NetReader r, NetDelivery delivery)
@@ -714,6 +738,13 @@ public sealed class NetworkSession : IRuntimeSystem
             {
                 string scene = r.ReadString();
                 var mode = (LoadSceneMode)r.ReadByte();
+                if (runtime.FindScene?.Invoke(scene) == null)
+                {
+                    // it would wait for ever, holding everything the host sends, and the host for it
+                    Log.Error($"net: the host loads the scene {scene}, which isn't here (an older build?); staying in this one");
+                    SendSceneDone(scene);
+                    break;
+                }
                 Manager.SceneManager.Raise(SceneEventType.Load, scene, mode, LocalClientId);
                 LoadHere(scene, mode, syncing: false);
                 break;
@@ -732,6 +763,7 @@ public sealed class NetworkSession : IRuntimeSystem
                 string scene = r.ReadString();
                 var mode = (LoadSceneMode)r.ReadByte();
                 int n = r.ReadInt();
+                if (n < 0 || n > r.Remaining / 4) throw new FormatException($"{n} players in a message of {r.Remaining} bytes");
                 var done = new List<ulong>(n);
                 for (int i = 0; i < n; i++) done.Add((ulong)r.ReadInt());
                 Manager.SceneManager.Raise(SceneEventType.LoadEventCompleted, scene, mode, ServerClientId, runtime.ActiveScene, done);
@@ -765,7 +797,7 @@ public sealed class NetworkSession : IRuntimeSystem
         SpawnPlayer(client);
         Manager.Joined(client, raise: true);
         Manager.SceneManager.Raise(SceneEventType.SynchronizeComplete, SceneName(runtime.ActiveScene), LoadSceneMode.Single, client, runtime.ActiveScene);
-        PlayerJoined?.Invoke(client);
+        Tell(PlayerJoined, client, "PlayerJoined");
     }
 
     void SendPeer(int client, bool joined)
@@ -1140,29 +1172,39 @@ public sealed class NetworkSession : IRuntimeSystem
         if (made == null) return;
         localLoad = null;
         if (load.Mode == LoadSceneMode.Single) runtime.ActiveScene = made;
+        if (transport == null) return;
         if (load.Syncing) SendSimple(Msg.Ready);
         else
         {
             Manager.SceneManager.Raise(SceneEventType.LoadComplete, load.Name, load.Mode, LocalClientId, made);
+            if (transport == null) return;   // the game shut down on hearing it
             if (IsServer)
             {
+                if (sceneLoad == null) return;
                 sceneLoad.HostDone = true;
                 sceneLoad.Completed.Insert(0, (ulong)ServerClientId);
                 SceneMaybeDone();
             }
-            else
-            {
-                var w = NetWriter.Rent();
-                w.WriteByte((byte)Msg.SceneDone);
-                w.WriteString(load.Name);
-                Send(0, w.Data, w.Length, NetDelivery.Reliable);
-                NetWriter.Return(w);
-            }
+            else SendSceneDone(load.Name);
         }
         // what the host sent while the scene loaded (if it starts another load, the rest waits again)
         var later = held.ToArray();
         held.Clear();
-        foreach (var (from, bytes, delivery) in later) OnReceived(from, new NetReader(bytes), delivery);
+        foreach (var (from, bytes, delivery) in later)
+        {
+            if (transport == null) return;
+            try { OnReceived(from, new NetReader(bytes), delivery); }
+            catch (Exception e) { Log.Error("net: receive: " + e); }   // one bad message, as in the transport's own poll
+        }
+    }
+
+    void SendSceneDone(string scene)
+    {
+        var w = NetWriter.Rent();
+        w.WriteByte((byte)Msg.SceneDone);
+        w.WriteString(scene);
+        Send(0, w.Data, w.Length, NetDelivery.Reliable);
+        NetWriter.Return(w);
     }
 
     /// <summary>Host: once it and every player have the scene, everyone hears LoadEventCompleted.</summary>

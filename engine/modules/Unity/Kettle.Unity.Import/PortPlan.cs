@@ -115,13 +115,13 @@ public sealed class PortPlan
     /// into kettle.project.json (each one replacing the converter's own of that name).</summary>
     public void Install(string projectRoot)
     {
-        if (ShaderMap != null) File.Copy(ShaderMap, Path.Combine(projectRoot, ShaderMapFile), overwrite: true);
+        if (ShaderMap != null) ProjectFiles.Copy(ShaderMap, Path.Combine(projectRoot, ShaderMapFile));
         if (Shaders != null)
             foreach (var f in Directory.EnumerateFiles(Shaders, "*", SearchOption.AllDirectories))
             {
                 string to = Path.Combine(projectRoot, "shaders", Path.GetRelativePath(Shaders, f));
                 Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                File.Copy(f, to, overwrite: true);
+                ProjectFiles.Copy(f, to);
             }
         string file = Path.Combine(projectRoot, Kettle.Project.FileName);
         if (ProjectSettings == null || !File.Exists(file)) return;

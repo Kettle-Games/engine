@@ -24,7 +24,7 @@ public abstract partial class Behaviour : Object
     internal ComponentType type;
     internal int order;             // [Order], then creation order
     internal long seq;
-    internal bool started, awake, faulted, destroyed, enabledInHierarchy, validated;
+    internal bool started, awake, faulted, destroyed, destroying, enabledInHierarchy, validated;
     bool _enabled = true;
 
     public ComponentType componentType => type;

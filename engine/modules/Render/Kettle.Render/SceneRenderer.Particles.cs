@@ -145,7 +145,6 @@ public sealed partial class SceneRenderer
         }
         using var _ = textureZone.Begin();
         int was = t.gpu is GpuTexture old ? madeTextures.IndexOf(old) : -1;
-        if (was >= 0) { madeTextures[was].Dispose(); madeTextures.RemoveAt(was); madeFor.RemoveAt(was); }
         int w = t.width, h = t.height, row = w * 4;
         var flipped = System.Buffers.ArrayPool<byte>.Shared.Rent(row * h);   // not a new 16 MB array for Bards' ground
         var src = t.Pixels;
@@ -153,6 +152,11 @@ public sealed partial class SceneRenderer
         GpuTexture tex;
         try { tex = Device.CreateTexture(w, h, GpuFormat.Rgba8Srgb, flipped.AsSpan(0, row * h), string.IsNullOrEmpty(t.name) ? "Texture2D" : t.name); }
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(flipped); }
+        if (was >= 0)   // what this frame gathered with it draws it once more
+        {
+            grassGrounds.Remove(madeTextures[was]);
+            Retire(madeTextures[was]); madeTextures.RemoveAt(was); madeFor.RemoveAt(was);
+        }
         madeTextures.Add(tex); madeFor.Add(t);
         t.gpu = tex; t.gpuVersion = t.version;
         return tex;
@@ -172,11 +176,11 @@ public sealed partial class SceneRenderer
             var tex = madeTextures[i];
             grassGrounds.Remove(tex);   // the material made round it goes too
             if (ReferenceEquals(t.gpu, tex)) { t.gpu = null; t.gpuVersion = -1; }
-            tex.Dispose();
+            Retire(tex);
             madeTextures.RemoveAt(i); madeFor.RemoveAt(i);
         }
         foreach (var (t, had) in linearTextures)
-            if (t.destroyed) { had.tex.Dispose(); linearTextures.Remove(t); }   // removing while enumerating is allowed
+            if (t.destroyed) { Retire(had.tex); linearTextures.Remove(t); }   // removing while enumerating is allowed
     }
 
     void BeginBillboards(in Matrix4x4 view, in Matrix4x4 drawViewProjection, Vector3 eye)
@@ -195,17 +199,18 @@ public sealed partial class SceneRenderer
         if (particleQuads == 0) return;
         if (particleQuads > particleCapacity)
         {
-            particleVertices?.Dispose(); particleIndices?.Dispose();
-            particleCapacity = Math.Max(256, particleQuads * 3 / 2);
-            particleVertices = Device.CreateBuffer(BufferUsage.Vertex, particleCapacity * 4 * ParticleVertex.Stride, "particles");
-            particleIndices = Device.CreateBuffer(BufferUsage.Index, particleCapacity * 6 * 4, "particle quads");
-            var idx = new uint[particleCapacity * 6];
-            for (int q = 0, i = 0; q < particleCapacity; q++, i += 6)
+            particleCapacity = 0;   // until both are made and filled
+            int capacity = Math.Max(256, particleQuads * 3 / 2);
+            Replace(ref particleVertices, BufferUsage.Vertex, capacity * 4 * ParticleVertex.Stride, "particles");
+            Replace(ref particleIndices, BufferUsage.Index, capacity * 6 * 4, "particle quads");
+            var idx = new uint[capacity * 6];
+            for (int q = 0, i = 0; q < capacity; q++, i += 6)
             {
                 uint b = (uint)q * 4;
                 idx[i] = b; idx[i + 1] = b + 1; idx[i + 2] = b + 2; idx[i + 3] = b; idx[i + 4] = b + 2; idx[i + 5] = b + 3;
             }
             particleIndices.UploadNow<uint>(idx);
+            particleCapacity = capacity;
         }
         frame.Upload<ParticleVertex>(particleVertices, particleData.AsSpan(0, particleQuads * 4));
         // by sorting order, then far to near (few systems: insertion sort)

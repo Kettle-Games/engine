@@ -81,9 +81,9 @@ public sealed partial class Runtime
         var report = new SwapReport();
         // 0. the old behaviours switch off first (unsubscribing, as Unity's domain reload has them do)
         if (from != null)
-            foreach (var s in Scenes)
-                foreach (var e in s.Entities)
-                    foreach (var b in e.components)
+            foreach (var s in Scenes.ToList())
+                foreach (var e in s.Entities.ToList())   // an OnDisable may make or destroy objects
+                    foreach (var b in e.components.ToList())
                         if (b.GetType().Assembly == from) s.ReloadDisable(b);
         Types.Forget(from);
         Types.Register(to);
@@ -98,9 +98,8 @@ public sealed partial class Runtime
                     if (b is DataComponent d)
                     {
                         // a component whose type was missing: back with the new code if it has the type
-                        if (Types.Get(d.typeName) is { } back && back.Type.Assembly == to)
+                        if (Types.Get(d.typeName) is { } back && back.Type.Assembly == to && TryCreate(back) is { } nb)
                         {
-                            var nb = back.Create();
                             map[d] = nb;
                             var saved = new ComponentData { Id = d.componentId, Type = d.typeName, Name = d.componentName };
                             saved.Fields.AddRange(d.fields);
@@ -110,16 +109,17 @@ public sealed partial class Runtime
                     }
                     if (from == null || b.GetType().Assembly != from) continue;
                     var ct = Types.Get(b.type?.Name ?? b.GetType().Name);
-                    if (ct == null || ct.Type.Assembly != to)
+                    var made = ct == null || ct.Type.Assembly != to ? null : TryCreate(ct);
+                    if (made == null)
                     {
-                        // its type is gone (renamed, deleted, or its file left out): its values are kept, not lost
+                        // its type can't be made any more, or is gone (renamed, deleted, or its file left out): its values are kept, not lost
                         var keep = new DataComponent { typeName = b.TypeName };
                         if (b.type != null) foreach (var f in b.type.Fields) keep.fields.Add(new(f.Name, f.Get(b)));
                         map[b] = keep;
                         report.Kept++;
                         continue;
                     }
-                    map[b] = ct.Create();
+                    map[b] = made;
                 }
         if (Game != null && Game.GetType().Assembly == from)
         {
@@ -136,9 +136,13 @@ public sealed partial class Runtime
         try
         {
             var clock = global::System.Diagnostics.Stopwatch.StartNew();
-            foreach (var (o, n) in placed) carrier.CopyFields(o, n, gameOnly: true);
+            foreach (var (o, n) in placed)
+                try { carrier.CopyFields(o, n, gameOnly: true); }
+                catch (Exception e) { Error($"{n.GetType().Name}: not every value came across to the new code: {e.GetType().Name}: {e.Message}", e); }
             double fields = clock.Elapsed.TotalMilliseconds;
-            if (carryStatics && from != null) carrier.CarryStatics();
+            if (carryStatics && from != null)
+                try { carrier.CarryStatics(); }
+                catch (Exception e) { Error($"not every static came across to the new code: {e.GetType().Name}: {e.Message}", e); }
             double statics = clock.Elapsed.TotalMilliseconds;
             if (from != null)
             {

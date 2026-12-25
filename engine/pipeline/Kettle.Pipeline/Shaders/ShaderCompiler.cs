@@ -80,7 +80,7 @@ public static class ShaderCompiler
     public static Func<string, ShaderStage, byte[]> Library(string engineRoot, ShaderBytecode target, ContentCache cache, bool keptSpirv = false, string projectRoot = null)
     {
         var sources = Sources(engineRoot);
-        var details = projectRoot != null ? Details(projectRoot) : new Dictionary<string, Detail>();
+        var details = projectRoot != null ? Details(projectRoot, skipBroken: true) : new Dictionary<string, Detail>();
         var loaded = new Dictionary<(string, ShaderStage), byte[]>();
         return (name, stage) =>
         {
@@ -135,8 +135,9 @@ public static class ShaderCompiler
     }
 
     /// <summary>A project's surface details (<c>shaders/details/*.hlsli</c> with a .json beside each saying which Kettle
-    /// shader it extends), by name. A detail without its .json, or extending a shader that takes none, is refused.</summary>
-    public static Dictionary<string, Detail> Details(string projectRoot)
+    /// shader it extends), by name. A detail without its .json, or extending a shader that takes none, is refused; with
+    /// <paramref name="skipBroken"/> (the editor, where the file is still being written) it is logged and left out.</summary>
+    public static Dictionary<string, Detail> Details(string projectRoot, bool skipBroken = false)
     {
         var d = new Dictionary<string, Detail>();
         string dir = System.IO.Path.Combine(projectRoot, "shaders", "details");
@@ -144,15 +145,24 @@ public static class ShaderCompiler
         foreach (var f in Directory.EnumerateFiles(dir, "*.hlsli").Order(StringComparer.Ordinal))
         {
             string name = System.IO.Path.GetFileNameWithoutExtension(f);
-            string json = System.IO.Path.ChangeExtension(f, ".json");
-            if (!File.Exists(json)) throw new FileNotFoundException($"surface detail {name}: no {name}.json beside it", json);
-            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(json));
-            string extends = doc.RootElement.TryGetProperty("extends", out var e) ? e.GetString() : null;
-            string program = DetailProgram(extends ?? "")
-                ?? throw new InvalidDataException($"surface detail {name}: \"extends\": \"{extends}\" isn't a Kettle shader that takes a detail (Kettle/Flat Lit, Kettle/Flat Terrain)");
-            d[name] = new Detail(name, f, program);
+            try { d[name] = new Detail(name, f, Extends(name, System.IO.Path.ChangeExtension(f, ".json"))); }
+            catch (Exception e) when (skipBroken && e is IOException or UnauthorizedAccessException or FormatException) { Log.Error($"{e.Message} (left out)"); }
         }
         return d;
+    }
+
+    static string Extends(string name, string json)
+    {
+        if (!File.Exists(json)) throw new FileNotFoundException($"surface detail {name}: no {name}.json beside it", json);
+        string extends;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(json));
+            extends = doc.RootElement.TryGetProperty("extends", out var e) ? e.GetString() : null;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException) { throw new FormatException($"surface detail {name}: {name}.json can't be read: {e.Message}", e); }
+        return DetailProgram(extends ?? "")
+            ?? throw new FormatException($"surface detail {name}: \"extends\": \"{extends}\" isn't a Kettle shader that takes a detail (Kettle/Flat Lit, Kettle/Flat Terrain)");
     }
 
     /// <summary>The projects whose details keep their SPIR-V beside them (as the engine's shaders do): the games and
