@@ -41,8 +41,9 @@ static class QuestChecks
         })
             Expect.That(Has(entry), "the manifest has " + entry);
 
-        // the game's files travel in assets/ (a Windows build's zip may write its folders with backslashes)
-        var buildJson = zip.Entries.FirstOrDefault(e => e.FullName.Replace('\\', '/').Equals("assets/build.json", StringComparison.OrdinalIgnoreCase));
+        // the game's files travel at the top of assets/, where the app unpacks them from (a Windows build once put them
+        // in assets/Assets/)
+        var buildJson = zip.GetEntry("assets/build.json");
         Expect.That(buildJson != null, $"the APK carries assets/build.json ({zip.Entries.Count} entries; under assets: "
             + string.Join(", ", zip.Entries.Select(e => e.FullName).Where(n => n.StartsWith("assets", StringComparison.OrdinalIgnoreCase)).Take(8)) + ")");
         string build;
