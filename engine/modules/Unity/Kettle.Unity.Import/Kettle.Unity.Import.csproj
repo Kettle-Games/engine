@@ -12,6 +12,7 @@
     <ProjectReference Include="../../GameUI/Kettle.GameUI/Kettle.GameUI.csproj" />
     <ProjectReference Include="../../Audio/Kettle.Audio/Kettle.Audio.csproj" />
     <PackageReference Include="StbImageSharp" />
+    <PackageReference Include="AssimpNetter" />
     <PackageReference Include="StbImageWriteSharp" />
     <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />

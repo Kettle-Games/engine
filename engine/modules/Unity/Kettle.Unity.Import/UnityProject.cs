@@ -85,6 +85,10 @@ public sealed class UnityProject
     public int AssetCount => pathOf.Count;
     /// <summary>Every asset's path ("Assets/…"), folders included.</summary>
     public IEnumerable<string> Paths => pathOf.Values;
+    /// <summary>Every asset: its GUID and its path.</summary>
+    public IEnumerable<KeyValuePair<string, string>> Assets => pathOf;
+    /// <summary>The asset if it was already read (see <see cref="File"/>), else null.</summary>
+    public UnityFile Loaded(string guid) => guid != null && files.TryGetValue(guid, out var f) ? f : null;
 
     /// <summary>Files that couldn't be read (damaged, locked, no permission) and why: the conversion goes on without
     /// them and its report names them.</summary>
@@ -160,8 +164,34 @@ public sealed class UnityProject
         if (files.TryGetValue(guid, out var f)) return f;
         string rel = PathOf(guid);
         f = rel == null ? null : TryRead(FullPath(rel), rel, guid);
+        if (f == null && rel != null && UnityFbx.Handles(rel))
+        {
+            // a model file: the prefab Unity makes of it
+            var model = UnityFbx.Read(this, rel, guid, out string problem);
+            if (model == null) Problems.TryAdd(rel, problem);
+            else if (model.Problems.Count > 0) Problems.TryAdd(rel, string.Join("; ", model.Problems.Distinct()));
+            f = model?.File;
+        }
         files[guid] = f;
         return f;
+    }
+
+    Dictionary<string, List<string>> byFileName;
+
+    /// <summary>The project's assets with this file name (any folder; case ignored), as Unity's searches find them.</summary>
+    public IReadOnlyList<string> ByFileName(string name)
+    {
+        if (byFileName == null)
+        {
+            byFileName = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in pathOf.Values)
+            {
+                string n = System.IO.Path.GetFileName(p);
+                if (!byFileName.TryGetValue(n, out var list)) byFileName[n] = list = new();
+                list.Add(p);
+            }
+        }
+        return byFileName.TryGetValue(name, out var found) ? found : Array.Empty<string>();
     }
 
     public UnityFile FileAt(string relative)
@@ -185,6 +215,8 @@ public sealed class UnityFile
 {
     public readonly string Path, Guid;
     public readonly List<UnityObject> Objects;
+    /// <summary>For a model file: what was read from it (its meshes and clips), else null.</summary>
+    public UnityFbx Native { get; init; }
     readonly Dictionary<long, UnityObject> byId = new();
 
     public UnityFile(string path, string guid, List<UnityObject> objects)

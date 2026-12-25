@@ -506,6 +506,8 @@ static class UnityChecks
         return "Assets/Scenes/Yard.unity";
     }
 
+    internal static Runtime LoadConverted(string folder, string scenePath, out LiveScene scene) => Load(folder, scenePath, out scene);
+
     static Runtime Load(string folder, string scenePath, out LiveScene scene, System.Reflection.Assembly scripts = null)
     {
         var r = new Runtime { Deterministic = true, ReadFile = p => File.Exists(Path.Combine(folder, p)) ? File.ReadAllBytes(Path.Combine(folder, p)) : null };

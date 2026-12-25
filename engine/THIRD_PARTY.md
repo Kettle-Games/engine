@@ -13,6 +13,7 @@ added when the milestone that uses it starts, and its licence is re-checked then
 | StbImageWriteSharp | 1.16.7 | public domain / MIT | writing PNG screenshots | 4 |
 | StbImageSharp | 2.30.16 | public domain / MIT | reading PNG and JPEG images (model and texture import, pictures loaded at run time, golden-picture checks) | 4 |
 | SharpGLTF.Core | 1.0.7 | MIT | reading glTF (.glb) models in the editor and build (the Render module's import part; never in the player) | 4 |
+| AssimpNetter (C# bindings, the maintained fork of AssimpNet) + Assimp (native) | 6.0.5 | MIT (bindings), BSD-3-Clause (Assimp); both in the package's License.txt | reading FBX, OBJ, Collada and 3DS models in the Unity converter (editor and `kettle convert-unity` only; never in the player). Natives for win-x64, linux-x64 and osx-arm64 (and more) in the package. Pinned to 6.0.5: 6.0.6's Linux library needs glibc 2.43, newer than Ubuntu 24.04's | 13 |
 | StbTrueTypeSharp | 1.26.13 | public domain / MIT | baking font atlases for the UI | 6 |
 | Microsoft.CodeAnalysis.CSharp (Roslyn) | 5.0.0 | MIT | compiling a game's scripts in the editor, and the Unity converter's script inventory and rewriter (editor side only; never in the player) | 5 |
 | JoltPhysicsSharp (C# bindings) + JoltPhysics.Native (joltc + Jolt Physics) | 2.30.0 / 1.4.0 | MIT (bindings, joltc, Jolt) | rigid bodies, colliders and queries (the Physics module) | 8 |
@@ -60,7 +61,8 @@ their licences are the game's to keep.
 Check fixtures (not shipped): `checks/fixtures/gltf/SimpleSkin.gltf` from Khronos' glTF-Sample-Assets, © 2017
 Marco Hutter, CC0 1.0; `checks/fixtures/gltf/CesiumMan.glb` from the same collection, © 2017 Cesium, CC-BY 4.0
 (https://creativecommons.org/licenses/by/4.0/), with the Cesium logo (Cesium's mark) on its texture. Used unchanged,
-only by the `skin-import` and `render-skinned` checks.
+only by the `skin-import` and `render-skinned` checks. `checks/fixtures/fbx/` (two props scenes, a skinned walker, a
+texture) were made for Kettle by its `make.py` in Blender, CC0 1.0; used only by the `unity-fbx` check.
 
 Compressed textures (render lane): the BC7 partition and anchor-index tables in
 `modules/Render/Kettle.Render/TextureDecode.cs` are the BPTC specification's tables, dumped from BCnEncoder.Net 2.3.0

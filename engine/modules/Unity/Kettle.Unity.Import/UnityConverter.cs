@@ -203,6 +203,7 @@ public sealed partial class UnityConverter
         ConvertResources();
         // prefabs name data assets and data assets name prefabs (an instrument's world model): until neither asks for more
         do ConvertReferencedAssets(); while (ConvertReferencedPrefabs() > 0);
+        ConvertModelClips();
         var sb = new StringBuilder();
         sb.Append("{\n  \"kettle\": \"project\",\n  \"version\": 2,\n");
         sb.Append($"  \"name\": {Value.Of(name).ToJson()},\n");
@@ -279,7 +280,7 @@ public sealed partial class UnityConverter
             case 82: AudioSourceData(cx, co, o); return;
             case 81: BehaviourData(cx, o, co, "AudioListener"); Report.Count("AudioListener"); return;
             case 120: LineRendererData(cx, co, o); return;
-            case 137: Report.Skip("SkinnedMeshRenderer", "skinned meshes aren't converted yet"); return;
+            case 137: SkinnedMeshRendererData(cx, co, o); return;
             default: Report.Skip(co.Type, "no Kettle counterpart yet"); return;
         }
     }
@@ -366,31 +367,19 @@ public sealed partial class UnityConverter
         Report.Count("Model (mesh asset)");
     }
 
-    /// <summary>The mesh with these materials as a .kmodel under models/ (made once per combination).</summary>
-    string Model(Context cx, UnityRef meshRef, List<UnityRef> mats)
+    /// <summary>The mesh with these materials as a .kmodel under models/ (made once per combination): a Unity mesh
+    /// asset, or a mesh inside a model file (with its skin, when it has one).</summary>
+    string Model(Context cx, UnityRef meshRef, List<UnityRef> mats) => Model(cx, meshRef, mats, out _);
+
+    string Model(Context cx, UnityRef meshRef, List<UnityRef> mats, out bool skinned)
     {
+        skinned = false;
         string key = $"{meshRef.Guid}:{meshRef.FileId}|" + string.Join(",", mats.Select(m => $"{m.Guid}:{m.FileId}"));
-        if (models.TryGetValue(key, out var known)) return known;
+        if (models.TryGetValue(key, out var known)) { skinned = known != null && skinnedModels.Contains(known); return known; }
         models[key] = null;
-        string meshPath = Project.PathOf(meshRef.Guid);
-        var meshFile = meshRef.Local ? cx.A.File : Project.File(meshRef.Guid);
-        if (meshFile == null)
-        {
-            string ext = Path.GetExtension(meshPath ?? "").ToLowerInvariant();
-            Report.Skip("MeshRenderer", ext is ".fbx" or ".glb" or ".gltf" or ".obj" or ".blend" ? $"mesh inside a {ext} model file isn't picked out yet" : "mesh asset isn't text");
-            return null;
-        }
-        var meshObj = meshFile.Get(meshRef.FileId);
-        if (meshObj == null || meshObj.ClassId != 43) { Report.Skip("MeshRenderer", "mesh not found in its asset"); return null; }
-        string meshKey = $"{meshRef.Guid}:{meshRef.FileId}";
-        if (!meshes.TryGetValue(meshKey, out var mesh))
-        {
-            mesh = UnityMesh.Read(meshObj, out var problem);
-            meshes[meshKey] = mesh;
-            if (mesh == null) Report.Skip("Mesh", problem);
-            else Report.Count("mesh read");
-        }
+        var mesh = ReadMesh(cx, meshRef, "MeshRenderer");
         if (mesh == null) return null;
+        skins.TryGetValue($"{meshRef.Guid}:{meshRef.FileId}", out var skin);
 
         var data = new ModelData { Name = mesh.Mesh.Name };
         var textures = new UnityMaterial.Textures();
@@ -402,13 +391,118 @@ public sealed partial class UnityConverter
         }
         data.Textures.AddRange(textures.List);
         data.Meshes.Add(mesh.Mesh);
-        data.Nodes.Add(new ModelNode { Name = mesh.Mesh.Name, Parent = -1, Local = Matrix4x4.Identity, Mesh = 0 });
+        if (skin != null) data.Skins.Add(skin);
+        data.Nodes.Add(new ModelNode { Name = mesh.Mesh.Name, Parent = -1, Local = Matrix4x4.Identity, Mesh = 0, Skin = skin != null ? 0 : -1 });
         string file = $"models/{Safe(mesh.Mesh.Name)}-{Hash(key):x16}"[..^8] + ".kmodel";
         Directory.CreateDirectory(Path.Combine(Out, "models"));
         File.WriteAllBytes(Path.Combine(Out, file), ModelFormat.Write(data));
         Report.Count("model written");
         models[key] = file;
+        if (skin != null) { skinnedModels.Add(file); skinned = true; }
         return file;
+    }
+
+    /// <summary>Where a model file's clips are written: animations/ and its path under Assets, as a .kmodel.</summary>
+    public static string ClipsPath(string unityPath)
+    {
+        string p = unityPath.Replace('\\', '/');
+        if (p.StartsWith("Assets/", StringComparison.Ordinal)) p = p["Assets/".Length..];
+        return "animations/" + p + ".kmodel";
+    }
+
+    /// <summary>Every model file's clips, cut as its meta says, written as a .kmodel of the nodes they move and their
+    /// keys (<see cref="ClipsPath"/>), for the Animation module to play.</summary>
+    void ConvertModelClips()
+    {
+        foreach (var (guid, path) in Project.Assets.OrderBy(kv => kv.Value, StringComparer.Ordinal))
+        {
+            if (!path.StartsWith("Assets/", StringComparison.Ordinal) || !UnityFbx.Handles(path)) continue;
+            string full = Project.FullPath(path);
+            if (!UnityFbx.MayAnimate(full)) continue;
+            Attempt("animation clips", path, () =>
+            {
+                var fbx = Project.Loaded(guid)?.Native ?? UnityFbx.Read(Project, path, guid, out _, withMeshes: false);
+                if (fbx == null || fbx.Clips.Count == 0) return;
+                var data = new ModelData { Name = Path.GetFileNameWithoutExtension(path) };
+                data.Nodes.AddRange(fbx.ClipNodes);
+                foreach (var c in fbx.Clips)
+                {
+                    data.Animations.Add(c.Data);
+                    for (int e = 0; e < c.Events; e++) Report.Skip("animation event", "clip events aren't brought over yet");
+                }
+                string target = Path.Combine(Out, ClipsPath(path));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllBytes(target, ModelFormat.Write(data));
+                Report.Count("animation clip", fbx.Clips.Count);
+            });
+        }
+    }
+
+    /// <summary>A mesh asset, or a mesh inside a model file (its skin kept in <see cref="skins"/>), read once.</summary>
+    UnityMesh.Result ReadMesh(Context cx, UnityRef meshRef, string what)
+    {
+        string meshKey = $"{meshRef.Guid}:{meshRef.FileId}";
+        if (meshes.TryGetValue(meshKey, out var mesh)) return mesh;
+        string meshPath = Project.PathOf(meshRef.Guid);
+        var meshFile = meshRef.Local ? cx.A.File : Project.File(meshRef.Guid);
+        if (meshFile == null)
+        {
+            string ext = Path.GetExtension(meshPath ?? "").ToLowerInvariant();
+            Report.Skip(what, ext is ".glb" or ".gltf" or ".blend" ? $"mesh inside a {ext} model file isn't picked out yet"
+                : UnityFbx.Handles(meshPath ?? "") ? $"{meshPath} couldn't be read" : "mesh asset isn't text");
+            return null;
+        }
+        if (meshFile.Native is UnityFbx fbx)
+        {
+            var part = fbx.Mesh(meshRef.FileId);
+            if (part == null) { Report.Skip(what, $"mesh {meshRef.FileId} not found in {meshPath}"); return null; }
+            mesh = part.Mesh;
+            skins[meshKey] = part.Skin;
+            Report.Count("mesh read from a model file");
+        }
+        else
+        {
+            var meshObj = meshFile.Get(meshRef.FileId);
+            if (meshObj == null || meshObj.ClassId != 43) { Report.Skip(what, "mesh not found in its asset"); return null; }
+            mesh = UnityMesh.Read(meshObj, out var problem);
+            if (mesh == null) Report.Skip("Mesh", problem);
+            else Report.Count("mesh read");
+        }
+        meshes[meshKey] = mesh;
+        return mesh;
+    }
+
+    readonly Dictionary<string, SkinData> skins = new(StringComparer.Ordinal);
+    readonly HashSet<string> skinnedModels = new(StringComparer.Ordinal);
+
+    /// <summary>Unity's SkinnedMeshRenderer: its mesh (with the skin from its model file) as a .kmodel, drawn by
+    /// Kettle's SkinnedMeshRenderer with the bones found by name under its root bone.</summary>
+    void SkinnedMeshRendererData(Context cx, UnityObject co, ObjectData o)
+    {
+        var b = co.Body;
+        if (b["m_Enabled"]?.Int(1) == 0) { Report.Skip("SkinnedMeshRenderer", "switched off"); return; }
+        var meshRef = UnityRef.Of(b["m_Mesh"]);
+        if (meshRef.IsNone) { Report.Skip("SkinnedMeshRenderer", "no mesh"); return; }
+        if (meshRef.BuiltIn) { Report.Skip("SkinnedMeshRenderer", "a built-in mesh"); return; }
+        var mats = new List<UnityRef>();
+        if (b["m_Materials"] is YSeq ms) foreach (var m in ms.Items) mats.Add(UnityRef.Of(m));
+        string model = Model(cx, meshRef, mats, out bool skinned);
+        if (model == null) return;
+        bool shadows = b["m_CastShadows"]?.Int(1) != 0;
+        if (!skinned)
+        {
+            // no bones in its mesh (a mesh asset's skin isn't read): drawn still, where it stands
+            var mc = Add(cx, o, co, "Model");
+            mc.Fields.Add(new("model", Value.Of(model)));
+            if (!shadows) mc.Fields.Add(new("castShadows", Value.False));
+            Report.Count("SkinnedMeshRenderer drawn as a still model (no skin in its mesh)");
+            return;
+        }
+        var c = Add(cx, o, co, "SkinnedMeshRenderer");
+        c.Fields.Add(new("model", Value.Of(model)));
+        if (FieldValue(cx, b["m_RootBone"]) is { IsNull: false } root) c.Fields.Add(new("rootBone", root));
+        if (!shadows) c.Fields.Add(new("castShadows", Value.False));
+        Report.Count("SkinnedMeshRenderer");
     }
 
     /// <summary>A Unity terrain as a Kettle terrain: its heightmap written beside a .terrain.json as a 16-bit raw base.</summary>
@@ -564,16 +658,7 @@ public sealed partial class UnityConverter
         string key = $"{meshRef.Guid}:{meshRef.FileId}";
         if (collisionMeshes.TryGetValue(key, out var known)) return known;
         collisionMeshes[key] = null;
-        var meshFile = meshRef.Local ? cx.A.File : Project.File(meshRef.Guid);
-        if (meshFile == null) { Report.Skip("MeshCollider", "mesh inside a model file or not text"); return null; }
-        var meshObj = meshFile.Get(meshRef.FileId);
-        if (meshObj == null || meshObj.ClassId != 43) { Report.Skip("MeshCollider", "mesh not found in its asset"); return null; }
-        if (!meshes.TryGetValue(key, out var mesh))
-        {
-            mesh = UnityMesh.Read(meshObj, out var problem);
-            meshes[key] = mesh;
-            if (mesh == null) Report.Skip("Mesh", problem);
-        }
+        var mesh = ReadMesh(cx, meshRef, "MeshCollider");
         if (mesh == null) return null;
         var m = mesh.Mesh;
         var data = new Kettle.Physics.CollisionMesh { Positions = new Vector3[m.Vertices.Count], Indices = new int[m.Indices.Count] };

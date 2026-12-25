@@ -32,7 +32,7 @@ Ranked by how many ordinary projects hit each one, and how hard it hits.
 
 | # | Gap | Effect | Size |
 |---|---|---|---|
-| 1 | **FBX models** aren't read (meshes, skinned meshes, clips) | most 3D scenes come over nearly empty | XL |
+| 1 | **FBX models** ~~aren't read~~ **read since 25 Dec** (meshes, skinned meshes, clips; see D9) | most 3D scenes came over nearly empty | XL |
 | 2 | **Collision and trigger messages** (`OnCollisionEnter`, `OnTriggerEnter`, `Collision`) | scripts don't compile | L |
 | 3 | **Animator** in scenes, `.controller`, `.anim` aren't converted | nothing animates | L |
 | 4 | **Legacy Input**: `GetKey`, `KeyCode`, mouse, `Fire1`, `GetAxisRaw`, InputManager.asset | small games don't compile | M |
@@ -181,6 +181,31 @@ game needs it. `StateMachineBehaviour`, `OnAnimatorMove` and IK go in as virtual
 | c | Ask users to export glTF |
 
 **Rec.:** a, editor-side only. The model becomes Kettle's own model at conversion, so the player ships no FBX code.
+
+**Progress (25 Dec, unity lane): built**, in `Kettle.Unity.Import/UnityFbx.cs`, checked by `unity-fbx` (picture:
+`engine/docs/status/unity-fbx.png`).
+
+- **Library:** AssimpNetter 6.0.5, the maintained fork of AssimpNet (the original's last release is a 2020 beta with
+  no osx-arm64 library). The package carries win-x64, linux-x64 and osx-arm64 libraries and both licences. It's
+  pinned at 6.0.5 because 6.0.6's Linux library needs a newer glibc than Ubuntu 24.04 has.
+- **How it works:** each .fbx (and .obj, .dae, .3ds) is read as the prefab Unity makes of it, under Unity's own file
+  IDs. So scenes and prefabs that place a model, override its parts or name its meshes convert as text prefabs do.
+- **Brought over:**
+  - static meshes, with each material as a sub-mesh;
+  - skinned meshes (bones, weights, bind poses) as Kettle's SkinnedMeshRenderer, bound to the scene's bones;
+  - clips, cut by frame range from their take as the meta says, written to `animations/…kmodel`;
+  - MeshColliders on FBX meshes.
+- **From the .meta:** the scale (`globalScale`, `useFileScale`, or the last scale Unity worked out), material remaps,
+  the legacy material search, which clips, and whether to import animation.
+- **Axes:** a Z-up file lands as a Y-up one does.
+- **Checked on a real character:** NaughtyCharacter's Ellen, locally, not committed.
+- **Not yet:**
+  - clip events and loop flags;
+  - playing the clips (that needs the Animator and `.controller` conversion, D8);
+  - blend shapes, and cameras and lights inside FBX;
+  - .tif textures, which Ellen's materials use (StbImage can't read them);
+  - file IDs: deeper objects in newer metas with no ID table (Unity 2019.3 on) use a best guess of Unity's hashed
+    IDs. The root's and the meshes' IDs follow Unity's form.
 
 ### D10. Materials and shaders
 
@@ -458,7 +483,7 @@ Checks are the names in `engine/checks` (`[Check("…")]`).
 | Nested prefabs | works | same | bards-convert | S (own check) |
 | Variants | partial (unchecked) | same | – | S |
 | Prefab from a script field → Instantiate | works | `Live/Prefabs.cs` | unity-prefabs | – |
-| FBX model placed as a prefab | missing | skipped | – | L (FBX) |
+| FBX model placed as a prefab | works | `Conv/UnityFbx.cs` | unity-fbx | – |
 | Prefab via Resources.Load | missing | – | – | S |
 | Kettle prefab files with links kept | missing | – | – | L (D16) |
 
@@ -552,7 +577,7 @@ Checks are the names in `engine/checks` (`[Check("…")]`).
 | Interpolation | partial (kept, not used) | same | – | M |
 | Box, Sphere colliders | works | same; converter | physics-ball | – |
 | Capsule | partial (converter forces upright) | converter | physics-ball | S |
-| MeshCollider | partial (`.asset` meshes only, no FBX) | converter | bards-convert | M |
+| MeshCollider | works (`.asset` and FBX meshes) | converter | bards-convert | – |
 | Terrain collider | works | `Terr/Terrain.cs` | terrain-scene | – |
 | Physics materials | missing (all 0.6 friction) | – | – | M |
 | Triggers as volumes | works | `Phys/PhysicsSystem.cs` | physics-ball | – |
@@ -599,7 +624,7 @@ Checks are the names in `engine/checks` (`[Check("…")]`).
 | Animator in scenes (class 95) | missing | converter skips | – | M |
 | `.controller` reader | missing | – | – | L |
 | `.anim` reader, non-transform curves | missing | – | – | L |
-| Clips from FBX | missing | – | – | XL |
+| Clips from FBX | partial (written as .kmodel clips; not played yet, no events) | `Conv/UnityFbx.cs` | unity-fbx | M (D8) |
 | Clips from glTF | partial (not wired to Animator) | `Rend/Import/GltfImport.cs` | skin-import | S |
 | SetInteger, StringToHash, GetCurrentAnimatorStateInfo | missing | – | – | S |
 | Play, CrossFade | partial (no layer or hash) | `Anim/Animator.cs` | animation-animator | S |
@@ -610,7 +635,7 @@ Checks are the names in `engine/checks` (`[Check("…")]`).
 | Humanoid retargeting | missing | – | – | XL |
 | Legacy Animation, override controllers | missing | – | – | M |
 | SkinnedMeshRenderer runtime | works | `Rend/Skinning.cs` | render-skinned | – |
-| SkinnedMeshRenderer converted | missing | converter skips | – | L |
+| SkinnedMeshRenderer converted | works (FBX meshes; a text `.asset` mesh's skin isn't read) | converter | unity-fbx | S |
 | Blend shapes | missing | – | – | L |
 
 ### Audio
@@ -642,7 +667,8 @@ Checks are the names in `engine/checks` (`[Check("…")]`).
 | MaterialPropertyBlock | partial (scalars only) | `Rend/ScriptMaterial.cs` | unity-property-blocks | S |
 | Texture wrap and filter | missing | – | – | S |
 | Text `.asset` meshes, sub-meshes | works | `Conv/UnityMesh.cs` | unity-meshes | – |
-| FBX, OBJ, .blend | missing | – | – | XL (D9) |
+| FBX, OBJ, Collada, 3DS | works (converter, through Assimp) | `Conv/UnityFbx.cs` | unity-fbx | – |
+| .blend | missing (needs Blender) | – | – | M |
 | glTF | works | `Rend/Import/GltfImport.cs` | model-import | – |
 | Mesh API (procedural) | works | `Rend/ScriptMesh.cs` | unity-meshes | – |
 

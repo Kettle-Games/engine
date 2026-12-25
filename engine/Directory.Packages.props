@@ -17,6 +17,7 @@
     <PackageVersion Include="StbImageWriteSharp" Version="1.16.7" />
     <PackageVersion Include="Tracy-CSharp" Version="0.13.1" />
     <PackageVersion Include="StbImageSharp" Version="2.30.16" />
+    <PackageVersion Include="AssimpNetter" Version="6.0.5" />
     <PackageVersion Include="BCnEncoder.Net" Version="2.3.0" />
     <PackageVersion Include="SharpGLTF.Core" Version="1.0.7" />
     <PackageVersion Include="StbTrueTypeSharp" Version="1.26.13" />

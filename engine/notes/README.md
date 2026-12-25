@@ -7,6 +7,7 @@ From 19 Dec each lane writes its new questions and status notes in its own files
 - `editor.md` — the editor lane
 - `render.md` — the render lane
 - `net.md` — the networking lane
+- `unity.md` — the unity lane (Unity compatibility, the converter's FBX import)
 
 Each file has two headings, `## Status` and `## Questions`. QUESTIONS.md and STATUS.md keep what they already
 hold; the engine session links these files from them.
