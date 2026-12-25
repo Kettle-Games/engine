@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- a Quest build: SDL draws through Vulkan into OpenXR's swapchains; Horizon OS lists it as a headset app (the
+       activity's intent filter carries com.oculus.intent.category.VR, AndroidApp.cs) -->
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
+  <uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="true" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+  <!-- the Khronos loader finds the headset's runtime through its broker -->
+  <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
+  <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
+  <queries>
+    <provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker" />
+    <intent><action android:name="org.khronos.openxr.OpenXRRuntimeService" /></intent>
+    <intent><action android:name="org.khronos.openxr.OpenXRApiLayerService" /></intent>
+  </queries>
+  <application android:hasCode="true" android:isGame="true" android:appCategory="game" android:extractNativeLibs="true">
+    <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
+  </application>
+</manifest>

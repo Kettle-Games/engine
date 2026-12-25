@@ -12,7 +12,8 @@ public sealed record TargetProfile
     public string Textures { get; init; }          // bc, astc, basis
     public string Quality { get; init; }           // low, medium, high, ultra
     public string Resolution { get; init; }        // default window/screen size
-    /// <summary>How the player opens: windowed or fullscreen (borderless, at the display's size).</summary>
+    /// <summary>How the player opens: windowed, fullscreen (borderless, at the display's size) or xr (in a headset
+    /// through OpenXR, a flat window when no runtime answers).</summary>
     public string Window { get; init; } = "windowed";
     public string Packaging { get; init; }         // folder, app, ipa, apk, web
     /// <summary>Apple and Android's app identifier (reverse-DNS); empty means one made from the game's name.</summary>
@@ -40,7 +41,7 @@ public static class Targets
         new TargetProfile { Name = "macos", Rid = "osx-arm64", Graphics = "metal", Shaders = "msl", Textures = "bc", Quality = "high", Resolution = "1600x900", Packaging = "app", Defines = new[] { "KETTLE_MACOS", "KETTLE_DESKTOP" }, BuildOn = new[] { "macos" }, Ready = true },
         new TargetProfile { Name = "ios", Window = "fullscreen", Rid = "ios-arm64", Graphics = "metal", Shaders = "msl", Textures = "astc", Quality = "medium", Resolution = "native", Packaging = "ipa", Defines = new[] { "KETTLE_IOS", "KETTLE_MOBILE" }, BuildOn = new[] { "macos" }, Ready = true },
         new TargetProfile { Name = "android", Window = "fullscreen", Rid = "android-arm64", Graphics = "vulkan", Shaders = "spirv", Textures = "astc", Quality = "medium", Resolution = "native", Packaging = "apk", Defines = new[] { "KETTLE_ANDROID", "KETTLE_MOBILE" }, BuildOn = new[] { "linux", "windows", "macos" }, Ready = true },
-        new TargetProfile { Name = "quest", Window = "fullscreen", Rid = "android-arm64", Graphics = "vulkan", Shaders = "spirv", Textures = "astc", Quality = "medium", Resolution = "native", Packaging = "apk", Defines = new[] { "KETTLE_ANDROID", "KETTLE_QUEST", "KETTLE_XR", "KETTLE_MOBILE" }, BuildOn = new[] { "linux", "windows", "macos" }, Ready = true },
+        new TargetProfile { Name = "quest", Window = "xr", Rid = "android-arm64", Graphics = "vulkan", Shaders = "spirv", Textures = "astc", Quality = "medium", Resolution = "native", Packaging = "apk", Defines = new[] { "KETTLE_ANDROID", "KETTLE_QUEST", "KETTLE_XR", "KETTLE_MOBILE" }, BuildOn = new[] { "linux", "windows", "macos" }, Ready = true },
         new TargetProfile { Name = "web", Rid = "browser-wasm", Graphics = "webgpu", Shaders = "wgsl", Textures = "basis", Quality = "low", Resolution = "1280x720", Packaging = "web", Defines = new[] { "KETTLE_WEB" }, BuildOn = new[] { "linux", "windows", "macos" }, Ready = false },
     };
 

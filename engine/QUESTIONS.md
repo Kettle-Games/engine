@@ -38,7 +38,8 @@ only in their notes. Below it, the judgement calls taken while working unattende
 9. **Unity reference shots:** night from the same camera as Kettle's, a radial wheel, fog, mountains, cliffs, set
    places, a sunset at a known hour.
 10. **Second machine, Steam and devices:** a two-machine session ([ports/bards/TrySession.md](ports/bards/TrySession.md)), a Steam
-   test with two accounts, a real headset. You have an iPhone and an Apple developer account: what's left is a
+   test with two accounts, a real headset (a Quest build now starts in VR: install the quest APK from CI's
+   `meadow-android` artifact with `adb install Meadow.apk`, and say whether it opens in the headset). You have an iPhone and an Apple developer account: what's left is a
    signing key and provisioning profile from it, added as CI secrets, for builds that install on your iPhone.
 11. ~~Two branches~~ **Decided 25 Dec (Coordinator, at your word):** `docs/Authorship.md` from `claude/dreamy-ride-9ngtos`
     is on main; `claude/jolly-wright-j7buel` (screenshots from the old engine, which is gone) isn't merged. Both
@@ -617,3 +618,12 @@ chose to keep the index:
 
 The gap it fixed instead: files moved or renamed outside the editor now keep their IDs, paired by content through a
 local fingerprint cache, then by a unique name. Ambiguous cases get new IDs. Check: `files-moved-outside`.
+
+## Quest's OpenXR loader (2026-12-25)
+
+- The loader comes from Maven Central (repo1.maven.org), not Google's Maven (dl.google.com): Khronos publishes the same
+  official artifact to both, and this session's network allows only the first. Pinned to 1.1.65 with its SHA-256.
+- A Quest build opens in the headset (build.json's window "xr"). When no OpenXR runtime answers, it plays in a flat
+  window instead of quitting; `--xr` still quits, as before, so the mock-runtime check sees failures.
+- `com.oculus.supportedDevices` lists quest2, questpro, quest3 and quest3s: what the store needs to offer it. The first
+  Quest isn't listed (Meta no longer accepts new apps for it).

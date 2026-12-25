@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- kettle-player for Android phones, tablets and Quest headsets (as a flat window until XR comes in milestone 12b):
+  <!-- kettle-player for Android phones, tablets and Quest headsets (in the headset through OpenXR):
        the same program as hosts/Player (its Program.cs), as an Android app compiled ahead of time. Needs the .NET
        Android workload and an Android SDK, so it isn't in Kettle.slnx: the pipeline publishes it for the android and
        quest targets with a staged folder (KettleBundle: build.json, files.txt and the game's cooked files in content/)
@@ -31,7 +31,10 @@
     <ApplicationVersion>1</ApplicationVersion>
     <DefineConstants>$(DefineConstants);KETTLE_ANDROID;KETTLE_MOBILE</DefineConstants>
     <NoWarn>$(NoWarn);CA1416;XA4218</NoWarn>
+    <!-- a Quest build (the quest target): starts in the headset through OpenXR, with Meta's manifest entries -->
+    <AndroidManifest Condition="'$(KettleQuest)' == 'true'">Properties/AndroidManifest.Quest.xml</AndroidManifest>
   </PropertyGroup>
+  <Import Project="../../natives/openxr/OpenXrLoader.targets" />
   <ItemGroup>
     <Compile Include="../Player/*.cs" />
     <!-- the Android SDK's implicit usings would make Application ambiguous with Kettle's -->
