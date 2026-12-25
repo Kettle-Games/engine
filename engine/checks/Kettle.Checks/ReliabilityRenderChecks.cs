@@ -284,6 +284,9 @@ static unsafe class ReliabilityRenderChecks
         var r = Valley(out var scene);
         rr.RenderAndRead(scene);
         var good = rr.RenderAndRead(scene);
+        // refused before the GPU is asked (Metal ends the program)
+        try { rr.Device.CreateTarget(GpuTexture.MaxSize + 1, 4, GpuFormat.Rgba8, sampled: true, name: "wide").Dispose(); throw new CheckFailed("a texture wider than any GPU takes was made"); }
+        catch (InvalidOperationException e) { Expect.That(e.Message.Contains("more than a GPU takes"), "refused by Kettle: " + e.Message); }
         // a size the GPU can't make fails once, and the renderer goes on at one it can
         try { rr.Resize(40000, 40000); } catch (Exception e) when (e is InvalidOperationException or ArgumentException) { }
         rr.Resize(0, 0);

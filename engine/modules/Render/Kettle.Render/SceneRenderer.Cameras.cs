@@ -216,7 +216,7 @@ public sealed partial class SceneRenderer
     /// <summary>Whether a texture has a size the GPU can draw into; one that hasn't is warned of, and its camera waits.</summary>
     bool Drawable(RenderTexture t)
     {
-        const int most = 16384;
+        const int most = GpuTexture.MaxSize;
         if (t.width is > 0 and <= most && t.height is > 0 and <= most) return true;
         if (!ReferenceEquals(refused, t)) Log.Warn($"a camera can't draw into render texture {t.name}: {t.width}x{t.height} (1 to {most} each way)");
         refused = t;

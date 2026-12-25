@@ -14,8 +14,13 @@ public sealed unsafe class GpuTexture : IDisposable
     public readonly string Name;
     public readonly int Levels;
 
+    /// <summary>The most a texture can be each way (what Direct3D 12 and Metal take). Asked for more, Metal ends the
+    /// whole program where the others only refuse, so it's refused here, before any of them is asked.</summary>
+    public const int MaxSize = 16384;
+
     internal GpuTexture(GpuDevice device, int width, int height, GpuFormat format, bool sampled, string name, bool target = true, int levels = 1)
     {
+        if (width > MaxSize || height > MaxSize) throw new InvalidOperationException($"texture {name}: {width}x{height} is more than a GPU takes ({MaxSize} each way)");
         back = device.Back; Width = Math.Max(1, width); Height = Math.Max(1, height); Format = format; Name = name; Levels = Math.Max(1, levels);
         back.Create(this, sampled, target);
         if (Native != 0) Alive.Made();
