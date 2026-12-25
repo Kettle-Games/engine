@@ -18,6 +18,7 @@ and double-click it.
 |---|---|
 | **Taking over**: what to read, the user's standing decisions, the lanes and the workflow | [docs/Working.md](docs/Working.md) |
 | **The goals**: Kettle's flagship features, why our own engine, the costs | [docs/Goals.md](docs/Goals.md) |
+| What the human makes and how Kettle keeps it (authored vs derived files) | [docs/Authorship.md](docs/Authorship.md) |
 | **Waiting on you**: decisions, things only you can do, defaults to overturn | [engine/QUESTIONS.md](engine/QUESTIONS.md) (top) |
 | **The plan**: layers, formats, milestones and their checks | [engine/PLAN.md](engine/PLAN.md) |
 | **What works today**: per milestone, with pictures; what runs on each platform | [engine/STATUS.md](engine/STATUS.md) |

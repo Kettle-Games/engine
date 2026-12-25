@@ -37,8 +37,9 @@ only in their notes. Below it, the judgement calls taken while working unattende
 10. **Second machine, Steam and devices:** a two-machine session ([ports/bards/TrySession.md](ports/bards/TrySession.md)), a Steam
    test with two accounts, a real headset. You have an iPhone and an Apple developer account: what's left is a
    signing key and provisioning profile from it, added as CI secrets, for builds that install on your iPhone.
-11. **Two branches waiting for you:** `claude/dreamy-ride-9ngtos` (`docs/Authorship.md`) and
-    `claude/jolly-wright-j7buel` (16 Unity screenshots).
+11. ~~Two branches~~ **Decided 25 Dec (Coordinator, at your word):** `docs/Authorship.md` from `claude/dreamy-ride-9ngtos`
+    is on main; `claude/jolly-wright-j7buel` (screenshots from the old engine, which is gone) isn't merged. Both
+    branches can be deleted on GitHub.
 
 **Defaults taken that you can overturn**
 12. HDR output off by default. The editor follows your spec over the boards in four places (Play an equal third of
