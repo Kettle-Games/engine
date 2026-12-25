@@ -55,6 +55,8 @@ public sealed class RenderSource
 public sealed class OutputReport
 {
     public string Name, Video, Sound, Encoded, PicturesFolder;
+    /// <summary>What encoded the MP4: "Media Foundation", "VideoToolbox", "MediaCodec" or "ffmpeg".</summary>
+    public string EncodedBy;
     public int From, To, Frames, Expected, Black, LongestStill;
     public double LoudnessLufs = double.NegativeInfinity, PeakDb = double.NegativeInfinity;
     /// <summary>The mix's loudness before it was brought to the target (when there is one).</summary>
@@ -231,9 +233,9 @@ public sealed class OfflineRender
             if (s.Encode == "mp4" && r.Video != null)
             {
                 string mp4 = r.Name + ".mp4";
-                var (ok, why) = Encoder.Mp4(Path.Combine(outDir, r.Video), r.Sound == null ? null : Path.Combine(outDir, r.Sound), Path.Combine(outDir, mp4));
-                if (ok) r.Encoded = mp4;
-                else if (Encoder.FindFfmpeg() == null) r.Notes.Add(why);   // not a fault of the render: the masters stand
+                var (ok, why, by) = Encoder.Mp4(Path.Combine(outDir, r.Video), r.Sound == null ? null : Path.Combine(outDir, r.Sound), Path.Combine(outDir, mp4));
+                if (ok) { r.Encoded = mp4; r.EncodedBy = by; }
+                else if (!Encoder.CanEncode) r.Notes.Add(why);   // not a fault of the render: the masters stand
                 else r.Problems.Add(why);
             }
         }
@@ -316,6 +318,7 @@ public sealed class OfflineRender
             if (r.Video != null) w.WriteString("video", r.Video);
             if (r.Sound != null) w.WriteString("sound", r.Sound);
             if (r.Encoded != null) w.WriteString("encoded", r.Encoded);
+            if (r.EncodedBy != null) w.WriteString("encodedBy", r.EncodedBy);
             if (r.PicturesFolder != null) w.WriteString("pictures", r.PicturesFolder);
             w.WriteStartObject("checks");
             w.WriteNumber("frames", r.Frames);
@@ -347,49 +350,5 @@ public sealed class OfflineRender
         w.WriteEndArray();
         w.WriteNumber("seconds", Math.Round(seconds, 2));
         w.WriteEndObject();
-    }
-}
-
-/// <summary>Encoding with an ffmpeg the user installed (never shipped with the engine): found on PATH or in
-/// KETTLE_FFMPEG. Without one, the Y4M and WAV masters are the result.</summary>
-public static class Encoder
-{
-    public static string FindFfmpeg()
-    {
-        string env = Environment.GetEnvironmentVariable("KETTLE_FFMPEG");
-        if (!string.IsNullOrEmpty(env) && File.Exists(env)) return env;
-        string exe = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string p = Path.Combine(dir, exe);
-            if (File.Exists(p)) return p;
-        }
-        return null;
-    }
-
-    /// <summary>H.264 (or MPEG-4 part 2 if this ffmpeg has no H.264 encoder) and AAC in MP4.</summary>
-    public static (bool ok, string why) Mp4(string y4m, string wav, string mp4)
-    {
-        string ffmpeg = FindFfmpeg();
-        if (ffmpeg == null) return (false, "no ffmpeg installed: the Y4M and WAV masters are the result");
-        foreach (var video in new[] { new[] { "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18" }, new[] { "-c:v", "mpeg4", "-q:v", "3" } })
-        {
-            // its own stdin: ffmpeg reads keys from it, and inheriting kettle mcp's protocol pipe blocks on Windows
-            var psi = new ProcessStartInfo(ffmpeg) { RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true };
-            foreach (var a in new[] { "-y", "-loglevel", "error", "-i", y4m }) psi.ArgumentList.Add(a);
-            if (wav != null) { psi.ArgumentList.Add("-i"); psi.ArgumentList.Add(wav); }
-            foreach (var a in video) psi.ArgumentList.Add(a);
-            if (wav != null) foreach (var a in new[] { "-c:a", "aac", "-b:a", "192k" }) psi.ArgumentList.Add(a);
-            psi.ArgumentList.Add(mp4);
-            using var p = Process.Start(psi)!;
-            p.StandardInput.Close();
-            var err = p.StandardError.ReadToEndAsync();
-            p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            if (p.ExitCode == 0) return (true, null);
-            if (!err.Result.Contains("libx264", StringComparison.Ordinal) && !err.Result.Contains("Unknown encoder", StringComparison.Ordinal))
-                return (false, "ffmpeg: " + err.Result.Trim());
-        }
-        return (false, "ffmpeg has no usable video encoder");
     }
 }

@@ -227,7 +227,7 @@ static class CaptureChecks
         File.WriteAllText(Path.Combine(dir, "shots.txt"), "kettle-shots 1\nshot wide from 0 to 60\nshot jump from mark:jump to +60 camera orbit.camera\n");
 
         var (code, text) = MeadowChecks.Kettle("render", "--project", dir, "--replay", "walk.input", "--frames", "120", "--size", "320x180", "--supersample", "2", "--mp4", "--out", Path.Combine(dir, "out"));
-        bool ffmpeg = Encoder.FindFfmpeg() != null;
+        bool canEncode = Encoder.CanEncode;
         Expect.Equal(0, code, "kettle render\n" + text);
         using (var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "out", "manifest.json"))))
         {
@@ -241,7 +241,16 @@ static class CaptureChecks
             Expect.Equal("walk.input", m.GetProperty("recording").GetProperty("file").GetString(), "recording named");
             Expect.Equal(40, m.GetProperty("recording").GetProperty("marks").GetProperty("jump").GetInt32(), "its marks");
             Expect.Equal(64, m.GetProperty("recording").GetProperty("sha256").GetString().Length, "and its hash");
-            Expect.Equal(ffmpeg, o.TryGetProperty("encoded", out _), ffmpeg ? "encoded to MP4 with the installed ffmpeg" : "no ffmpeg: masters only");
+            Expect.Equal(canEncode, o.TryGetProperty("encoded", out var encoded), canEncode ? "encoded to MP4" : "no encoder here (Linux without ffmpeg): masters only");
+            if (canEncode)
+            {
+                string by = o.GetProperty("encodedBy").GetString();
+                Expect.Equal(Encoder.Platform ?? "ffmpeg", by, "the MP4 made by the platform's own encoder (ffmpeg only where there is none)");
+                var mp4 = Mp4File.Read(Path.Combine(dir, "out", encoded.GetString()));
+                Expect.Equal(120, mp4.Video.Samples, $"the MP4 has every picture ({by})");
+                Expect.That(Math.Abs(mp4.Video.Seconds - 2.0) < 0.05, $"and lasts 2 s ({mp4.Video.Seconds:F3} s)");
+                Expect.That(mp4.Sound != null && mp4.Sound.Codec == "mp4a", "with AAC sound");
+            }
         }
         var first = Y4mWriter.ReadLuma(Path.Combine(dir, "out", "render.y4m")).luma;
         Expect.Equal(120, first.Count, "the video has every frame");
@@ -267,6 +276,6 @@ static class CaptureChecks
         Expect.Equal(0, code, "capture script\n" + text);
         Expect.Equal(30, Y4mWriter.ReadLuma(Path.Combine(dir, "script", "live.y4m")).luma.Count, "live capture in a script");
         Expect.That(File.Exists(Path.Combine(dir, "script", "replay", "render.y4m")), "render replay from a script");
-        Note.Add($"120 frames at 320x180 (2x2 supersampled), same pictures twice, 2 shots, script capture; {(ffmpeg ? "MP4 via the installed ffmpeg" : "no ffmpeg here")}");
+        Note.Add($"120 frames at 320x180 (2x2 supersampled), same pictures twice, 2 shots, script capture; {(canEncode ? $"MP4 by {Encoder.Platform ?? "ffmpeg"}" : "no MP4 encoder here")}");
     }
 }
