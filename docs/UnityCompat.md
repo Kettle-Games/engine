@@ -130,7 +130,9 @@ nothing allocated.
 
 **Rec.:** a. Match `Move`, `isGrounded`, `stepOffset`, `slopeLimit`, `skinWidth` and `OnControllerColliderHit`.
 
-### D6. 2D physics (yours)
+### D6. 2D physics
+
+**Decided 25 Dec:** not yet (option c). No 2D physics until a 2D game needs it.
 
 Unity uses Box2D for 2D. The standing decision "physics stays on Jolt" was made for 3D.
 
@@ -165,7 +167,9 @@ Input System.
 **Rec.:** b, stored as Kettle's own text files so they merge (goal 9). Humanoid retargeting comes later, and only if a
 game needs it. `StateMachineBehaviour`, `OnAnimatorMove` and IK go in as virtuals.
 
-### D9. Reading FBX (yours: a library choice)
+### D9. Reading FBX
+
+**Decided 25 Dec:** FBX is needed. Option a, AssimpNet in the converter only (the unity lane builds it).
 
 | Option | What it means |
 |---|---|

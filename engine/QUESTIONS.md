@@ -10,10 +10,13 @@ only in their notes. Below it, the judgement calls taken while working unattende
 1. ~~Where Bards is authored~~ **Decided 23 Dec:** both, for now. Unity stays Bards' source; the converted project
    lives in the private Kettle-Games/bards-kettle and can be edited in Kettle too. Kettle keeps those edits as a layer
    reapplied after each reconversion, and flags conflicts with Unity changes (design: unity lane, docs/UnityCompat.md).
-2. **Share-ready MP4 without ffmpeg** (goal 4): build an encoder ourselves as our own NuGet package, or use each
-   platform's own encoder (Media Foundation, VideoToolbox, Android's MediaCodec).
+2. ~~MP4 without ffmpeg~~ **Decided 25 Dec (Coordinator, at your word):** each platform's own encoder: Media
+   Foundation on Windows, VideoToolbox on macOS and iPhone, MediaCodec on Android. No new library and no native
+   build of ours; H.264 licensing is the OS vendor's. Linux uses ffmpeg when it's installed, and otherwise says so.
 3. **The web build:** build SDL for the browser ourselves, the same narrow exception as Jolt ([docs/Web.md](docs/Web.md)).
-4. **Quest:** take the OpenXR loader from Google's Maven (not NuGet).
+4. ~~Quest~~ **Decided 25 Dec:** yes, take the official OpenXR loader for Android (Khronos, Apache-2.0) from
+   Google's Maven, a second narrow exception to NuGet-only, recorded in THIRD_PARTY.md. Goal: Quest builds that run
+   on a headset.
 5. **Bards' look:** are the missing god rays and SSAO, and the fog density, acceptable for now?
 6. **Bards fixes to OK** (on a Bards branch, never its `main`): the upside-down map (one line); the boar's guarded box
    at Bellow Woods 1; a nameplate in the hat (optional).
