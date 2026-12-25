@@ -52,7 +52,9 @@
     <Reference Include="$(KettleGamePlugins)/*.dll" />
   </ItemGroup>
   <ItemGroup Condition="'$(KettleBundle)' != ''">
-    <AndroidAsset Include="$(KettleBundle)/**/*" Link="Assets/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- the Assets prefix with the host's own separator: written with '/' on Windows, the build kept "Assets" as a folder
+         inside the APK's assets (assets/Assets/build.json) and the app found nothing to unpack -->
+    <AndroidAsset Include="$(KettleBundle)/**/*" Link="Assets$([System.IO.Path]::DirectorySeparatorChar)%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <TrimmerRootAssembly Include="kettle-player" RootMode="All" />
