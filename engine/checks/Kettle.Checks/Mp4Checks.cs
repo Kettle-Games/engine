@@ -79,7 +79,7 @@ static class Mp4Checks
         return $"{by}: {v.Samples} pictures, {v.Seconds:F3} s, AAC {s.Seconds:F3} s, picture {Keep} within {same:F2} of the master, {new FileInfo(mp4).Length / 1024} KB";
     }
 
-    [Check("mp4-encode", Order = 46)]
+    [Check("mp4-encode", Order = 40)]
     static void Encode()
     {
         if (!Encoder.CanEncode) throw new SkipCheck("no MP4 encoder here (Linux without ffmpeg): the masters are the result, as the render says");
@@ -92,7 +92,7 @@ static class Mp4Checks
         Note.Add(Verify(mp4, y4m, by));
     }
 
-    [Check("mp4-writer", Order = 47)]
+    [Check("mp4-writer", Order = 40)]
     static void Writer()
     {
         // ffmpeg's H.264 and AAC streams through our muxer (what Apple's encoders feed), probed and decoded by ffmpeg
