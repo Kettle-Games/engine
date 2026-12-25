@@ -2144,6 +2144,31 @@ Fixed on the way:
 
   - Not yet: the Changes panel showing them. That's the editor lane's drawing; the data and the command are ready.
 
+## MP4 clips with the platform's own encoder (goal 4, net lane, 2026-12-25)
+
+- `--mp4` (and `capture clip … mp4`, `capture social … mp4`) now makes H.264 + AAC in MP4 without installing
+  anything:
+  - **Windows:** Media Foundation's sink writer.
+  - **macOS and iOS:** VideoToolbox compresses the pictures, AudioToolbox the sound, and our own MP4 writer
+    (`Mp4Writer`) puts them in the file.
+  - **Android:** the NDK's MediaCodec and MediaMuxer. Written, but not yet run anywhere: capture isn't in the
+    Android player.
+  - **Linux:** ffmpeg if installed; otherwise the render says plainly that the masters are the result.
+- All direct P/Invoke (COM through function tables on Windows), no new dependency or native build. Encoding reads the
+  masters a picture at a time in the background renderer, never on the game's frame. A platform failure falls back to
+  ffmpeg if there is one. The manifest names what encoded it (`encodedBy`).
+- **Checks:**
+  - `mp4-encode`: synthetic masters through the platform encoder. Our MP4 reader (`Mp4File`) probes the pictures,
+    durations and AAC track. The platform's own decoder (Media Foundation's source reader, VideoToolbox's
+    decompression session; ffmpeg on Linux) gives every picture back, and picture 30 must match its master, not a
+    neighbour.
+  - `mp4-writer`: ffmpeg's streams through our muxer, decoded by ffmpeg (Linux), for the file Apple's path writes.
+  - `capture-replay` wants a real render's MP4 from the platform encoder.
+- **macOS:** written; not yet run on CI (the dispatched engine-apple run was waiting for a runner).
+- **Measured:** Windows CI: Media Foundation, 45 pictures, picture 30 within 0.32 of the master (mean luma), 49 KB
+  for 1.5 s at 320x180.
+- **Not yet:** clips are MP4 only when asked (`mp4`); the masters stay the default (a question for the Coordinator).
+
 ## Quick clips after a long session (goal 4, net lane, 2026-12-22)
 
 - **The standby re-run** (`capture-clip-standby`, `capture-clip-standby-command`). A clip used to re-run the whole

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The Capture module: offline renders of a replay (pictures, sound, manifest, checks), live capture through async
-       readback on its own thread, camera paths and shot lists. Video is written as Y4M; an installed ffmpeg, if any,
-       can encode it as an outside tool. -->
+       readback on its own thread, camera paths and shot lists. Video is written as Y4M masters, and as MP4 through the platform's own
+       encoder (Media Foundation, VideoToolbox, MediaCodec; an installed ffmpeg on Linux). -->
   <PropertyGroup>
     <KettleLayer>module</KettleLayer>
     <IsAotCompatible>true</IsAotCompatible>

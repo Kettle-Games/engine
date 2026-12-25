@@ -108,10 +108,12 @@ be re-rendered offline, perfectly, at any size and framing, with sound in lockst
   - Clips after long sessions save quickly: a standby process follows the game about 150 s behind, so a clip draws
     only its last minutes (after 10 minutes, 37 s instead of 85 s), byte-identical to a render from the start
     (`capture-clip-standby`).
+  - **Share-ready MP4s without installing anything:** H.264 and AAC through the platform's own encoder: Media
+    Foundation on Windows (on CI), VideoToolbox on macOS (written; its CI run is still to come). Each clip is probed
+    and decoded back to compare with its master (`mp4-encode`). ffmpeg is used only on Linux. Android's MediaCodec
+    path is written but not yet run, since capture isn't in the Android player.
 - **Gap:**
-  - **Share-ready MP4 without installing anything:** today `--mp4` needs the user's own ffmpeg. **Blocked** on a
-    decision: no encoder has a NuGet package (open question: our own NuGet build of an encoder, or the platform's
-    own encoder APIs, Media Foundation on Windows and VideoToolbox on Mac).
+  - **MP4 on Linux without ffmpeg:** Linux has no system encoder, so it still needs the user's ffmpeg (and says so).
   - Capture in the shipped player (players sharing their own clips), photo mode, stems per audio bus.
 
 ## 5. Easy for agents to run and manipulate

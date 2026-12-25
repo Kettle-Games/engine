@@ -1364,3 +1364,20 @@ different instance now resets it.
   Shape.mesh.
 - `duplicate` isn't a command. The run tool's description listed it; it now lists add and remove instead.
 
+### Goal 4: MP4 with the platform's own encoder (Dec 25)
+
+- Files: `modules/Capture/Kettle.Capture/Mp4/`:
+  - `Mp4Source`: reads the Y4M and WAV masters, a picture at a time, as NV12 and 16-bit PCM.
+  - `Encoder`: the dispatch (platform first, then ffmpeg), plus `DecodeLuma` for the checks.
+  - `MediaFoundation`: COM vtable slots are in the comments. IMFAttributes is 3–32 and IMFSample from 33.
+  - `AppleMedia`: VideoToolbox, AudioToolbox, CoreMedia and CoreVideo.
+  - `AndroidMedia`: libmediandk.
+  - `Mp4Writer` and `Mp4File`: our own muxer and reader.
+- Media Foundation's AAC encoder takes only 44.1 and 48 kHz, 16-bit. The mixer runs at 48 kHz.
+- Apple's AAC encoder primes about 2112 samples. The writer cuts them with an edit list (`elst`), reading the count
+  from `kAudioConverterPrimeInfo`.
+- No frame reordering on Apple (`AllowFrameReordering` false), so the writer needs no `ctts` box and decode order is
+  presentation order.
+- `KETTLE_MP4=ffmpeg` forces ffmpeg over the platform encoder (for comparisons).
+- macOS CI only runs when `engine-apple.yml` is dispatched on `net` (`gh api -X POST …/workflows/engine-apple.yml/dispatches -f ref=net`).
+
