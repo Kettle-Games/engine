@@ -35,7 +35,7 @@ public static class ScriptCompiler
         ? Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories).Where(f => !Ignored(folder, f)).OrderBy(f => f, StringComparer.Ordinal).ToArray()
         : Array.Empty<string>();
 
-    const int ReadWaitMs = 500, EmptyWaitMs = 200;
+    const int ReadWaitMs = 500, EmptyWaitMs = 500;
 
     /// <summary>Every script's text, by path. An IDE saves by locking, emptying, renaming or replacing a file, so one that
     /// can't be read, or has gone since the folder was listed, is tried again for half a second; one that

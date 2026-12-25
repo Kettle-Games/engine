@@ -30,7 +30,15 @@ static class Disk
 
     static T Try<T>(string name, string cant, Func<T> what)
     {
-        try { return Retry(what); }
+        long from = System.Diagnostics.Stopwatch.GetTimestamp();
+        int tries = 0;
+        try
+        {
+            var done = Retry(() => { tries++; return what(); });
+            // the editor stood still for it: the log says why
+            if (tries > 1 && System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds is > 100 and var ms) Log.Warn($"{name}: another program held it for {ms:0} ms");
+            return done;
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw Error(name, cant, e); }
     }
 

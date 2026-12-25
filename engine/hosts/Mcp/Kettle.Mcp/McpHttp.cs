@@ -33,10 +33,16 @@ sealed class McpHttp(TcpListener listener, string token)
     {
         using (c)
         {
-            c.NoDelay = true;
-            var s = c.GetStream();
-            try { while (One(s)) { } }
-            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+            // all of it guarded: a caller who has already hung up fails the first line on a Mac, and what a thread throws
+            // ends the whole editor
+            try
+            {
+                c.NoDelay = true;
+                var s = c.GetStream();
+                while (One(s)) { }
+            }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or InvalidOperationException) { }   // it left
+            catch (Exception e) { Log.Error("mcp: a request failed, and its connection was closed: " + e); }
         }
     }
 
