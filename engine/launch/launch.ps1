@@ -75,7 +75,6 @@ if ((Get-Command git -ErrorAction SilentlyContinue) -and -not (Test-KettleOpen $
     Update-Copy $root 'Kettle'
     if ($Port) { Update-Copy $Port (Split-Path -Leaf $Port) }
 }
-}
 
 # 2. The .NET 10 SDK.
 function Has-Sdk10 {
