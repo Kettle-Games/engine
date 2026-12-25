@@ -8,7 +8,8 @@ using Kettle.Render;
 // Opens a window and plays; or headless: --frames N runs N frames, --shot x.png renders and saves the last one,
 // --dump state.json writes the live state, --wav sound.wav writes what it heard (rendered in step with the frames).
 // --look "x,y,z>x,y,z" takes the shot from that eye toward that point. --record-input FILE keeps every frame's input (F8 marks a moment for shot lists); --replay-input FILE plays one back
-// (with --deterministic, the same run). --xr plays in a headset through the system's OpenXR runtime. The window opens as build.json beside it says (the target's resolution,
+// (with --deterministic, the same run). --xr plays in a headset through the system's OpenXR runtime, as a headset build
+// (build.json's window "xr", the quest target) does unless --flat. The window opens as build.json beside it says (the target's resolution,
 // windowed or fullscreen), or as the last run left it (F11 or Alt+Enter toggles borderless fullscreen); --windowed and --fullscreen override it. The log also goes to player.log in the per-user
 // folder (Application.persistentDataPath), the last run's to player-prev.log; the install folder is never written.
 #if KETTLE_IOS
@@ -106,12 +107,18 @@ static class Player
                 && (!headless && WindowRequests.Remembered() is { } kept ? kept : window == "fullscreen"));
             string shaders = Path.Combine(project.Root, "shaders");
             Exception lost = null;
-            if (args.Contains("--xr"))
+            // --xr, or a headset build (build.json's window "xr", the quest target) unless --flat: in the headset
+            bool xrAsked = args.Contains("--xr"), xrBuilt = window == "xr" && !args.Contains("--flat") && !headless;
+            if (xrAsked || xrBuilt)
             {
-                int code = RunXr(project, runtime, xrRig, scene, shaders, int.Parse(ArgValue(args, "--frames") ?? "0"), quality);
-                audio.Dispose();
-                net.Shutdown();
-                return code;
+                int? code = RunXr(project, runtime, xrRig, scene, shaders, int.Parse(ArgValue(args, "--frames") ?? "0"), quality);
+                if (code != null || xrAsked)
+                {
+                    audio.Dispose();
+                    net.Shutdown();
+                    return code ?? 1;
+                }
+                Log.Warn("XR: no runtime answered; playing in a flat window");
             }
             if (headless)
             {
@@ -379,7 +386,8 @@ static class Player
     /// <summary>--xr: the game in a headset. SDL makes the GPU device for the system's OpenXR runtime; both eyes are
     /// drawn at the runtime's size each frame, paced by the headset, until the runtime ends the session. With
     /// <paramref name="frames"/>, the player asks to leave after that many frames in the headset (checks).</summary>
-    static int RunXr(Project project, Runtime runtime, Kettle.XR.XrRig rig, LiveScene scene, string shaders, int frames, RenderQuality quality)
+    /// <summary>Plays in the headset until the runtime ends the session; null when no OpenXR runtime answered.</summary>
+    static int? RunXr(Project project, Runtime runtime, Kettle.XR.XrRig rig, LiveScene scene, string shaders, int frames, RenderQuality quality)
     {
         var request = new Kettle.Platform.Xr.XrDeviceRequest { AppName = project.Name, Log = Log.Info };
         GpuDevice made = null;
@@ -389,7 +397,7 @@ static class Player
         {
             made?.Dispose();
             Log.Error("XR: no OpenXR runtime answered (is the headset's runtime installed and set as the active one?)");
-            return 1;
+            return null;
         }
         using var device = made;
         using var session = Kettle.Platform.Xr.XrSession.Create(device, request);

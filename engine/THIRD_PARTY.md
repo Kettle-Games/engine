@@ -68,6 +68,12 @@ Compressed textures (render lane): the BC7 partition and anchor-index tables in
 own, written from Khronos' Data Format Specification. The checks compared Kettle's ASTC blocks with the
 texture2ddecoder Python package (MIT) once, outside the repository; it is not a dependency.
 
+The Khronos OpenXR loader for Android (Quest builds; the second narrow exception to "NuGet only", the user's decision
+of 25 Dec 2026): **openxr_loader_for_android** 1.1.65 (org.khronos.openxr, © The Khronos Group Inc., Apache-2.0),
+the official package Khronos publishes to Maven Central (the same artifact Google's Maven serves). The Android player's
+build fetches it only for the quest target (`natives/openxr/OpenXrLoader.targets`), refuses it unless its SHA-256 is
+`a298c326…780e8643`, and puts only its arm64 `libopenxr_loader.so` in the APK. Nothing of it is in this repository.
+
 Jolt natives for iOS and the browser (the `jolt` lane, `natives/jolt/`; a narrow exception to "NuGet only", because
 JoltPhysics.Native ships no iOS or browser-wasm library): `natives/jolt/build-wasm.sh` and `build-ios.sh` build
 **joltc** (github.com/amerkoleci/joltc, commit add2fad, © Amer Koleci and Contributors, MIT) with **Jolt Physics**

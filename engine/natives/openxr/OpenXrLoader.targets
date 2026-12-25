@@ -1,0 +1,32 @@
+<Project>
+  <!-- The Khronos OpenXR loader for Android, for Quest builds (KettleQuest=true): the second narrow exception to
+       "NuGet only" (the user's decision of 25 Dec 2026; see THIRD_PARTY.md). The official package,
+       org.khronos.openxr:openxr_loader_for_android, comes from Maven Central at a pinned version and is refused unless
+       its SHA-256 matches. Only its arm64 libopenxr_loader.so goes into the APK; SDL loads it by name and calls
+       xrInitializeLoaderKHR with the activity. -->
+  <PropertyGroup>
+    <KettleOpenXrVersion>1.1.65</KettleOpenXrVersion>
+    <KettleOpenXrSha256>a298c326085b09181c85235fb04d37510939bd30938ed4322c093c09780e8643</KettleOpenXrSha256>
+    <KettleOpenXrUrl>https://repo1.maven.org/maven2/org/khronos/openxr/openxr_loader_for_android/$(KettleOpenXrVersion)/openxr_loader_for_android-$(KettleOpenXrVersion).aar</KettleOpenXrUrl>
+    <KettleOpenXrDir>$(MSBuildThisFileDirectory)../../.artifacts/openxr/$(KettleOpenXrVersion)/</KettleOpenXrDir>
+    <KettleOpenXrAar>$(KettleOpenXrDir)openxr_loader_for_android-$(KettleOpenXrVersion).aar</KettleOpenXrAar>
+    <KettleOpenXrLib>$(KettleOpenXrDir)jni/arm64-v8a/libopenxr_loader.so</KettleOpenXrLib>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(KettleQuest)' == 'true'">
+    <AndroidNativeLibrary Include="$(KettleOpenXrLib)" Abi="arm64-v8a" />
+  </ItemGroup>
+
+  <Target Name="KettleOpenXrLoader" BeforeTargets="BeforeBuild" Condition="'$(KettleQuest)' == 'true'">
+    <DownloadFile SourceUrl="$(KettleOpenXrUrl)" DestinationFolder="$(KettleOpenXrDir)" Retries="3" RetryDelayMilliseconds="3000"
+                  Condition="!Exists('$(KettleOpenXrAar)')" />
+    <GetFileHash Files="$(KettleOpenXrAar)" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_KettleOpenXrHash" />
+    </GetFileHash>
+    <Delete Files="$(KettleOpenXrAar)" Condition="'$(_KettleOpenXrHash)' != '$(KettleOpenXrSha256)'" />
+    <Error Condition="'$(_KettleOpenXrHash)' != '$(KettleOpenXrSha256)'"
+           Text="the OpenXR loader $(KettleOpenXrVersion) from $(KettleOpenXrUrl) has SHA-256 $(_KettleOpenXrHash), not the pinned $(KettleOpenXrSha256) (deleted; the next build fetches it again)" />
+    <Unzip SourceFiles="$(KettleOpenXrAar)" DestinationFolder="$(KettleOpenXrDir)" Include="jni/arm64-v8a/libopenxr_loader.so;META-INF/LICENSE"
+           Condition="!Exists('$(KettleOpenXrLib)')" />
+  </Target>
+</Project>

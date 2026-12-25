@@ -68,7 +68,7 @@ real output device on that platform hasn't been listened to.
 | macOS (Metal) | ✅ CI, `.app` | ✅ CI | ✅ CI (meadow-metal.png) | ✅ (Jolt universal) | mixes | not built: no Mac here, no Bards in CI |
 | iOS (Metal) | ✅ simulator, ad hoc | ✅ 60 frames | ❌ on CI's simulator (its GPU lacks what SDL's Metal needs) | ✅ on the simulator (our Kettle.Jolt.Native.iOS); device NativeAOT waits for Xcode 27 on CI (MT4162) | untested | not built |
 | Android (Vulkan) | ✅ CI, arm64 + x64 | ✅ emulator | ✅ emulator | ✅ | untested (emulator has no audio) | not built: Google's SDK host isn't reachable here |
-| Quest (Android, arm64) | same APK path, not in CI | not tried | not tried | ✅ (same as Android) | untested | not built |
+| Quest (Android, arm64) | ✅ CI, arm64 + OpenXR loader (quest-apk) | not tried on a headset | not tried | ✅ (same as Android) | untested | not built |
 | Web | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 Missing pieces, and whether NuGet has them:
@@ -77,8 +77,11 @@ Missing pieces, and whether NuGet has them:
   hosts/PlayerIos references it from `natives/jolt/out/feed`, and Kettle.Physics points Mono's `joltc` at the app itself.
 - **A picture on the iOS simulator**: not a package. The simulator's GPU doesn't meet SDL's Metal requirements; a
   real iPhone (needs a signing identity, `KETTLE_IOS_CODESIGN_KEY`) or a newer simulator should.
-- **Quest as a headset**: the Android OpenXR loader (`libopenxr_loader.so`) isn't on NuGet (OpenXR.Loader there is
-  Win32/UWP only, 1.0.10); Khronos ships it on Maven. Until then the Quest build is a flat window.
+- **Quest as a headset** (25 Dec): a quest build fetches the Khronos OpenXR loader for Android (1.1.65, pinned by
+  SHA-256, `natives/openxr`; the second exception to NuGet only) and carries it with Horizon OS's manifest entries:
+  the VR launcher category, head tracking, OpenXR's permissions and broker queries. It opens in the headset, or in a
+  flat window when no runtime answers. `quest-apk` (CI's android job) reads the built APK for all of it. Not yet run
+  on a real Quest.
 - **Web**: SDL has no browser-wasm package (ppy.SDL3-CS has none). Jolt for the browser is ours (`natives/jolt`, Kettle.Jolt.Native.Browser; Physics runs its jobs on one thread there). See docs/Web.md.
 - **Bards on macOS, iOS, Android, Quest**: nothing known to be missing in Kettle; not built because the content and
   the toolchains aren't on one machine. A run on the user's Mac or with an Android SDK would settle it.
@@ -1103,7 +1106,7 @@ Quest headset aren't tried yet)
 - `android` and `quest` targets are buildable. `hosts/PlayerAndroid` is the same player program as a .NET for
   Android app (Mono ahead-of-time compile), started by SDL's Java activity. The game's files go in the APK's assets
   and are copied out on the first start.
-  - android carries arm64 and x64; quest carries arm64 and runs as a flat window until XR (12b).
+  - android carries arm64 and x64; quest carries arm64 and, since 25 Dec, opens in the headset (see the platform table).
   - APKs are signed with the debug key unless `KETTLE_ANDROID_KEYSTORE` names a real one.
 - `android-emulator` check: builds the APK and checks its libraries, shaders and scenes. Then it boots a headless
   emulator (KVM), installs the APK, plays 60 frames with a picture, and reads the picture back. It falls back to no

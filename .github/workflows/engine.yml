@@ -119,6 +119,8 @@ jobs:
         run: |
           dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target android --out build/android --pack
           dotnet run --project engine/hosts/Editor --no-build -- build --project engine/games/Meadow --target quest --out build/quest --pack
+      - name: The quest APK carries the OpenXR loader and the headset's manifest entries
+        run: KETTLE_QUEST_APK=$(ls build/quest/Meadow.apk) dotnet run --project engine/checks/Kettle.Checks --no-build -- --slow quest-apk
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: meadow-android, path: build }

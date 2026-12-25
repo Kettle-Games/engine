@@ -13,7 +13,15 @@ namespace KettlePlayerAndroid;
 /// them as on a desktop. Launch arguments come as one string extra:
 /// <c>adb shell am start -n games.kettle.meadow/kettle.Player --es args "--frames 60 --shot …"</c>.
 /// </summary>
+#if KETTLE_QUEST
+// a Quest build starts in the headset: Horizon OS opens an activity whose launcher filter carries its VR category
+// (and OpenXR's immersive one) as an immersive app, not as a flat panel
+[IntentFilter(new[] { "android.intent.action.MAIN" },
+    Categories = new[] { "android.intent.category.LAUNCHER", "com.oculus.intent.category.VR", "org.khronos.openxr.intent.category.IMMERSIVE_HMD" })]
+[Activity(Name = "kettle.Player", MainLauncher = false, Exported = true,
+#else
 [Activity(Name = "kettle.Player", MainLauncher = true, Exported = true,
+#endif
     Theme = "@android:style/Theme.NoTitleBar.Fullscreen", ScreenOrientation = ScreenOrientation.SensorLandscape,
     LaunchMode = LaunchMode.SingleInstance, HardwareAccelerated = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout |

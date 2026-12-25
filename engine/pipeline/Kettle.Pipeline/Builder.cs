@@ -469,11 +469,13 @@ public static class Builder
         if (Directory.Exists(publish)) Tools.DeleteFolder(publish);
         string id = !string.IsNullOrEmpty(target.BundleId) ? target.BundleId
             : "games.kettle." + new string(ProgramName(project.Name).Where(c => char.IsAsciiLetterOrDigit(c)).ToArray()).ToLowerInvariant();
-        // a Quest is arm64 only; a phone build also carries x64 (Chromebooks, the emulator)
+        // a Quest is arm64 only; a phone build also carries x64 (Chromebooks, the emulator). A Quest build also carries
+        // the Khronos OpenXR loader and the headset's manifest entries (natives/openxr, AndroidManifest.Quest.xml)
         var args = new List<string>
         {
             "publish", csproj, "-c", "Release", "--nologo", "-v", "quiet", "-o", publish,
             "-p:KettleDefines=" + string.Join("%3B", target.Defines), Tools.Property("KettleBundle", staged), "-p:KettleArm64Only=" + (target.Name == "quest" ? "true" : "false"),
+            "-p:KettleQuest=" + (target.Name == "quest" ? "true" : "false"),
             Tools.Property("KettleGameName", project.Name), "-p:KettleBundleId=" + id, "--artifacts-path", artifacts,
         };
         if (scripts != null && Directory.Exists(scripts)) args.Add(Tools.Property("KettleGameScripts", scripts));
