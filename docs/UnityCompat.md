@@ -23,6 +23,9 @@ There are three ways a Unity feature gets over:
 
 A feature only works when all three of those carry it. Most gaps below are one missing leg.
 
+For each top gap, what developers want from it and how Kettle can improve on Unity's design while staying
+compatible: [UnityCompatDesign.md](UnityCompatDesign.md).
+
 ## 1. What most Unity projects would hit first
 
 Ranked by how many ordinary projects hit each one, and how hard it hits.

@@ -36,6 +36,7 @@ and double-click it.
 | Terrain editing (goal 11) | [docs/TerrainEditor.md](docs/TerrainEditor.md) |
 | UI (goal 11) | [docs/UI.md](docs/UI.md) |
 | Unity compatibility: the feature matrix and design questions | [docs/UnityCompat.md](docs/UnityCompat.md) |
+| Unity's top gaps: what people want, and how Kettle improves on them | [docs/UnityCompatDesign.md](docs/UnityCompatDesign.md) |
 | File formats (version 1; version 2 is in the plan, §6) | [docs/Formats.md](docs/Formats.md) |
 | Shaders a game can use and extend, and its own surface details | [engine/docs/Shaders.md](engine/docs/Shaders.md) |
 | Replacing `main` with Kettle: what changes, the options, the checklist | [engine/docs/ReplacingMain.md](engine/docs/ReplacingMain.md) |
